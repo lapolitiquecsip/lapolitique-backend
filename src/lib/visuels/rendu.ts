@@ -63,6 +63,17 @@ export async function rendreSlides(slides: Slide[], sortie: string, options: { c
 const AJUSTER_CHARTE = `(() => {
   const slide = document.querySelector(".slide");
   const S = slide.getBoundingClientRect();
+  // [data-remplir="max"] : une ligne de titre grossit jusqu'à remplir toute la largeur (posts d'Hippolyte).
+  for (const e of slide.querySelectorAll("[data-remplir]")) {
+    const max = parseFloat(e.dataset.remplir) || 220, larg = e.parentElement.clientWidth - (parseFloat(e.dataset.marge) || 0);
+    e.style.whiteSpace = "nowrap"; e.style.width = "max-content";
+    let bas = 30, haut = max;
+    for (let k = 0; k < 16; k++) {
+      const m = (bas + haut) / 2; e.style.fontSize = m + "px";
+      if (e.scrollWidth <= larg && e.getBoundingClientRect().width <= larg + 1) bas = m; else haut = m;
+    }
+    e.style.fontSize = bas + "px";
+  }
   const corps = slide.querySelector(".corps");
   const textes = [...slide.querySelectorAll(".corps *, .pied *")].filter(e => e.childNodes.length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()));
   const boite = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
