@@ -161,6 +161,7 @@ const SCHEMA_ACTU = {
     legende: T,
     hashtags: { type: "array", items: T },
     a_verifier: { type: "array", items: T },
+    illustration: T,
   },
 };
 
@@ -170,9 +171,10 @@ const FORMAT_ACTU = `CARROUSEL « ACTU » : 3 à 5 slides. Chaque slide = une su
 - « chiffre » : un nombre clé dans « valeur » (ex. « 30 », « 400 000 ») et ce qu'il signifie dans « texte » (8 mots au plus) ;
 - « paragraphe » : 1 à 2 phrases, 180 signes au plus, dans « texte » ;
 - « conclusion » : une phrase-choc factuelle de 6 mots au plus dans « texte » (ex. « CE N'EST PAS AUTOMATIQUE. »).
-Slide 1 : etiquette + titre (+ paragraphe court). Dernières slides : ce que ça change concrètement, ce qui se passe ensuite.`;
+Slide 1 : etiquette + titre (+ paragraphe court) ; si le sujet tient dans un chiffre ou un vote, slide 1 = etiquette + titre + chiffre (+ paragraphe court). Dernières slides : ce que ça change concrètement, ce qui se passe ensuite.
+ILLUSTRATION : dans « illustration », décris en quelques mots l'image dont la graphiste a besoin pour la couverture, en bas à droite : un bâtiment, un lieu ou un objet reconnaissable et lié au sujet (« la façade du Sénat », « un hôpital », « une salle de classe », « une urne », « un compteur électrique »). Jamais une personne.`;
 
-export type ActuBasile = { slides: { blocs: any[]; source: string }[]; legende: string; hashtags: string[]; a_verifier: string[]; usd: number };
+export type ActuBasile = { slides: { blocs: any[]; source: string }[]; legende: string; hashtags: string[]; a_verifier: string[]; illustration: string; usd: number };
 
 /** Rédige un carrousel actu à partir d'une idée de Lucie (veille_posts : titre, faits, source, url). */
 export async function redigerActu(idee: { titre: string; faits: string; source: string; url?: string | null; date?: string | null }, k?: Consignes): Promise<ActuBasile> {
@@ -194,5 +196,5 @@ export async function redigerActu(idee: { titre: string; faits: string; source: 
     });
     return { blocs, source };
   }).filter((s: any) => s.blocs.length);
-  return { slides, legende: json.legende ?? "", hashtags: (json.hashtags ?? []).filter((h: string) => h && h !== "…"), a_verifier: aVerifier, usd };
+  return { slides, legende: json.legende ?? "", hashtags: (json.hashtags ?? []).filter((h: string) => h && h !== "…"), a_verifier: aVerifier, illustration: (json.illustration && json.illustration !== "…" ? json.illustration : "").slice(0, 120), usd };
 }

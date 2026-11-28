@@ -114,6 +114,13 @@ const AJUSTER_CHARTE = `(() => {
       if (textes.some(t => { const r = boite(t); return r.width && touche(r, e.getBoundingClientRect()); })) e.remove();
     }
   }
+  // Illustration d'Hippolyte (actu v4) : JAMAIS retirée. Si un texte la touche, elle rétrécit (jusqu'à
+  // ~70 %, toujours collée au coin), puis les textes rétrécissent un peu.
+  for (const im of slide.querySelectorAll(".illustration")) {
+    const gene = () => textes.some(e => { const b = boite(e); return b.width && touche(b, im.getBoundingClientRect()); });
+    for (let k = 0; k < 6 && gene(); k++) { const b = im.getBoundingClientRect(); im.style.width = (b.width * 0.94) + "px"; im.style.height = (b.height * 0.94) + "px"; }
+    for (let k = 0; k < 10 && gene(); k++) for (const t of blocs) t.style.fontSize = Math.max(30, parseFloat(getComputedStyle(t).fontSize) * 0.97) + "px";
+  }
   return fautifs().map(e => (e.textContent || "").trim().slice(0, 60));
 })()`;
 

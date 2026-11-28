@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import { supabase } from "../../config/supabase.js";
+import { PALETTES_ACTU, type NomPaletteActu } from "./actu.js";
 import { FONDS_ACTU, PALETTES, type NomFondActu, type NomPalette } from "./charte.js";
 
 /**
@@ -67,6 +68,7 @@ export async function couleursPubliees(options: { channel?: string } = {}): Prom
   for (const p of (data ?? []) as any[]) {
     const f = p.fiche ?? {};
     if (f.palette && f.palette in PALETTES) usages.push({ couleur: refPalette(f.palette), date: p.publie_le });
+    else if (f.palette_actu && f.palette_actu in PALETTES_ACTU) usages.push({ couleur: hex(PALETTES_ACTU[f.palette_actu as NomPaletteActu].fond), date: p.publie_le });
     else if (f.fond_actu && f.fond_actu in FONDS_ACTU) usages.push({ couleur: refFond(f.fond_actu), date: p.publie_le });
     else if (Array.isArray(f.couleur)) usages.push({ couleur: f.couleur, date: p.publie_le });
     else if (p.miniature) aLire.push(p);
@@ -104,3 +106,15 @@ export const palettesProposees = (usages: Usage[], n = 4) =>
   proposerCouleurs(Object.entries(PALETTES).filter(([, p]) => p.profonde).map(([nom]) => ({ nom, couleur: refPalette(nom) })), usages, n) as NomPalette[];
 export const fondsActuProposes = (usages: Usage[], n = 4) =>
   proposerCouleurs(Object.keys(FONDS_ACTU).map(nom => ({ nom, couleur: refFond(nom) })), usages, n) as NomFondActu[];
+
+/**
+ * Actu (v4, 28/11) : la couleur de la RUBRIQUE d'abord (consigne § 2), sauf si elle a servi ces 7
+ * derniers jours ; puis les couleurs jamais ou le moins récemment publiées.
+ */
+export function palettesActuProposees(usages: Usage[], premier: NomPaletteActu, n = 4): NomPaletteActu[] {
+  const choix = Object.entries(PALETTES_ACTU).map(([nom, p]) => ({ nom, couleur: hex(p.fond) }));
+  const recent = usages.filter(u => Date.now() - Date.parse(u.date) < 7 * 86400_000);
+  const libre = !recent.some(u => ecart(u.couleur, hex(PALETTES_ACTU[premier].fond)) < 60);
+  const autres = proposerCouleurs(choix.filter(c => c.nom !== premier), usages, n) as NomPaletteActu[];
+  return (libre ? [premier, ...autres] : autres).slice(0, n);
+}
