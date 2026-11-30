@@ -122,7 +122,7 @@ export async function redigerProgramme(slug: string, themes: string[], parTheme 
   }
   if (!props.length) throw new Error(`aucune proposition pour ${slug} sur ${themes.join(", ")}`);
   const liste = themes.map(th => `THÈME : ${th}\n${props.map((p, i) => ({ p, i })).filter(x => x.p.theme === th).map(({ p, i }) => `[${i}] ${p.text.replace(/\s+/g, " ").slice(0, 700)}`).join("\n")}`).join("\n\n");
-  const user = `Carrousel « Programme ${c.full_name} » (${c.party ?? "sans étiquette"}), présidentielle 2027.\nPour chaque thème ci-dessous, écris un titre de thème et choisis 2 ou 3 mesures parmi ses propositions (texte officiel du programme, mot pour mot). Mise en page (atelier de la graphiste) : titre de thème en 1 ou 2 mots, 16 signes au plus, pour tenir sur une ligne (ex. « FISCALITÉ », « ÉNERGIE », « EUROPE »).\n\n${liste}${consignes(k)}`;
+  const user = `Carrousel « Programme ${c.full_name} » (${c.party ?? "sans étiquette"}), présidentielle 2027.\nPour chaque thème ci-dessous, écris un titre de thème et choisis 2 ou 3 mesures parmi ses propositions (texte officiel du programme, mot pour mot). Mise en page (atelier de la graphiste, place mesurée) : titre de thème en 1 ou 2 mots, 14 signes au plus (« FISCALITÉ », « ÉNERGIE », « EUROPE ») ; titre de mesure en 2 à 4 mots, 22 signes au plus, et 16 au plus pour la DERNIÈRE mesure d'un thème (une image est posée à côté) ; détail en UNE phrase de 90 signes au plus (110 pour la dernière mesure).\n\n${liste}${consignes(k)}`;
   const { json, usd, modele } = await ecrire(CONSIGNE_BASILE, user, SCHEMA_PROGRAMME, `Basile : programme ${slug}`);
   console.log(`[Basile] programme ${slug} écrit par ${modele} (${usd.toFixed(3)} $).`);
   if (!json) throw new Error("rédaction illisible");
@@ -139,8 +139,8 @@ export async function redigerProgramme(slug: string, themes: string[], parTheme 
       const connus = new Set(nombres(p.text));
       const inconnus = nombres(`${m.titre} ${m.detail}`).filter(n => !connus.has(n));
       if (inconnus.length) { aVerifier.push(`Chiffre absent du programme (${inconnus.join(", ")}) : « ${m.titre} » — mesure retirée`); continue; }
-      if (m.titre.length > 34) aVerifier.push(`Titre long (${m.titre.length} signes) : « ${m.titre} »`);
-      if (m.detail.length > 170) aVerifier.push(`Explication longue (${m.detail.length} signes) : « ${m.detail.slice(0, 60)}… »`);
+      if (m.titre.length > 24) aVerifier.push(`Titre long (${m.titre.length} signes) : « ${m.titre} »`);
+      if (m.detail.length > 115) aVerifier.push(`Explication longue (${m.detail.length} signes) : « ${m.detail.slice(0, 60)}… »`);
       mesures.push({ titre: m.titre, detail: m.detail });
       refs.push(m.ref);
     }
@@ -197,4 +197,110 @@ export async function redigerActu(idee: { titre: string; faits: string; source: 
     return { blocs, source };
   }).filter((s: any) => s.blocs.length);
   return { slides, legende: json.legende ?? "", hashtags: (json.hashtags ?? []).filter((h: string) => h && h !== "…"), a_verifier: aVerifier, illustration: (json.illustration && json.illustration !== "…" ? json.illustration : "").slice(0, 120), usd };
+}
+
+// ─── Raccourcir pour l'atelier ──────────────────────────────────────────────────
+
+const SCHEMA_COURT = { type: "object", properties: { textes: { type: "array", items: { type: "object", properties: { id: T, texte: T } } } } };
+
+/**
+ * Rose a mesuré dans l'atelier qu'un texte ne tient pas à pleine taille : Basile le raccourcit sans
+ * rien changer aux faits. Contrôle sans IA : aucun nombre nouveau, longueur respectée ; sinon on garde
+ * l'original (et il part dans « à vérifier »).
+ */
+export async function raccourcir(items: { id: string; texte: string; max: number; nature: string }[]): Promise<Record<string, string>> {
+  if (!items.length) return {};
+  const user = `Raccourcis chaque texte ci-dessous à la longueur maximale indiquée, SANS changer le sens ni les faits : mêmes chiffres, mêmes unités, mêmes conditions, aucune information ajoutée ; garde les accents. Majuscules comme l'original.\n\n${items.map(i => `[${i.id}] (${i.nature}, ${i.max} signes au plus) ${i.texte}`).join("\n")}`;
+  const { json } = await ecrire(CONSIGNE_BASILE, user, SCHEMA_COURT, "Basile : raccourcir pour l'atelier");
+  const sortie: Record<string, string> = {};
+  for (const t of (json?.textes ?? []) as { id: string; texte: string }[]) {
+    const orig = items.find(i => i.id === t.id);
+    if (!orig || !t.texte || t.texte === "…") continue;
+    const connus = new Set(nombres(orig.texte));
+    if (t.texte.length <= orig.max && nombres(t.texte).every(n => connus.has(n))) sortie[t.id] = t.texte.trim();
+  }
+  return sortie;
+}
+
+// ─── Actu au format de l'atelier (« Post explicatif ») ──────────────────────────
+
+/**
+ * Structure exacte de l'onglet « Posts Instagram › Post explicatif » de l'atelier d'Hippolyte (30/11) :
+ * une couverture puis des slides « points clés » (3 lignes), « chiffres clés » (3), « étapes » (4) ou
+ * « comparaison » (2). Maxima de l'atelier (validation) entre parenthèses ; les cibles de Basile sont
+ * plus courtes pour que tout tienne à pleine taille.
+ */
+export const LIMITES_ATELIER_ACTU = {
+  kicker: [55, 30], title: [78, 28], accent: [66, 28], intro: [175, 140], noteTitle: [42, 24], note: [180, 120],
+  rowValue: [17, 10], rowTitle: [58, 36], rowBody: [185, 120],
+} as const;
+const LIGNES = { list: 3, facts: 3, steps: 4, compare: 2 } as const;
+export type SlideAtelierActu = { layout: "cover" | keyof typeof LIGNES; kicker: string; title: string; accent?: string; intro?: string; noteTitle?: string; note?: string; source: string; rows?: { value?: string; title: string; body?: string }[] };
+export type ActuAtelier = { slides: SlideAtelierActu[]; legende: string; hashtags: string[]; a_verifier: string[]; usd: number };
+
+const SCHEMA_ACTU_ATELIER = {
+  type: "object",
+  properties: {
+    slides: { type: "array", items: { type: "object", properties: {
+      layout: { enum: ["cover", "list", "facts", "steps", "compare"] }, kicker: T, title: T, accent: T, intro: T, noteTitle: T, note: T,
+      rows: { type: "array", items: { type: "object", properties: { value: T, title: T, body: T } } },
+    } } },
+    legende: T, hashtags: { type: "array", items: T }, a_verifier: { type: "array", items: T },
+  },
+};
+
+const FORMAT_ACTU_ATELIER = `CARROUSEL « POST EXPLICATIF » (atelier de la graphiste) : 3 à 5 slides, en MAJUSCULES pour kicker, title et accent.
+- Slide 1, layout « cover » : kicker = rubrique (2 à 4 mots, 30 signes max) ; title = début du titre (28 signes max) ; accent = suite du titre, surlignée (28 signes max) ; intro = le fait en une ou deux phrases (140 signes max) ; note = invitation courte (« Fais défiler pour comprendre. »).
+- Slides suivantes, layout au choix :
+  « list » (points clés) : 2 ou 3 lignes { title (36 signes max), body (120 signes max) } ;
+  « facts » (chiffres clés) : 2 ou 3 lignes { value = le chiffre (10 signes max, ex. « 137 », « 5,1 Md€ »), title = ce qu'il mesure (36 signes max) } ;
+  « steps » (étapes, calendrier) : 2 à 4 lignes { title (36 signes max, ex. « 26 NOV. · ACCORD EN CMP »), body (120 signes max) } ;
+  « compare » (avant / après, pour / contre) : exactement 2 lignes { title, body }.
+  Chaque slide : kicker (30 signes max) et title (28 signes max) ; intro facultative (140 signes max) ; encadré facultatif noteTitle (24) + note (120) pour un statut ou une condition indispensable.
+- Ordre conseillé : le fait → ce qui change → qui est concerné → la suite (statut, prochaine étape). Toujours dire le statut exact (adopté, en discussion, promulgué…).`;
+
+/** Rédige une actu directement dans la structure de l'atelier ; contrôles sans IA (chiffres, longueurs, nombre de lignes). */
+export async function redigerActuAtelier(idee: { titre: string; faits: string; source: string; url?: string | null; date?: string | null }, k?: Consignes): Promise<ActuAtelier> {
+  const user = `${FORMAT_ACTU_ATELIER}\n\nSUJET : ${idee.titre}\nDATE : ${idee.date ?? "?"}\nSOURCE : ${idee.source}${idee.url ? ` (${idee.url})` : ""}\n\nFAITS (les seules informations utilisables) :\n${idee.faits}${consignes(k)}`;
+  const { json, usd, modele } = await ecrire(CONSIGNE_BASILE, user, SCHEMA_ACTU_ATELIER, "Basile : actu (atelier)");
+  console.log(`[Basile] actu (atelier) écrite par ${modele} (${usd.toFixed(3)} $).`);
+  if (!json) throw new Error("rédaction illisible");
+  const connus = new Set(nombres(`${idee.titre} ${idee.faits}`));
+  const source = (/Sources?\s*:\s*([^\n]+?)(?:\s+Extrait|\.|\n|$)/.exec(idee.faits)?.[1]?.trim()
+    || (idee.url ? new URL(idee.url).hostname.replace(/^www\./, "") : "") || idee.source).slice(0, 76);
+  const aVerifier: string[] = [...(json.a_verifier ?? []).filter((x: string) => x && x !== "…")];
+  const L = LIMITES_ATELIER_ACTU;
+  // Un texte au-delà du maximum de l'atelier est refusé par lui : on le signale et on coupe au mot.
+  const borne = (t: string | undefined, [max, cible]: readonly [number, number], quoi: string) => {
+    let v = String(t ?? "").replace(/\s+/g, " ").trim();
+    if (!v || v === "…") return "";
+    const inconnus = nombres(v).filter(n => !connus.has(n) && Number(n) > 10);
+    if (inconnus.length) { aVerifier.push(`Chiffre absent des faits (${inconnus.join(", ")}) : « ${v.slice(0, 60)} » — retiré`); return ""; }
+    if (v.length > cible) aVerifier.push(`${quoi} long (${v.length}/${cible} signes) : « ${v.slice(0, 50)} »`);
+    if (v.length > max) v = v.slice(0, max).replace(/\s+\S*$/, "");
+    return v;
+  };
+  const slides: SlideAtelierActu[] = [];
+  for (const [i, s] of ((json.slides ?? []) as any[]).entries()) {
+    const layout = i === 0 ? "cover" : (s.layout in LIGNES ? s.layout : "list");
+    const slide: SlideAtelierActu = {
+      layout, source,
+      kicker: borne(s.kicker, L.kicker, "Rubrique").toUpperCase(), title: borne(s.title, L.title, "Titre").toUpperCase(),
+      accent: borne(s.accent, L.accent, "Titre surligné").toUpperCase() || undefined,
+      intro: borne(s.intro, L.intro, "Introduction") || undefined,
+      noteTitle: borne(s.noteTitle, L.noteTitle, "Titre d'encadré") || undefined, note: borne(s.note, L.note, "Encadré") || undefined,
+    };
+    if (layout !== "cover") {
+      const max = LIGNES[layout as keyof typeof LIGNES];
+      slide.rows = ((s.rows ?? []) as any[]).slice(0, max).map(r => ({
+        value: layout === "facts" ? borne(r.value, L.rowValue, "Chiffre") || undefined : undefined,
+        title: borne(r.title, L.rowTitle, "Intitulé"), body: layout === "facts" ? undefined : borne(r.body, L.rowBody, "Explication") || undefined,
+      })).filter(r => r.title && (layout !== "facts" || r.value));
+      if (layout === "compare" && slide.rows.length !== 2) { aVerifier.push(`Comparaison incomplète : « ${slide.title} » — slide retirée`); continue; }
+      if (!slide.rows.length) continue;
+    }
+    if (slide.title) slides.push(slide);
+  }
+  if (!slides.length || slides[0].layout !== "cover") throw new Error("pas de couverture exploitable");
+  return { slides: slides.slice(0, 19), legende: json.legende ?? "", hashtags: (json.hashtags ?? []).filter((h: string) => h && h !== "…"), a_verifier: aVerifier, usd };
 }

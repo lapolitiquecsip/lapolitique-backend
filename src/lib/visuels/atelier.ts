@@ -27,7 +27,9 @@ export type DonneesProgrammeAtelier = {
   captures?: { fiche?: string | null; programme?: string | null; parcours?: string | null };   // URL ou data:
   edition?: string; intro?: string; accroche?: string; cloture?: string;
 };
-export type RenduAtelier = { slides: string[]; story: string | null; textesCoupes: number; objets: string[] };
+/** Un texte qui ne tient pas à pleine taille dans l'atelier (mesuré pendant le dessin). */
+export type TropLong = { theme: number; mesure: number; champ: "titre" | "detail"; texte: string; taille: number; attendue: number };
+export type RenduAtelier = { slides: string[]; story: string | null; textesCoupes: number; objets: string[]; tropLongs: TropLong[] };
 
 /** Une image (URL http, fichier ou déjà data:) en data URI, comme l'atelier les attend. */
 async function enDataUri(src?: string | null): Promise<string> {
@@ -113,28 +115,76 @@ export async function rendreProgrammeAtelier(d: DonneesProgrammeAtelier, sortie:
         if (large > 640) p.pScale = Math.max(20, Math.round(640 / large * 100));
       }
       p.fiche = e.fiche || ''; p.programme = e.programme || ''; p.parcours = e.parcours || '';
-      var slides = [];
-      e.themes.forEach(function(th){
+      var slides = [], carte = [];
+      e.themes.forEach(function(th, ti){
         var m = th.mesures.map(function(x){ return [x.titre, x.detail]; });
         var lots = m.length <= 3 ? [m] : m.length === 4 ? [m.slice(0,2), m.slice(2)] : [m.slice(0,3), m.slice(3,6)];
-        lots.forEach(function(lot){ if (lot.length >= 2) slides.push({ title: th.titre.toUpperCase(), source: th.source.toUpperCase(), object: objetPour(th.titre + ' ' + lot.map(function(x){return x[0];}).join(' ')), custom: '', measures: lot }); });
+        var debut = 0;
+        lots.forEach(function(lot){ var o = debut; debut += lot.length; if (lot.length >= 2) { carte.push({ theme: ti, debut: o }); slides.push({ title: th.titre.toUpperCase(), source: th.source.toUpperCase(), object: objetPour(th.titre + ' ' + lot.map(function(x){return x[0];}).join(' ')), custom: '', measures: lot }); } });
       });
       p.slides = slides.slice(0, 24);
       if (!validProject(p)) return { erreur: 'projet refusé par l’atelier (validProject)' };
+      // Mesure : l'atelier rétrécit seul un titre (fonction title) ou un détail (body → title en x = 152)
+      // qui ne tient pas. On relève la taille obtenue pour chaque mesure des slides de thème.
+      var origine = title, cur = -1, mesure = -1, releve = [];
+      window.title = function(ctx, s, x, y, size, max){
+        var r = origine.apply(this, arguments);
+        if (cur > 0 && x === 151) { mesure++; releve.push({ n: cur, m: mesure, champ: 'titre', texte: s, taille: r && r.size || size, attendue: size }); }
+        else if (cur > 0 && x === 152 && mesure >= 0) releve.push({ n: cur, m: mesure, champ: 'detail', texte: s, taille: size, attendue: p.family === 'villepin' ? 39 : 37 });
+        return r;
+      };
       var c = document.createElement('canvas'), out = [], coupes = 0;
-      for (var n = 0; n < p.slides.length + 2; n++) { if (await paint(c, p, n)) coupes++; out.push(c.toDataURL('image/jpeg', 0.93)); }
+      for (var n = 0; n < p.slides.length + 2; n++) {
+        cur = n <= p.slides.length ? n : -1; mesure = -1;
+        if (await paint(c, p, n)) coupes++; out.push(c.toDataURL('image/jpeg', 0.93));
+      }
+      cur = -1; window.title = origine;
+      var trop = [], vu = {};
+      releve.forEach(function(r){
+        var ok = r.champ === 'titre' ? r.taille >= 0.88 * r.attendue : r.taille >= 0.86 * r.attendue;
+        var cle = r.n + '-' + r.m + '-' + r.champ;
+        if (!ok && !vu[cle]) { vu[cle] = 1; var k = carte[r.n - 1]; trop.push({ theme: k.theme, mesure: k.debut + r.m, champ: r.champ, texte: r.texte, taille: Math.round(r.taille), attendue: r.attendue }); }
+      });
       var s = structuredClone(p); s.format = 'tiktok';
       await paint(c, s, 0);
-      return { slides: out, story: c.toDataURL('image/jpeg', 0.93), coupes: coupes, objets: p.slides.map(function(x){ return x.object; }) };
+      return { slides: out, story: c.toDataURL('image/jpeg', 0.93), coupes: coupes, objets: p.slides.map(function(x){ return x.object; }), trop: trop };
     })(${JSON.stringify(entree)})`);
     if (r.erreur) throw new Error(`Atelier : ${r.erreur}`);
     const ecrire = (data: string, nom: string) => { const f = join(sortie, nom); writeFileSync(f, Buffer.from(data.split(",")[1], "base64")); return f; };
     return {
       slides: (r.slides as string[]).map((s, i) => ecrire(s, `${String(i + 1).padStart(2, "0")}.jpg`)),
       story: r.story ? ecrire(r.story, "story.jpg") : null,
-      textesCoupes: r.coupes, objets: r.objets,
+      textesCoupes: r.coupes, objets: r.objets, tropLongs: r.trop ?? [],
     };
   } finally {
     await fermer();
   }
+}
+
+/**
+ * Carrousel programme AJUSTÉ : si un texte ne tient pas à pleine taille, Basile le raccourcit (sans
+ * toucher aux faits) et Rose redessine ; deux tours au plus. Ce qui reste trop long est signalé.
+ */
+export async function rendreProgrammeAjuste(d: DonneesProgrammeAtelier, sortie: string, options: { channel?: string } = {}) {
+  const { raccourcir } = await import("../basile.js");
+  let themes = d.themes.map(t => ({ ...t, mesures: t.mesures.map(m => ({ ...m })) }));
+  let rendu = await rendreProgrammeAtelier({ ...d, themes }, sortie, options);
+  for (let tour = 0; tour < 2 && rendu.tropLongs.length; tour++) {
+    const items = rendu.tropLongs.map((t, i) => {
+      const m = themes[t.theme]?.mesures[t.mesure];
+      const texte = t.champ === "titre" ? m?.titre ?? "" : m?.detail ?? "";
+      return { id: `${t.theme}.${t.mesure}.${t.champ}`, texte, max: Math.max(10, Math.floor(texte.length * Math.min(0.85, (t.taille / t.attendue) * 0.95))), nature: t.champ === "titre" ? "titre de mesure" : "explication" };
+    }).filter(i => i.texte);
+    // Le modèle gratuit répond parfois à côté (réponse rejetée par les contrôles) : un second essai.
+    let courts = await raccourcir(items);
+    if (!Object.keys(courts).length) courts = await raccourcir(items);
+    if (!Object.keys(courts).length) break;
+    for (const [id, texte] of Object.entries(courts)) {
+      const [ti, mi, champ] = id.split(".");
+      const m = themes[Number(ti)]?.mesures[Number(mi)];
+      if (m) champ === "titre" ? (m.titre = texte) : (m.detail = texte);
+    }
+    rendu = await rendreProgrammeAtelier({ ...d, themes }, sortie, options);
+  }
+  return { ...rendu, themes, aVerifier: rendu.tropLongs.map(t => `Texte rétréci dans l'atelier (${t.taille}/${t.attendue} px) : « ${t.texte.slice(0, 60)} »`) };
 }
