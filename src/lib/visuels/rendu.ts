@@ -177,7 +177,8 @@ export async function capturesSite(url: string, dossier: string, rubriques: stri
   const fichiers: string[] = [];
   try {
     const page = await navigateur.newPage({ viewport: { width: 390, height: options.hauteur ?? 640 }, deviceScaleFactor: 2.4, colorScheme: "light" });
-    await page.goto(url, { waitUntil: "networkidle", timeout: 60_000 });
+    // Le site garde des requêtes ouvertes : « networkidle » n'arrive jamais (captures muettes jusqu'au 30/11).
+    await page.goto(url, { waitUntil: "load", timeout: 60_000 });
     // Seulement le bandeau de cookies : la fiche d'un candidat s'ouvre justement dans une fenêtre.
     await page.addStyleTag({ content: "#cookie-banner,[class*=CookieBanner],[class*=cookie-banner],[data-cookie]{display:none!important}" });
     await page.waitForTimeout(2500);

@@ -122,7 +122,7 @@ export async function redigerProgramme(slug: string, themes: string[], parTheme 
   }
   if (!props.length) throw new Error(`aucune proposition pour ${slug} sur ${themes.join(", ")}`);
   const liste = themes.map(th => `THÈME : ${th}\n${props.map((p, i) => ({ p, i })).filter(x => x.p.theme === th).map(({ p, i }) => `[${i}] ${p.text.replace(/\s+/g, " ").slice(0, 700)}`).join("\n")}`).join("\n\n");
-  const user = `Carrousel « Programme ${c.full_name} » (${c.party ?? "sans étiquette"}), présidentielle 2027.\nPour chaque thème ci-dessous, écris un titre de thème et choisis 2 ou 3 mesures parmi ses propositions (texte officiel du programme, mot pour mot).\n\n${liste}${consignes(k)}`;
+  const user = `Carrousel « Programme ${c.full_name} » (${c.party ?? "sans étiquette"}), présidentielle 2027.\nPour chaque thème ci-dessous, écris un titre de thème et choisis 2 ou 3 mesures parmi ses propositions (texte officiel du programme, mot pour mot). Mise en page (atelier de la graphiste) : titre de thème en 1 ou 2 mots, 16 signes au plus, pour tenir sur une ligne (ex. « FISCALITÉ », « ÉNERGIE », « EUROPE »).\n\n${liste}${consignes(k)}`;
   const { json, usd, modele } = await ecrire(CONSIGNE_BASILE, user, SCHEMA_PROGRAMME, `Basile : programme ${slug}`);
   console.log(`[Basile] programme ${slug} écrit par ${modele} (${usd.toFixed(3)} $).`);
   if (!json) throw new Error("rédaction illisible");
