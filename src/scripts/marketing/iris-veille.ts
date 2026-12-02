@@ -52,7 +52,8 @@ const DEPART: { plateforme: Plateforme; pseudo: string; categorie: string }[] = 
   // TikTok et LinkedIn vérifiés par Treg le 02/12 (Contexte, Acteurs publics, HugoDécrypte et Public Sénat
   // introuvables sur LinkedIn sous ces noms ; Brut = brutofficiel, 20 Minutes = 20minutesfrance sur TikTok).
   ...["hugodecrypte", "brutofficiel", "konbini", "franceinfo", "lemondefr", "20minutesfrance", "lefigaro", "publicsenat", "lcp_an"].map(p => ({ plateforme: "tiktok" as const, pseudo: p, categorie: ["publicsenat", "lcp_an"].includes(p) ? "politique" : ["hugodecrypte", "brutofficiel", "konbini"].includes(p) ? "vulgarisation" : "generaliste" })),
-  ...["le-monde", "le-figaro", "france-info", "les-echos", "konbini"].map(p => ({ plateforme: "linkedin" as const, pseudo: p, categorie: p === "konbini" ? "vulgarisation" : "generaliste" })),
+  // LinkedIn retiré le 02/12 à la demande d'Hippolyte (lecteur gardé dans lecteurs.ts : le-monde, le-figaro,
+  // france-info, les-echos, konbini lisibles à 0,001 $). Pour y revenir : ✏️ « ajoute linkedin le-monde ».
 ];
 
 type Compte = { id: string; plateforme: Plateforme; pseudo: string; nom: string | null; statut: string; categorie: string | null; abonnes: number | null };
