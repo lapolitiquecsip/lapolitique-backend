@@ -55,23 +55,4 @@ jobs:
         run: npx tsx src/scripts/marketing/instagram-production.ts --besoin
       - if: fromJSON(steps.besoin.outputs.refaire || '0') > 0
         run: npx playwright install --with-deps chromium
-      # L'illustration envoyée par Hippolyte sur WhatsApp : fond retiré si besoin (IS-Net, Python).
-      - if: fromJSON(steps.besoin.outputs.images || '0') > 0
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - if: fromJSON(steps.besoin.outputs.images || '0') > 0
-        uses: actions/cache@v4
-        with:
-          path: ~/modeles
-          key: modeles-isnet-v1
-      - if: fromJSON(steps.besoin.outputs.images || '0') > 0
-        name: Détourage — dépendances et modèle
-        run: |
-          pip install --quiet onnxruntime numpy pillow opencv-python-headless
-          mkdir -p ~/modeles
-          [ -s ~/modeles/isnet-general-use.onnx ] || curl -sSfL -o ~/modeles/isnet-general-use.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx
       - run: npx tsx src/scripts/marketing/instagram-production.ts --publier
-        env:
-          PYTHON: python
-          ISNET_MODELE: /home/runner/modeles/isnet-general-use.onnx

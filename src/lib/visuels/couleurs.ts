@@ -95,11 +95,15 @@ export async function couleursPubliees(options: { channel?: string } = {}): Prom
 export function proposerCouleurs(choix: { nom: string; couleur: Rvb }[], usages: Usage[], n = 4): string[] {
   const jour = new Date().toISOString().slice(0, 10);
   const melange = (s: string) => [...`${s}|${jour}`].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
-  return choix
-    .map(c => ({ nom: c.nom, derniere: usages.filter(u => ecart(u.couleur, c.couleur) < 60).map(u => u.date).sort().pop() ?? "", m: melange(c.nom) }))
-    .sort((a, b) => a.derniere.localeCompare(b.derniere) || a.m - b.m)
-    .slice(0, n)
-    .map(c => c.nom);
+  const ordre = choix
+    .map(c => ({ ...c, derniere: usages.filter(u => ecart(u.couleur, c.couleur) < 60).map(u => u.date).sort().pop() ?? "", m: melange(c.nom) }))
+    .sort((a, b) => a.derniere.localeCompare(b.derniere) || a.m - b.m);
+  // Quatre VRAIS choix (02/12 : rouge carmin, bordeaux et prune proposés ensemble) : une couleur trop
+  // proche d'une couleur déjà retenue passe après les autres.
+  const retenues: typeof ordre = [];
+  for (const c of ordre) if (retenues.length < n && retenues.every(r => ecart(r.couleur, c.couleur) >= 80)) retenues.push(c);
+  for (const c of ordre) if (retenues.length < n && !retenues.includes(c)) retenues.push(c);
+  return retenues.map(c => c.nom);
 }
 
 export const palettesProposees = (usages: Usage[], n = 4) =>

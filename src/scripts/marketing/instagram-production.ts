@@ -1,19 +1,18 @@
 import "dotenv/config";
-import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { supabase } from "../../config/supabase.js";
-import { redigerActu, redigerProgramme, type ActuBasile, type Consignes } from "../../lib/basile.js";
-import { carrouselActuV4, PALETTES_ACTU, paletteRubrique, patternPour, type Illustration, type NomPaletteActu, type Pattern } from "../../lib/visuels/actu.js";
+import { redigerActuAtelier, redigerProgramme, type ActuAtelier, type Consignes } from "../../lib/basile.js";
 import { publierCarrousel, publierStory, verifierPublication } from "../../lib/instagram.js";
 import { historique, jugerIdees, postsDuCandidat, resumePost, themeCite, type PostPasse } from "../../lib/instagram-historique.js";
 import { aExecuter, aRevoir, demander, echec, encoreValidee, executee, noter, passage } from "../../lib/qg.js";
-import { affiche, nomObjet, PALETTES, plancheCouleurs, type NomPalette } from "../../lib/visuels/charte.js";
-import { couleursPubliees, palettesActuProposees, palettesProposees } from "../../lib/visuels/couleurs.js";
-import { capturesSite, DOSSIER_ASSETS, rendrePages, rendreProgramme } from "../../lib/visuels/rendu.js";
+import { couleursAtelier, rendreActuAjuste, rendreActuAtelier, rendreProgrammeAjuste, rendreProgrammeAtelier, type CouleurAtelier } from "../../lib/visuels/atelier.js";
+import { plancheCouleurs } from "../../lib/visuels/charte.js";
+import { couleursPubliees, proposerCouleurs, type Rvb } from "../../lib/visuels/couleurs.js";
+import { capturesSite, rendrePages } from "../../lib/visuels/rendu.js";
 
 /**
  * La chaîne Instagram de bout en bout (26/11/2026) — remplace la validation dans Notion.
@@ -28,15 +27,15 @@ import { capturesSite, DOSSIER_ASSETS, rendrePages, rendreProgramme } from "../.
  *   --publier (toutes les 15 min) : ✏️ → Basile et Rose refont le post avec la consigne (gardée comme
  *     leçon) et le renvoient ; ✅ → publication à l'heure du créneau (ou tout de suite si l'heure est
  *     passée), avec la story pour les programmes.
- *   COULEURS (27/11, consigne d'Hippolyte) : chaque post est rendu dans 4 couleurs PAS ENCORE
- *     publiées sur le compte (couleurs.ts lit aussi les posts faits à la main) ; WhatsApp montre la
- *     planche numérotée : ✅ = couleur 1, ✏️ « 2 » / « 3 » / « 4 » = cette couleur (vaut validation),
- *     ✏️ + texte = refaire.
- *   ACTU (28/11, demande d'Hippolyte) : Basile écrit, puis Rose lui demande sur WhatsApp l'ILLUSTRATION
- *     dont elle a besoin (« la façade du Sénat »…) ; il l'envoie directement (image seule, fonction qg).
- *     L'image est préparée (fond retiré si besoin, couleurs gardées : scripts/visuels/illustration.py),
- *     posée en bas à droite, mise en page A/B/C selon le type (actu.ts), en 4 couleurs, puis le post
- *     part en validation. ✅ sur la demande d'image = faire avec un objet de la bibliothèque.
+ *   DESSIN (02/12) : Rose dessine TOUT avec l'« Atelier des templates LPCS » d'Hippolyte (atelier.ts) :
+ *     programmes = carrousel « Programme » + story ; actus = modèle « Post explicatif » (Basile écrit
+ *     directement dans sa structure), images prises UNIQUEMENT dans la bibliothèque de l'atelier (décision
+ *     du 30/11 : plus aucune demande d'image sur WhatsApp). Un texte trop long pour l'atelier est
+ *     raccourci par Basile (sans toucher aux faits) puis redessiné.
+ *   COULEURS (27/11, consigne d'Hippolyte) : chaque post est rendu dans 4 palettes PROFONDES de l'atelier
+ *     pas encore publiées sur le compte (couleurs.ts lit aussi les posts faits à la main) ; WhatsApp
+ *     montre la planche numérotée : ✅ = couleur 1, ✏️ « 2 » / « 3 » / « 4 » = cette couleur (vaut
+ *     validation), ✏️ + texte = refaire.
  *   --essai [--type=programme|actu] : prépare en local, sans rien envoyer ni publier.
  *   --test : TOUTE l'équipe en conditions réelles, tout de suite : un programme + une actu envoyés sur
  *     WhatsApp (« 🧪 TEST ») ; ✅ → Instagram reçoit et contrôle les images (carrousel + story prêts)
@@ -68,7 +67,7 @@ function aujourdhuiA(heure: string) {
 
 type Creneau = { format: string; heure: string; contenu: string };
 /** `deja` : les anciens posts du compte sur le même sujet ; `controle` : le verdict de Noémie, montré à Hippolyte. */
-type SujetActu = { type: "actu"; cle: string; texte?: ActuBasile; illustration?: Illustration; pattern?: Pattern };
+type SujetActu = { type: "actu"; cle: string; texte?: ActuAtelier };
 type Sujet = ({ type: "programme"; slug: string; nom: string; themes: string[] } | SujetActu) & { deja?: string[]; controle?: string; essai?: boolean };
 const ATTENTE_CANDIDAT_JOURS = 21;
 
@@ -158,69 +157,57 @@ async function lecons(): Promise<string[]> {
   return (data ?? []).map((l: any) => l.lecon);
 }
 
-/** Bibliothèque d'objets : les images envoyées sur WhatsApp (storage objets/) remplacent celles du dépôt. */
-async function synchroniserObjets() {
-  const { data } = await B.list("objets", { limit: 1000 });
-  const dossier = join(fileURLToPath(DOSSIER_ASSETS), "objets");
-  mkdirSync(dossier, { recursive: true });
-  for (const f of data ?? []) {
-    if (!f.name.endsWith(".png")) continue;
-    const r = await fetch(pub(`objets/${f.name}`));
-    if (r.ok) writeFileSync(join(dossier, f.name), Buffer.from(await r.arrayBuffer()));
-  }
-}
-
-type Variante = { couleur: string; libelle: string; slides: string[]; story: string | null };
+/** `couleur` : identifiant de la palette de l'atelier ; `rvb` : couleur de son fond (gardée à la publication). */
+type Variante = { couleur: string; libelle: string; rvb?: Rvb; slides: string[]; story: string | null };
 type Rendu = { variantes: Variante[]; planche: string | null; legende: string; aVerifier: string[]; sources: string[]; fiche: Record<string, unknown> };
 
 /**
- * Basile écrit UNE fois, Rose met en page dans chaque couleur proposée ; une planche numérotée des
- * couvertures sert au choix. Les JPEG sont rangés dans le stockage (URL publiques pour Instagram).
+ * Basile écrit UNE fois, Rose dessine dans l'atelier dans chaque couleur proposée (textes ajustés sur la
+ * première, puis redessinés tels quels) ; une planche numérotée des couvertures sert au choix. Les JPEG
+ * sont rangés dans le stockage (URL publiques pour Instagram).
  */
-async function fabriquer(sujet: Sujet, couleurs: string[], ref: string, k: Consignes): Promise<Rendu> {
+async function fabriquer(sujet: Sujet, couleurs: CouleurAtelier[], ref: string, k: Consignes): Promise<Rendu> {
   const sortie = join(tmpdir(), `ig-${ref.slice(4)}-${Date.now()}`);
   const locales: Variante[] = [];
+  const variante = (c: CouleurAtelier, slides: string[], story: string | null): Variante => ({ couleur: c.id, libelle: c.nom, rvb: c.rvb, slides, story });
   let legende = "", aVerifier: string[] = [], sources: string[] = [], fiche: Record<string, unknown>;
   if (sujet.type === "programme") {
     const p = await redigerProgramme(sujet.slug, sujet.themes, 8, k);
     if (p.themes.length < 2) throw new Error(`Basile n'a pas assez de matière pour ${sujet.nom}`);
-    const credit = await fetch(pub(`portraits/${sujet.slug}.json`)).then(r => (r.ok ? r.json() : {})).then((j: any) => j.texte ?? undefined).catch(() => undefined);
-    const captures = await capturesSite(`https://lapolitiquecestsimple.fr/presidentielles-2027/?candidat=${sujet.slug}`, join(sortie, "captures"), ["Programme", "Parcours"], NAV).catch(() => []);
-    for (const couleur of couleurs as NomPalette[]) {
-      const slides = await rendreProgramme({
-        candidat: sujet.nom, slug: sujet.slug, palette: couleur, portrait: pub(`portraits/${sujet.slug}.png`), creditPhoto: credit,
-        themes: p.themes, captures: captures.map(f => pathToFileURL(f).href), dossier: DOSSIER_ASSETS,
-      }, join(sortie, couleur, "slides"), NAV);
-      const [story] = await rendrePages([affiche({ nom: sujet.nom, liaison: "pour", theme: "2027 ?", contexte: "Son programme en " + p.themes.length + " thèmes · nouveau post",
-        portrait: pub(`portraits/${sujet.slug}.png`), objet: `${DOSSIER_ASSETS}/objets/democratie.png`, creditPhoto: credit, palette: couleur, format: "story" })], join(sortie, couleur, "story"), { ...NAV, tolerer: true });
-      locales.push({ couleur, libelle: PALETTES[couleur].libelle, slides, story });
+    const captures = await capturesSite(`https://lapolitiquecestsimple.fr/presidentielles-2027/?candidat=${sujet.slug}`, join(sortie, "captures"), ["Programme", "Parcours"], NAV).catch(() => [] as string[]);
+    const capture = (n: number) => captures.find(f => f.endsWith(`capture-${n}.jpg`)) ?? null;
+    const [prenom, ...reste] = sujet.nom.split(" ");
+    const donnees = { prenom, nom: reste.join(" ") || prenom, portrait: pub(`portraits/${sujet.slug}.png`), captures: { fiche: capture(1), programme: capture(2), parcours: capture(3) } };
+    const premier = await rendreProgrammeAjuste({ ...donnees, themes: p.themes, palette: Number(couleurs[0].id) }, join(sortie, couleurs[0].id), NAV);
+    locales.push(variante(couleurs[0], premier.slides, premier.story));
+    for (const c of couleurs.slice(1)) {
+      const r = await rendreProgrammeAtelier({ ...donnees, themes: premier.themes, palette: Number(c.id) }, join(sortie, c.id), NAV);
+      locales.push(variante(c, r.slides, r.story));
     }
     legende = [p.legende, p.hashtags.join(" ")].filter(Boolean).join("\n\n");
-    aVerifier = p.a_verifier;
-    sources = p.themes.map((t, i) => `slide ${i + 2} (${t.titre}) : ${t.source}`);
-    fiche = { gabarit: "programme", type: "programme", slug: sujet.slug, themes: sujet.themes, palette: couleurs[0], couleurs, slides: locales[0]?.slides.length, accroche: `Programme ${sujet.nom}` };
+    aVerifier = [...p.a_verifier, ...premier.aVerifier];
+    sources = premier.themes.map(t => `${t.titre} : ${t.source}`);
+    fiche = { gabarit: "programme", atelier: true, type: "programme", slug: sujet.slug, themes: sujet.themes, palette_atelier: couleurs[0].id, couleur: couleurs[0].rvb, couleurs: couleurs.map(c => c.id), objets: premier.objets, slides: premier.slides.length, accroche: `Programme ${sujet.nom}` };
   } else {
-    const { data: idee } = await supabase.from("veille_posts").select("cle, titre, faits, source, url, lien_site, jour, importance").eq("cle", sujet.cle).single();
-    // Le texte déjà écrit (avant la demande d'image) est repris, sauf consigne d'Hippolyte à appliquer.
-    const a = sujet.texte && !k.maintenant ? sujet.texte : await redigerActu({ titre: idee.titre, faits: idee.faits, source: idee.source, url: idee.url, date: idee.jour }, k);
-    if (!a.slides.length) throw new Error(`Basile n'a rien pu écrire sur « ${idee.titre} »`);
-    const pattern = sujet.pattern ?? patternPour(idee.cle, idee.titre, a.slides as any);
-    const rubrique = String((a.slides[0]?.blocs.find((b: any) => b.genre === "etiquette") as any)?.texte ?? "Actualité");
-    const captures = idee.lien_site ? await capturesSite(idee.lien_site, join(sortie, "captures"), [], NAV).catch(() => []) : [];
-    for (const couleur of couleurs as NomPaletteActu[]) {
-      const slides = await rendrePages(carrouselActuV4({ slides: a.slides as any, pattern, palette: couleur, rubrique, illustration: sujet.illustration ?? null, captures: captures.map(f => pathToFileURL(f).href) }), join(sortie, couleur, "slides"), { ...NAV, tolerer: true });
-      locales.push({ couleur, libelle: PALETTES_ACTU[couleur].libelle, slides, story: null });
+    const { data: idee } = await supabase.from("veille_posts").select("cle, titre, faits, source, url, jour, importance").eq("cle", sujet.cle).single();
+    const a = sujet.texte && !k.maintenant ? sujet.texte : await redigerActuAtelier({ titre: idee.titre, faits: idee.faits, source: idee.source, url: idee.url, date: idee.jour }, k);
+    const premier = await rendreActuAjuste(a, couleurs[0].id, join(sortie, couleurs[0].id), { ...NAV, sourceUrl: idee.url });
+    if (premier.erreur || !premier.slides.length) throw new Error(`Rose n'a pas pu dessiner « ${idee.titre} » dans l'atelier : ${premier.erreur ?? "aucune slide"}`);
+    locales.push(variante(couleurs[0], premier.slides, null));
+    for (const c of couleurs.slice(1)) {
+      const r = await rendreActuAtelier(premier.texte, c.id, join(sortie, c.id), { ...NAV, sourceUrl: idee.url });
+      if (!r.erreur && r.slides.length) locales.push(variante(c, r.slides, null));
     }
-    legende = [a.legende, a.hashtags.join(" ")].filter(Boolean).join("\n\n");
-    aVerifier = a.a_verifier;
-    sources = [`toutes les slides : ${a.slides[0]?.source}${idee.url ? ` (${idee.url})` : ""}`];
-    fiche = { gabarit: "actu", type: idee.cle.split(":")[0], idee: idee.cle, importance: idee.importance, pattern, palette_actu: couleurs[0], couleurs, slides: locales[0]?.slides.length, accroche: idee.titre, source: idee.source };
+    legende = [premier.texte.legende, premier.texte.hashtags.join(" ")].filter(Boolean).join("\n\n");
+    aVerifier = premier.texte.a_verifier;
+    sources = [`toutes les slides : ${premier.texte.slides[0]?.source}${idee.url ? ` (${idee.url})` : ""}`];
+    fiche = { gabarit: "actu", atelier: true, type: idee.cle.split(":")[0], idee: idee.cle, importance: idee.importance, palette_atelier: couleurs[0].id, couleur: couleurs[0].rvb, couleurs: locales.map(v => v.couleur), objets: premier.objets, slides: premier.slides.length, accroche: idee.titre, source: idee.source };
   }
   const plancheLocale = locales.length > 1
     ? (await rendrePages([plancheCouleurs(locales.map(v => ({ image: pathToFileURL(v.slides[0]).href, libelle: v.libelle })))], join(sortie, "planche"), { ...NAV, tolerer: true }))[0]
     : null;
   if (ESSAI) {
-    console.log(`[essai] ${locales.length} couleurs (${couleurs.join(", ")}), ${locales[0]?.slides.length} slides, dans ${sortie}`);
+    console.log(`[essai] ${locales.length} couleurs (${locales.map(v => v.libelle).join(", ")}), ${locales[0]?.slides.length} slides, dans ${sortie}`);
     return { variantes: locales, planche: plancheLocale, legende, aVerifier, sources, fiche };
   }
   const dossier = `ig/${jourIso()}/${ref.slice(4)}-${Date.now().toString(36)}`;
@@ -233,20 +220,17 @@ async function fabriquer(sujet: Sujet, couleurs: string[], ref: string, k: Consi
   for (const [n, v] of locales.entries()) {
     const slides: string[] = [];
     for (const [i, f] of v.slides.entries()) slides.push(await envoyer(f, `${n + 1}-${v.couleur}/${String(i + 1).padStart(2, "0")}.jpg`));
-    variantes.push({ couleur: v.couleur, libelle: v.libelle, slides, story: v.story ? await envoyer(v.story, `${n + 1}-${v.couleur}/story.jpg`) : null });
+    variantes.push({ ...v, slides, story: v.story ? await envoyer(v.story, `${n + 1}-${v.couleur}/story.jpg`) : null });
   }
   return { variantes, planche: plancheLocale ? await envoyer(plancheLocale, "couleurs.jpg") : null, legende, aVerifier, sources, fiche };
 }
 
 async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, k: Consignes = {}) {
-  // 4 couleurs pas encore publiées sur le compte (posts faits à la main compris).
+  // 4 palettes profondes de l'atelier pas encore publiées sur le compte (posts faits à la main compris).
   const usages = await couleursPubliees(NAV).catch(e => { console.log(`::notice::couleurs publiées illisibles : ${(e as Error).message}`); return []; });
-  let couleurs: string[];
-  if (sujet.type === "programme") couleurs = palettesProposees(usages);
-  else {
-    const { data: i } = await supabase.from("veille_posts").select("titre, faits").eq("cle", sujet.cle).single();
-    couleurs = palettesActuProposees(usages, paletteRubrique(sujet.cle, i?.titre ?? "", i?.faits ?? ""));
-  }
+  const palettes = await couleursAtelier(NAV);
+  const gamme = sujet.type === "programme" ? palettes.programme : palettes.post;
+  const couleurs = proposerCouleurs(gamme.map(x => ({ nom: x.id, couleur: x.rvb })), usages, 4).map(id => gamme.find(x => x.id === id)!);
   const ref = `ref:${createHash("md5").update(`${jourIso()}|${c.heure}|${JSON.stringify(sujet)}`).digest("hex").slice(0, 16)}`;
   const r = await fabriquer(sujet, couleurs, ref, { lecons: await lecons(), dejaPublie: sujet.deja, ...k });
   if (ESSAI) return;
@@ -267,62 +251,7 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
     risque: r.aVerifier.length ? "normal" : "faible",
     expire_dans_heures: Math.max(6, (Date.parse(heureIso) - Date.now()) / 3600e3 + 12),
   });
-  console.log(`Déposé : ${titre} (${c.heure}, couleurs ${couleurs.join(", ")}, ${v1.slides.length} slides).`);
-}
-
-/**
- * Actu : Basile écrit, puis Rose demande à Hippolyte l'illustration dont elle a besoin. Il l'envoie
- * directement sur WhatsApp (la fonction qg la rattache à cette demande) ; ✅ = objet de la bibliothèque.
- */
-async function demanderImage(sujet: SujetActu & Sujet, c: Creneau, heurePost: string, version = 1, k: Consignes = {}) {
-  const { data: idee } = await supabase.from("veille_posts").select("cle, titre, faits, source, url, jour").eq("cle", sujet.cle).single();
-  const a = sujet.texte && !k.maintenant ? sujet.texte : await redigerActu({ titre: idee.titre, faits: idee.faits, source: idee.source, url: idee.url, date: idee.jour }, { lecons: await lecons(), dejaPublie: sujet.deja, ...k });
-  if (!a.slides.length) throw new Error(`Basile n'a rien pu écrire sur « ${idee.titre} »`);
-  const s2: SujetActu & Sujet = { ...sujet, texte: a, pattern: patternPour(idee.cle, idee.titre, a.slides as any), illustration: undefined };
-  const quoi = a.illustration || `un bâtiment, un lieu ou un objet en lien avec « ${idee.titre.slice(0, 80)} »`;
-  const couv = (a.slides[0]?.blocs ?? []).map((b: any) => [b.texte, ...(b.lignes ?? []), b.valeur].filter(Boolean).join(" ")).join(" · ");
-  if (ESSAI) { console.log(`[essai] Rose demanderait : ${quoi} (mise en page ${s2.pattern})\nCouverture : ${couv}`); return; }
-  await demander({
-    agent: NOEMIE, equipe: "marketing", action: ACTION,
-    cle: `${sujet.essai ? "ig-test-" : "ig-"}${jourIso()}-${c.heure}${sujet.essai ? "-actu" : ""}-image${version > 1 ? `-v${version}` : ""}`,
-    titre: `🖼️ Rose a besoin d'une image : ${quoi}`.slice(0, 180),
-    resume: `${sujet.essai ? "TEST · " : ""}Post de ${c.heure} « ${idee.titre.slice(0, 110)} ». Envoie-moi l'image ici, directement (en bas à droite du post). ✅ = je prends un objet de ma bibliothèque · ❌ = pas de post.`,
-    apercu: {
-      etape: "image", illustration: quoi, sujet: s2, creneau: c, version, heure: new Date().toISOString(), heure_post: heurePost,
-      texte: `IMAGE DEMANDÉE : ${quoi}\n\nEnvoie-la directement ici (une image suffit, je retire le fond si besoin ; tes couleurs sont gardées).\n\nCOUVERTURE DU POST : ${couv}\n\nMise en page : ${({ A: "rubrique", B: "chiffre", C: "papier déchiré" } as Record<string, string>)[s2.pattern!]}`,
-    },
-    risque: "faible",
-    expire_dans_heures: Math.max(12, (Date.parse(heurePost) - Date.now()) / 3600e3 + 12),
-  });
-  console.log(`Image demandée à Hippolyte pour ${c.heure} : ${quoi}`);
-}
-
-const SCRIPT_ILLUSTRATION = fileURLToPath(new URL("../../../scripts/visuels/illustration.py", import.meta.url));
-
-/** L'image d'Hippolyte : fond retiré si besoin (Python + IS-Net), rangée dans le stockage. */
-async function preparerIllustration(url: string): Promise<Illustration> {
-  const dossier = join(tmpdir(), `illu-${Date.now()}`);
-  mkdirSync(dossier, { recursive: true });
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`image illisible (${r.status})`);
-  const type = (r.headers.get("content-type") || "image/jpeg").split(";")[0];
-  const entree = join(dossier, `entree.${type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg"}`);
-  writeFileSync(entree, Buffer.from(await r.arrayBuffer()));
-  let fichier = entree, contentType = type, ratio = 1.3;
-  try {
-    const py = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
-    const modele = process.env.ISNET_MODELE || join(homedir(), "modeles", "isnet-general-use.onnx");
-    const sortie = join(dossier, "illustration.png");
-    const out = execFileSync(py, [SCRIPT_ILLUSTRATION, "--modele", modele, entree, sortie], { encoding: "utf8", timeout: 300_000 });
-    ratio = JSON.parse(out.trim().split("\n").pop()!).ratio;
-    fichier = sortie; contentType = "image/png";
-  } catch (e) {
-    console.log(`::warning::Image gardée telle quelle (fond non retiré) : ${String((e as Error).message).slice(0, 200)}`);
-  }
-  const chemin = `illustrations/${jourIso()}/${randomUUID()}.${contentType === "image/png" ? "png" : "jpg"}`;
-  const { error } = await B.upload(chemin, readFileSync(fichier), { contentType, upsert: true });
-  if (error) throw new Error(`Stockage : ${error.message}`);
-  return { src: pub(chemin), ratio };
+  console.log(`Déposé : ${titre} (${c.heure}, couleurs ${couleurs.map(x => x.nom).join(", ")}, ${v1.slides.length} slides).`);
 }
 
 /** L'heure de publication d'un post issu d'une demande (créneau, ou dans 15 min s'il est passé). */
@@ -331,12 +260,14 @@ const heureDuPost = (a: any) => { const h = a.heure_post ?? a.heure; return Date
 /** La couleur retenue (1 par défaut) : ses slides et sa story. */
 const retenue = (a: any) => {
   const v = a?.variantes?.[(Number(a.couleur) || 1) - 1];
-  return v ? { images: v.slides as string[], story: (v.story ?? null) as string | null, couleur: v.couleur as string } : { images: a.images as string[], story: (a.story ?? null) as string | null, couleur: null };
+  return v ? { images: v.slides as string[], story: (v.story ?? null) as string | null, couleur: v.couleur as string, rvb: (v.rvb ?? null) as Rvb | null } : { images: a.images as string[], story: (a.story ?? null) as string | null, couleur: null, rvb: null };
 };
+/** Ce que la fiche garde de la couleur retenue : palette de l'atelier + couleur du fond (anciens posts : nom de palette). */
+const ficheCouleur = (type: string | undefined, couleur: string | null, rvb: Rvb | null) =>
+  rvb ? { palette_atelier: couleur, couleur: rvb } : couleur ? { [type === "programme" ? "palette" : "palette_actu"]: couleur } : {};
 const CHOIX_COULEUR = /^\s*(?:couleur\s*|n°\s*)?([1-4])\s*\.?\s*$/i;
 
 async function preparer() {
-  if (!ESSAI) await synchroniserObjets().catch(e => console.log(`::notice::objets : ${(e as Error).message}`));
   const creneaux = await creneauxDuJour();
   if (!creneaux.length && !TYPE_FORCE) { console.log("Aucun créneau aujourd'hui (repos ou montée en charge)."); return; }
   const liste = TYPE_FORCE ? [{ format: "carrousel", heure: "12:30", contenu: TYPE_FORCE === "programme" ? "Programme d'un candidat" : "Actu décryptée" }] : creneaux;
@@ -346,7 +277,7 @@ async function preparer() {
       continue;
     }
     if (c.format !== "carrousel") continue;
-    const deja = !ESSAI && (await supabase.from("qg_demandes").select("id").in("cle", [`ig-${jourIso()}-${c.heure}`, `ig-${jourIso()}-${c.heure}-image`]).limit(1).maybeSingle()).data;
+    const deja = !ESSAI && (await supabase.from("qg_demandes").select("id").in("cle", [`ig-${jourIso()}-${c.heure}`, `ig-${jourIso()}-${c.heure}-image`]).neq("statut", "annulee").limit(1).maybeSingle()).data;
     if (deja) { console.log(`Déjà préparé : ${c.heure}.`); continue; }
     // Tout ce qui est paru (ou prévu) sur le compte, relu à chaque créneau.
     const passe = [...(await historique()), ...(ESSAI ? [] : await enAttente())];
@@ -354,8 +285,7 @@ async function preparer() {
     if (!sujet) { console.log(`::warning::Aucun sujet pour ${c.heure}.`); continue; }
     console.log(`Sujet ${c.heure} : ${sujet.type === "programme" ? sujet.nom : sujet.cle} — ${sujet.controle ?? ""}`);
     try {
-      if (sujet.type === "actu") await demanderImage(sujet as SujetActu & Sujet, c, aujourdhuiA(c.heure));
-      else await deposer(sujet, c, aujourdhuiA(c.heure));
+      await deposer(sujet, c, aujourdhuiA(c.heure));
     } catch (e) {
       console.log(`::warning::${c.heure} : ${(e as Error).message}`);
       if (!ESSAI) await noter({ agent: NOEMIE, equipe: "marketing", genre: "panne", message: `Post de ${c.heure} non préparé : ${(e as Error).message}` });
@@ -365,7 +295,6 @@ async function preparer() {
 
 /** --test : un programme et une actu, tout de suite, avec le vrai choix de Noémie (anti-doublon compris). */
 async function preparerTest() {
-  await synchroniserObjets().catch(e => console.log(`::notice::objets : ${(e as Error).message}`));
   const p = paris();
   const heure = `${String(p.getHours()).padStart(2, "0")}:${String(p.getMinutes()).padStart(2, "0")}`;
   for (const type of ["programme", "actu"] as const) {
@@ -379,8 +308,7 @@ async function preparerTest() {
     console.log(`Test ${type} : ${sujet.type === "programme" ? sujet.nom : sujet.cle} — ${sujet.controle ?? ""}`);
     try {
       const c = { format: "carrousel", heure, contenu: type === "programme" ? "Programme d'un candidat (test)" : "Actu décryptée (test)" };
-      if (sujet.type === "actu") await demanderImage(sujet as SujetActu & Sujet, c, new Date().toISOString());
-      else await deposer(sujet, c, new Date().toISOString());
+      await deposer(sujet, c, new Date().toISOString());
     } catch (e) {
       console.log(`::warning::test ${type} : ${(e as Error).message}`);
       await noter({ agent: NOEMIE, equipe: "marketing", genre: "panne", message: `Test ${type} non préparé : ${(e as Error).message}` });
@@ -394,18 +322,11 @@ async function publier() {
     const a = d.apercu as any;
     const consigne = (d.commentaire ?? "").trim();
     if (!consigne || !a?.sujet) continue;
-    const image = /📎\s*(\S+)/.exec(consigne)?.[1];
+    // Les images viennent de la bibliothèque de l'atelier : une image jointe n'est plus utilisée.
     const texteSeul = consigne.replace(/📎\s*\S+/g, "").trim();
-    // L'illustration demandée par Rose est arrivée : elle prépare l'image et fait le post.
-    if (a.etape === "image") {
-      if (!image) continue;
-      await supabase.from("qg_demandes").update({ statut: "executee", execute_le: new Date().toISOString(), resultat: { image } }).eq("id", d.id);
-      try {
-        const illustration = await preparerIllustration(image);
-        await deposer({ ...a.sujet, illustration }, a.creneau, heureDuPost(a), a.version ?? 1, texteSeul ? { maintenant: texteSeul } : {});
-      } catch (e) {
-        await noter({ agent: NOEMIE, equipe: "marketing", genre: "panne", demande: d.id, message: `Le post avec ton image n'a pas pu être fait : ${(e as Error).message}` });
-      }
+    if (!texteSeul) {
+      await supabase.from("qg_demandes").update({ statut: "a_valider", commentaire: null }).eq("id", d.id);
+      await noter({ agent: NOEMIE, equipe: "marketing", genre: "attention", demande: d.id, message: "Rose prend ses images dans la bibliothèque de ton atelier : dis-moi plutôt avec ✏️ ce qu'il faut changer dans le texte (l'objet suit le sujet du texte)." });
       continue;
     }
     // « 2 », « 3 », « 4 » : le choix d'une couleur, qui vaut validation (pas une consigne à refaire).
@@ -414,20 +335,14 @@ async function publier() {
       const v = a.variantes[n - 1];
       await supabase.from("qg_demandes").update({ statut: "validee", apercu: { ...a, couleur: n, images: v.slides, story: v.story ?? null } }).eq("id", d.id);
       const { data: f } = await supabase.from("instagram_fiches").select("fiche").eq("ref", a.ref).maybeSingle();
-      if (f) await supabase.from("instagram_fiches").update({ fiche: { ...(f.fiche as any), [a.sujet.type === "programme" ? "palette" : "palette_actu"]: v.couleur } }).eq("ref", a.ref);
+      if (f) await supabase.from("instagram_fiches").update({ fiche: { ...(f.fiche as any), ...ficheCouleur(a.sujet.type, v.couleur, v.rvb ?? null) } }).eq("ref", a.ref);
       await noter({ agent: NOEMIE, equipe: "marketing", genre: "succes", demande: d.id, message: `Couleur ${n} (${v.libelle}) retenue${a.sujet.essai ? " (test)" : ` : publication à ${new Date(a.heure).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" })}`}.` });
       continue;
     }
-    if (texteSeul) await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texteSeul, preuve: { demande: d.id } });
+    await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texteSeul, preuve: { demande: d.id } });
     await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { refait: true } }).eq("id", d.id);
     try {
-      if (a.sujet.type === "actu" && image) {
-        // Une nouvelle image jointe à ✏️ : même texte (sauf consigne), nouvelle illustration.
-        await deposer({ ...a.sujet, illustration: await preparerIllustration(image) }, a.creneau, heureDuPost(a), (a.version ?? 1) + 1, texteSeul ? { maintenant: texteSeul } : {});
-      } else if (a.sujet.type === "actu" && /\b(image|photo|illustration|visuel|dessin|b[aâ]timent)\b/i.test(texteSeul)) {
-        // « Change l'image » sans image jointe : Rose redemande une illustration, avec la consigne.
-        await demanderImage({ ...a.sujet, illustration: undefined }, a.creneau, heureDuPost(a), (a.version ?? 1) + 1);
-      } else await deposer(a.sujet, a.creneau, heureDuPost(a), (a.version ?? 1) + 1, { maintenant: consigne });
+      await deposer(a.sujet, a.creneau, heureDuPost(a), (a.version ?? 1) + 1, { maintenant: texteSeul });
     } catch (e) {
       await noter({ agent: NOEMIE, equipe: "marketing", genre: "panne", demande: d.id, message: `Le post n'a pas pu être refait : ${(e as Error).message}` });
     }
@@ -435,17 +350,8 @@ async function publier() {
   // ✅ : publication à l'heure prévue.
   for (const d of await aExecuter(NOEMIE, ACTION)) {
     const a = d.apercu as any;
-    // ✅ sur une demande d'image : Rose fait avec un objet de sa bibliothèque.
-    if (a.etape === "image") {
-      await executee(d, { bibliotheque: true });
-      try {
-        const nom = nomObjet(`${a.illustration ?? ""} ${a.sujet?.texte?.slides?.[0]?.blocs?.map((b: any) => b.texte ?? (b.lignes ?? []).join(" ")).join(" ") ?? ""}`);
-        await deposer({ ...a.sujet, illustration: { src: `${DOSSIER_ASSETS}/objets/${nom}.png`, ratio: 1.15 } }, a.creneau, heureDuPost(a), a.version ?? 1);
-      } catch (e) {
-        await noter({ agent: NOEMIE, equipe: "marketing", genre: "panne", demande: d.id, message: `Le post n'a pas pu être fait : ${(e as Error).message}` });
-      }
-      continue;
-    }
+    // Anciennes demandes d'image (avant le 02/12) : plus de suite, l'atelier fournit les images.
+    if (a.etape === "image") { await executee(d, { abandonnee: "images de l'atelier depuis le 02/12" }); continue; }
     if (Date.parse(a.heure) > Date.now()) continue;
     if (!(await encoreValidee(d.id))) continue;
     const choisie = retenue(a);
@@ -467,7 +373,7 @@ async function publier() {
       if (choisie.story) story = await publierStory(choisie.story).then(s => s.permalink).catch(e => { console.log(`::notice::story : ${(e as Error).message}`); return null; });
       const { data: f } = await supabase.from("instagram_fiches").select("fiche").eq("ref", a.ref).maybeSingle();
       // La couleur publiée est notée : Rose ne la reproposera qu'après toutes les autres.
-      const couleur = choisie.couleur ? { [a.sujet?.type === "programme" ? "palette" : "palette_actu"]: choisie.couleur } : {};
+      const couleur = ficheCouleur(a.sujet?.type, choisie.couleur, choisie.rvb);
       await supabase.from("instagram_posts").upsert({ media_id: id, format: "carrousel", publie_le: new Date().toISOString(), permalink, ref: a.ref, fiche: { ...(f?.fiche ?? {}), ...couleur, via: "qg" } });
       await executee(d, { lien: permalink, story });
       console.log(`Publié : ${d.titre} → ${permalink}`);
@@ -481,11 +387,9 @@ async function main() {
   // Pour GitHub : faut-il installer le navigateur (refaire un post après ✏️) ?
   if (process.argv.includes("--besoin")) {
     const revoir = (await aRevoir(NOEMIE)).filter(x => x.action === ACTION && (x.commentaire ?? "").trim() && !CHOIX_COULEUR.test(x.commentaire ?? ""));
-    const images = revoir.filter(x => /📎/.test(x.commentaire ?? "") && (x.apercu as any)?.sujet?.type === "actu").length;
-    const biblio = (await aExecuter(NOEMIE, ACTION)).filter(x => (x.apercu as any)?.etape === "image").length;
-    const n = revoir.length + biblio;
-    if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `refaire=${n}\nimages=${images}\n`, { flag: "a" });
-    console.log(`${n} post(s) à faire ou refaire, dont ${images} avec une image à préparer.`);
+    const n = revoir.length;
+    if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `refaire=${n}\n`, { flag: "a" });
+    console.log(`${n} post(s) à refaire.`);
     return;
   }
   if (TEST) await preparerTest();
