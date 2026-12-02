@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
-import { agentikActif } from "../../lib/agentik.js";
+import { tregActif } from "../../lib/treg.js";
 import { chercherPresse, citationDansTexte, jsonDuModele, lireArticle, mediaReconnu, norm } from "../../lib/verification-article.js";
 
 /**
@@ -70,7 +70,7 @@ Réponds en JSON strict : { "statut": "declare|pressenti|non_candidat|non_etabli
 
 async function main() {
   if (!FORCE && !SEUL && new Date().getUTCDay() !== 1) { console.log("[Candidatures] Contrôle hebdomadaire : le lundi."); return; }
-  if (!agentikActif()) { console.log("[Candidatures] Pas de clé Agentik : rien à faire."); return; }
+  if (!tregActif()) { console.log("[Candidatures] Pas de jeton Treg : rien à faire."); return; }
   let q = supabase.from("presidential_candidates").select("id, slug, full_name, status").eq("status", "declared");
   if (SEUL) q = q.eq("slug", SEUL);
   const { data, error } = await q;

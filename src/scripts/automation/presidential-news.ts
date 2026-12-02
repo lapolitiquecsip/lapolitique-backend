@@ -1,15 +1,15 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
-import { agentikActif } from "../../lib/agentik.js";
+import { tregActif } from "../../lib/treg.js";
 import { chercherPresse, mediaReconnu, verifierArticle } from "../../lib/verification-article.js";
 
 /**
  * Fil d'actualité de chaque candidat (réécrit le 30/10/2026). Rien n'est publié sans contrôle :
- * voir lib/verification-article.ts. La recherche passe par Serper (Agentik), qui donne l'adresse
+ * voir lib/verification-article.ts. La recherche passe par Serper (via Treg), qui donne l'adresse
  * réelle de l'article ; celle de Google Actualités est une redirection illisible.
  *
  * Les articles refusés sont gardés, masqués, avec leur motif (`rejet_motif`) : on ne les relit pas
- * et on peut contrôler les refus. Sans clé Agentik ou sans modèle, rien n'est publié.
+ * et on peut contrôler les refus. Sans jeton Treg ou sans modèle, rien n'est publié.
  *   --rattrapage  reconstruit le fil sur 30 jours (plus d'articles par candidat)
  *   --seul=slug   un seul candidat
  */
@@ -24,7 +24,7 @@ function titreSansMedia(titre: string): string {
 }
 
 export async function syncPresidentialNews() {
-  if (!agentikActif()) { console.log("[Presidential-News] Pas de clé Agentik : aucune publication sans contrôle."); return 0; }
+  if (!tregActif()) { console.log("[Presidential-News] Pas de jeton Treg : aucune publication sans contrôle."); return 0; }
   let q = supabase.from("presidential_candidates").select("id, slug, full_name").eq("status", "declared");
   if (SEUL) q = q.eq("slug", SEUL);
   const { data: candidates, error } = await q;

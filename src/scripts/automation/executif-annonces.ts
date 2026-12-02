@@ -4,7 +4,7 @@ import Parser from "rss-parser";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabase } from "../../config/supabase.js";
 import { PANEL_PRESSE } from "../../lib/panel-presse.js";
-import { lirePageAgentik } from "../../lib/agentik.js";
+import { lirePageTreg } from "../../lib/treg.js";
 import { coutUsage, disponible, noter } from "../../lib/budget-claude.js";
 import { redigerJSON, verifierJSON } from "../../lib/redaction-ia.js";
 
@@ -161,11 +161,11 @@ async function trier(sources: Source[], depense: { usd: number }) {
 /* ───────────────────────── 3. Analyste et 4. Vérificateur ───────────────────────── */
 
 // Le texte d'un article (paragraphes de la page), pour les médias que l'analyste ne peut pas ouvrir.
-// Média qui nous refuse ou page sans texte exploitable : lecture par Agentik (0,0025 $).
+// Média qui nous refuse ou page sans texte exploitable : lecture par Treg (0,00025 $).
 async function lirePage(url: string): Promise<string | null> {
   const direct = await lirePageDirecte(url);
   if (direct) return direct;
-  const md = await lirePageAgentik(url);
+  const md = (await lirePageTreg(url))?.markdown;
   return md && md.length > 400 ? md.slice(0, 5000) : null;
 }
 

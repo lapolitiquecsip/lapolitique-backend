@@ -1,5 +1,5 @@
 import * as cheerio from "cheerio";
-import { executer, plafondAtteint, type ResultatAgentik } from "./agentik.js";
+import { appelerTreg, lirePageTreg, plafondAtteint } from "./treg.js";
 import { coutUsage, noter } from "./budget-claude.js";
 import { resilientDeepSeek } from "./deepseek-client.js";
 import { mediaBanni } from "./medias-bannis.js";
@@ -80,10 +80,10 @@ export type ResultatPresse = { link: string; title: string; snippet?: string; da
 export async function chercherPresse(q: string): Promise<ResultatPresse[] | null> {
   const b = await presseBing(q);
   if (b?.some(x => mediaReconnu(x.link))) return b;
-  const s = await executer("serper/news", { q, gl: "fr", hl: "fr", num: 10 });
+  const s = await appelerTreg("serper.google.serp.news", { q, gl: "fr", hl: "fr", num: 10 });
   if (s.ok === true) return s.sortie?.news ?? [];
   console.log(`[Presse] Serper indisponible (${s.raison}) : secours Exa.`);
-  const e = await executer("exa/search", { query: q.replace(/"/g, ""), numResults: 10, includeDomains: Object.keys(MEDIAS_RECONNUS) });
+  const e = await appelerTreg("exa.web.search", { query: q.replace(/"/g, ""), numResults: 10, includeDomains: Object.keys(MEDIAS_RECONNUS) });
   if (e.ok === false) { console.log(`::warning::[Presse] Recherche impossible : ${e.raison}`); return null; }
   return (e.sortie?.results ?? []).map((r: any) => ({ link: r.url, title: r.title || "", date: r.publishedDate }));
 }
@@ -121,33 +121,26 @@ function texteDuHtml(html: string): string {
     .filter(t => t.length > 40).join("\n");
 }
 
-export type Article = { texte: string; date: string | null; via: "direct" | "agentik" };
+export type Article = { texte: string; date: string | null; via: "direct" | "treg" };
 
-/** Lecture gratuite d'abord ; Agentik (0,0025 $) si le site refuse ou ne livre pas son texte. */
+/** Lecture gratuite d'abord ; Treg (0,00025 $, Crawl4AI) si le site refuse ou ne livre pas son texte. */
 export async function lireArticle(url: string, { gratuit = false } = {}): Promise<Article | null> {
   let date: string | null = null, texte = "";
   try {
     const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(gratuit ? 10000 : 20000), redirect: "follow" });
     if (r.ok) { const html = await r.text(); date = dateDansHtml(html); texte = texteDuHtml(html); }
-  } catch { /* lecture par Agentik */ }
+  } catch { /* lecture par Treg */ }
   if (date && texte.length >= 800) return { texte, date, via: "direct" };
   if (gratuit) return texte.length >= 500 ? { texte, date, via: "direct" } : null;
-  // Exa d'abord (0,001 $, date de publication fournie), Firecrawl en secours (0,0025 $).
-  const exa: ResultatAgentik = await executer("exa/contents", { urls: [url], text: true });
-  const lu = exa.ok === true ? exa.sortie?.results?.[0] : null;
-  if (lu && typeof lu.text === "string" && lu.text.length >= 500) {
-    const meilleur = lu.text.length > texte.length ? lu.text : texte;
-    return { texte: meilleur, date: date || dateValide(lu.publishedDate), via: "agentik" };
-  }
-  const r: ResultatAgentik = await executer("firecrawl/scrape", { url, onlyMainContent: true });
-  if (r.ok === false) { console.log(`  · lecture impossible (${r.raison}) : ${url.slice(0, 80)}`); return texte.length >= 500 ? { texte, date, via: "direct" } : null; }
+  // Navigateur distant (Crawl4AI, 0,00025 $) : Markdown pour le texte, HTML pour la date de publication.
+  const r = await lirePageTreg(url);
+  if (!r) { console.log(`  · lecture impossible : ${url.slice(0, 80)}`); return texte.length >= 500 ? { texte, date, via: "direct" } : null; }
   // Sans la syntaxe des liens et des images : une citation doit se retrouver dans le texte lu.
-  const md = (typeof r.sortie?.markdown === "string" ? r.sortie.markdown : "")
+  const md = r.markdown
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_#>]+/g, " ");
-  const meta = r.sortie?.metadata || {};
-  const dateFc = dateValide(meta.publishedTime) || dateValide(meta["article:published_time"]) || dateValide(meta.datePublished) || dateValide(meta.pubdate) || dateValide(meta["date"]);
+  const dateLue = r.html ? dateDansHtml(r.html) : null;
   const meilleur = md.length > texte.length ? md : texte;
-  return meilleur.length >= 500 ? { texte: meilleur, date: date || dateFc, via: "agentik" } : null;
+  return meilleur.length >= 500 ? { texte: meilleur, date: date || dateLue, via: "treg" } : null;
 }
 
 /** Appel du modèle en JSON, à partir d'un texte fourni. */
@@ -156,7 +149,7 @@ export async function jsonDuModele(system: string, user: string): Promise<any | 
   const payant = process.env.VERIF_PAYANT === "1";
   // sansReflexion : sinon, sur un long texte, DeepSeek épuise max_tokens à réfléchir et répond à vide.
   const rep = await resilientDeepSeek.createMessage({ model: "deepseek-chat", max_tokens: 3000, responseFormat: "json_object", sansReflexion: true, system, messages: [{ role: "user", content: user }] }, { payant });
-  if (payant) await noter("agentik", "deepseek-flash", coutUsage("deepseek-flash", rep.usage), "contrôle d'article");
+  if (payant) await noter("treg", "deepseek-flash", coutUsage("deepseek-flash", rep.usage), "contrôle d'article");
   const m = (rep.content[0]?.text ?? "").match(/\{[\s\S]*\}/);
   try { return m ? JSON.parse(m[0]) : null; } catch { return null; }
 }
