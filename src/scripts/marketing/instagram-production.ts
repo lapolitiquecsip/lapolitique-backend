@@ -8,6 +8,7 @@ import { supabase } from "../../config/supabase.js";
 import { redigerActuAtelier, redigerProgramme, type ActuAtelier, type Consignes } from "../../lib/basile.js";
 import { publierCarrousel, publierStory, verifierPublication } from "../../lib/instagram.js";
 import { historique, jugerIdees, postsDuCandidat, resumePost, themeCite, type PostPasse } from "../../lib/instagram-historique.js";
+import { dernierRapport, inspirationForme, porteur, type RapportIris } from "../../lib/iris-rapport.js";
 import { aExecuter, aRevoir, demander, echec, encoreValidee, executee, noter, passage } from "../../lib/qg.js";
 import { couleursAtelier, rendreActuAjuste, rendreActuAtelier, rendreProgrammeAjuste, rendreProgrammeAtelier, type CouleurAtelier } from "../../lib/visuels/atelier.js";
 import { plancheCouleurs } from "../../lib/visuels/charte.js";
@@ -36,6 +37,11 @@ import { capturesSite, rendrePages } from "../../lib/visuels/rendu.js";
  *     pas encore publiées sur le compte (couleurs.ts lit aussi les posts faits à la main) ; WhatsApp
  *     montre la planche numérotée : ✅ = couleur 1, ✏️ « 2 » / « 3 » / « 4 » = cette couleur (vaut
  *     validation), ✏️ + texte = refaire.
+ *   VEILLE D'IRIS (02/12, étape 2) : Noémie lit le rapport du matin d'Iris (iris-rapport.ts). Une idée de
+ *     Lucie qui est aussi un sujet porteur ailleurs (posts au-dessus de leur normale sur 2 comptes au
+ *     moins) passe devant les idées de même importance ; Basile reçoit les accroches qui ont le mieux
+ *     marché comme inspiration de FORME, jamais comme source. La veille ne propose jamais un sujet seule,
+ *     et ne touche pas à la rotation des candidats (égalité de traitement, pas de prime au bruit médiatique).
  *   --essai [--type=programme|actu] : prépare en local, sans rien envoyer ni publier.
  *   --test : TOUTE l'équipe en conditions réelles, tout de suite : un programme + une actu envoyés sur
  *     WhatsApp (« 🧪 TEST ») ; ✅ → Instagram reçoit et contrôle les images (carrousel + story prêts)
@@ -124,22 +130,28 @@ async function choisirProgramme(passe: PostPasse[]): Promise<Sujet | null> {
 }
 
 /** La meilleure idée récente de Lucie (site + actu), pas encore utilisée ; « chiffre » privilégie les chiffres officiels. */
-async function choisirActu(indice: string, passe: PostPasse[]): Promise<Sujet | null> {
+async function choisirActu(indice: string, passe: PostPasse[], iris: RapportIris | null = null): Promise<Sujet | null> {
   const depuis = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
   const { data } = await supabase.from("veille_posts").select("cle, importance, titre, faits").eq("statut", "pret").gte("jour", depuis)
     .not("faits", "is", null).order("importance", { ascending: false }).order("detecte_le", { ascending: false }).limit(80);
   const { data: utilisees } = await supabase.from("instagram_fiches").select("fiche").gte("cree_le", new Date(Date.now() - 14 * 86400_000).toISOString());
   const deja = new Set((utilisees ?? []).map((f: any) => f.fiche?.idee).filter(Boolean));
-  const ok = (data ?? []).filter((i: any) => !EXCLUS.has(i.cle.split(":")[0]) && !deja.has(i.cle) && i.importance >= 4);
+  // Sujet porteur ailleurs (rapport d'Iris) : une demi-marche d'importance, rien de plus — une idée
+  // d'importance 5 reste devant une idée d'importance 4 porteuse ; l'ordre par date tient à importance égale.
+  const brut = (data ?? []).filter((i: any) => !EXCLUS.has(i.cle.split(":")[0]) && !deja.has(i.cle) && i.importance >= 4);
+  const porte = new Map(brut.map((i: any) => [i.cle, porteur({ titre: i.titre, faits: i.faits, cle: i.cle }, iris)]));
+  const ok = brut.map((i: any, n: number) => ({ i, n, rang: i.importance + (porte.get(i.cle) ? 0.5 : 0) })).sort((a, b) => b.rang - a.rang || a.n - b.n).map(x => x.i);
   // « chiffre » : les chiffres officiels d'abord. Puis Noémie écarte ce qui est déjà paru sur le compte.
   const ordre = /chiffre/i.test(indice) ? [...ok.filter((i: any) => i.cle.startsWith("indicateur:")), ...ok.filter((i: any) => !i.cle.startsWith("indicateur:"))] : ok;
   const tete = ordre.slice(0, 8);
   const verdicts = await jugerIdees(tete, passe);
   for (const v of verdicts) {
     if (v.verdict === "doublon") { console.log(`Écartée (doublon${v.proche ? ` du ${v.proche.date.slice(0, 10)}` : ""}) : ${tete.find((i: any) => i.cle === v.cle)?.titre} — ${v.raison}`); continue; }
-    const controle = v.verdict === "suite" && v.proche
+    const p = porte.get(v.cle);
+    const controle = (v.verdict === "suite" && v.proche
       ? `Suite du post du ${resumePost(v.proche, 0).replace(/ :\s*$/, "")} : ${v.raison}`
-      : `Sujet pas encore traité (vérifié contre ${passe.filter(p => p.publie).length} posts du compte).`;
+      : `Sujet pas encore traité (vérifié contre ${passe.filter(p => p.publie).length} posts du compte).`)
+      + (p ? ` 🔥 Porteur ailleurs : ${p.comptes.slice(0, 4).join(", ")} (${p.termes.slice(0, 2).join(", ")} ; S max ${String(p.s_max).replace(".", ",")}).` : "");
     return { type: "actu", cle: v.cle, deja: v.proche && v.verdict === "suite" ? [resumePost(v.proche)] : undefined, controle };
   }
   return null;
@@ -232,7 +244,8 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
   const gamme = sujet.type === "programme" ? palettes.programme : palettes.post;
   const couleurs = proposerCouleurs(gamme.map(x => ({ nom: x.id, couleur: x.rvb })), usages, 4).map(id => gamme.find(x => x.id === id)!);
   const ref = `ref:${createHash("md5").update(`${jourIso()}|${c.heure}|${JSON.stringify(sujet)}`).digest("hex").slice(0, 16)}`;
-  const r = await fabriquer(sujet, couleurs, ref, { lecons: await lecons(), dejaPublie: sujet.deja, ...k });
+  const inspiration = inspirationForme(await dernierRapport({ maxHeures: 7 * 24 }).catch(() => null));
+  const r = await fabriquer(sujet, couleurs, ref, { lecons: await lecons(), dejaPublie: sujet.deja, inspiration, ...k });
   if (ESSAI) return;
   if (!sujet.essai) await supabase.from("instagram_fiches").upsert({ ref, fiche: { ...r.fiche, prepare_le: new Date().toISOString(), heure: c.heure, version } });
   const titre = `${sujet.essai ? "🧪 TEST — " : ""}${sujet.type === "programme" ? `Programme de ${sujet.nom}` : String(r.fiche.accroche ?? "Actu")}`;
@@ -279,9 +292,11 @@ async function preparer() {
     if (c.format !== "carrousel") continue;
     const deja = !ESSAI && (await supabase.from("qg_demandes").select("id").in("cle", [`ig-${jourIso()}-${c.heure}`, `ig-${jourIso()}-${c.heure}-image`]).neq("statut", "annulee").limit(1).maybeSingle()).data;
     if (deja) { console.log(`Déjà préparé : ${c.heure}.`); continue; }
-    // Tout ce qui est paru (ou prévu) sur le compte, relu à chaque créneau.
+    // Tout ce qui est paru (ou prévu) sur le compte, relu à chaque créneau ; le rapport du matin d'Iris.
     const passe = [...(await historique()), ...(ESSAI ? [] : await enAttente())];
-    const sujet = /programme|candidat/i.test(c.contenu) ? (await choisirProgramme(passe)) ?? (await choisirActu(c.contenu, passe)) : (await choisirActu(c.contenu, passe)) ?? (await choisirProgramme(passe));
+    const iris = await dernierRapport({ lu: !ESSAI }).catch(() => null);
+    if (!iris) console.log("::notice::Pas de rapport d'Iris de moins de 36 h : choix sans la veille.");
+    const sujet = /programme|candidat/i.test(c.contenu) ? (await choisirProgramme(passe)) ?? (await choisirActu(c.contenu, passe, iris)) : (await choisirActu(c.contenu, passe, iris)) ?? (await choisirProgramme(passe));
     if (!sujet) { console.log(`::warning::Aucun sujet pour ${c.heure}.`); continue; }
     console.log(`Sujet ${c.heure} : ${sujet.type === "programme" ? sujet.nom : sujet.cle} — ${sujet.controle ?? ""}`);
     try {
@@ -299,7 +314,7 @@ async function preparerTest() {
   const heure = `${String(p.getHours()).padStart(2, "0")}:${String(p.getMinutes()).padStart(2, "0")}`;
   for (const type of ["programme", "actu"] as const) {
     const passe = [...(await historique()), ...(await enAttente())];
-    const sujet = type === "programme" ? await choisirProgramme(passe) : await choisirActu("Actu décryptée", passe);
+    const sujet = type === "programme" ? await choisirProgramme(passe) : await choisirActu("Actu décryptée", passe, await dernierRapport().catch(() => null));
     if (!sujet) {
       await noter({ agent: NOEMIE, equipe: "marketing", genre: "attention", message: `Test : aucun sujet « ${type} » disponible.` });
       continue;

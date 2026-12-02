@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
+import { construireRapport, termesDe } from "../../lib/iris-rapport.js";
 import { aExecuter, aRevoir, demander, executee, noter, passage } from "../../lib/qg.js";
 import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib/social/lecteurs.js";
 
@@ -13,10 +14,13 @@ import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib
  *   --proposer : inscrit la liste de départ, lit chaque compte (vérification = premier relevé) et
  *                envoie la liste sur WhatsApp. ✅ = suivre tous ces comptes ; ✏️ « retire tiktok
  *                konbini » / « ajoute instagram @compte » = liste corrigée et renvoyée ; ❌ = rien.
+ *   --rapport  : refait le rapport du jour (iris-rapport.ts) sur les données déjà relevées.
  *   --scores   : recalcule scores et tendances sur les données déjà relevées (aucun appel payant).
  *   (sans option) : applique les décisions d'Hippolyte ; puis UNE fois par jour, le matin (premier
  *                passage entre 5 h et 13 h, heure de Paris) : relevé des comptes suivis, scores de
- *                surperformance, tendances, note dans le QG. `--forcer` : relevé même si déjà fait.
+ *                surperformance, tendances, puis le RAPPORT du jour (étape 2) rangé dans iris_rapports
+ *                et résumé dans le QG, avant la préparation de Noémie (8 h 10). `--forcer` : relevé
+ *                même si déjà fait.
  *
  * Score (sans IA, reproductible) : chaque publication est comparée à SON auteur, même format, même
  * âge (tranches < 24 h, 24-72 h, 3-7 j, > 7 j), en écart robuste sur le logarithme :
@@ -34,6 +38,7 @@ const ACTION = "valider_veille_comptes";
 const FORCER = process.argv.includes("--forcer");
 const PROPOSER = process.argv.includes("--proposer");
 const SCORES = process.argv.includes("--scores");   // recalcul des scores et tendances seulement (sans relevé)
+const RAPPORT = process.argv.includes("--rapport");   // refait le rapport du jour (sans relevé ni appel payant)
 const PRIX: Record<Plateforme, number> = { instagram: 0, tiktok: 0.0005, linkedin: 0.001 };
 
 const paris = (d = new Date()) => new Date(d.toLocaleString("en-US", { timeZone: "Europe/Paris" }));
@@ -274,16 +279,7 @@ async function scorer() {
 
 /* ─────────────────────────────── Tendances (sans IA) ─────────────────────────────── */
 
-const VIDES = new Set(("aujourd aujourdhui toujours encore depuis contre pendant lorsque notamment egalement plusieurs pourquoi comment beaucoup quelques autres "
-  + "chaque pourrait devrait seront etaient avaient abonnez retrouvez decouvrez suivez commentaire commentaires commentez partagez video videos photo photos "
-  + "france francais francaise francaises article articles lire nouvelle nouveau nouvelles nouveaux premier premiere derniere dernier ensuite surtout "
-  + "vraiment pourtant desormais alors celles ceux cette leurs votre notre comme quand entre avant apres selon parce plutot ainsi tandis lien bio direct "
-  + "semaine annee annees heures minutes millions milliards").split(" "));
-const plat = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-function termes(p: any): string[] {
-  const mots = plat(String(p.legende ?? "").replace(/https?:\/\/\S+/g, " ").replace(/#[\p{L}\p{N}_]+/gu, " ")).match(/[a-z]{6,}/g) ?? [];
-  return [...new Set([...(p.hashtags ?? []).map((h: string) => `#${plat(h)}`), ...mots.filter(m => !VIDES.has(m))])];
-}
+const termes = (p: any) => termesDe(p.legende ?? "", p.hashtags ?? []);
 
 async function tendances(scores: Map<string, number | null>) {
   // Un relevé ne rend que les 10 à 30 dernières publications d'un compte (deux jours pour un média
@@ -317,11 +313,36 @@ async function tendances(scores: Map<string, number | null>) {
   return top;
 }
 
+/* ─────────────────────────────── Rapport du jour (étape 2) ─────────────────────────────── */
+
+async function rapport(noterQG = true) {
+  const r = await construireRapport();
+  const { error } = await supabase.from("iris_rapports").upsert({ jour: r.jour, rapport: r, texte: r.texte, usd: r.usd_jour }, { onConflict: "jour" });
+  if (error) throw new Error(`iris_rapports : ${error.message}`);
+  console.log(r.texte);
+  if (noterQG) await noter({ agent: AGENT, equipe: "marketing", genre: r.comptes.illisibles.length ? "attention" : "info", message: r.texte, lien: r.top[0]?.url ?? undefined });
+  return r;
+}
+
+/**
+ * L'alarme suit le relevé du jour, pas le passage : rejouée à chaque passage (4 par jour), elle n'est
+ * pas effacée par les autres étapes d'Iris (statistiques du compte, stratégie) qui écrivent « ok ».
+ */
+async function etatDuJour() {
+  const { data: suivis } = await supabase.from("iris_comptes").select("id").eq("statut", "suivi");
+  const ids = new Set((suivis ?? []).map((c: any) => c.id));
+  const { data: rel } = await supabase.from("iris_releves_comptes").select("compte, erreur").eq("jour", aujourdhui());
+  const l = (rel ?? []).filter((r: any) => ids.has(r.compte));
+  const ko = l.filter((r: any) => r.erreur && !/budget/.test(r.erreur));
+  if (l.length >= 3 && ko.length / l.length > 0.3) await passage(AGENT, "panne", `Veille : ${ko.length}/${l.length} comptes illisibles aujourd'hui (${ko[0].erreur})`);
+}
+
 /* ─────────────────────────────── Passage ─────────────────────────────── */
 
 async function main() {
   await decisions();
   if (PROPOSER) { await proposer(); return; }
+  if (RAPPORT) { await rapport(false); return; }
   if (SCORES) {
     const l = await scorer();
     const t = await tendances(new Map(l.map(x => [x.publication, x.s])));
@@ -333,27 +354,17 @@ async function main() {
   const h = paris().getHours();
   const { count: suivis } = await supabase.from("iris_comptes").select("id", { count: "exact", head: true }).eq("statut", "suivi");
   if (!suivis) { console.log("Veille : aucun compte suivi (liste à valider)."); return; }
-  if (!FORCER && (h < 5 || h >= 13)) { console.log("Veille : relevé du matin seulement (5 h-13 h)."); return; }
+  if (!FORCER && (h < 5 || h >= 13)) { console.log("Veille : relevé du matin seulement (5 h-13 h)."); await etatDuJour(); return; }
   const r = await collecter();
-  if (!r.essais && !FORCER) { console.log("Veille : relevé du jour déjà fait."); return; }
+  if (!r.essais && !FORCER) { console.log("Veille : relevé du jour déjà fait."); await etatDuJour(); return; }
   const lignes = await scorer();
   const scores = new Map(lignes.map(l => [l.publication, l.s]));
   const top = await tendances(scores);
-  const sortent = lignes.filter(l => l.statut === "exceptionnel" || l.statut === "fort").sort((a, b) => (b.s ?? 0) - (a.s ?? 0));
-  let meilleures = "";
-  if (sortent.length) {
-    const { data } = await supabase.from("iris_publications").select("id, url, format, iris_comptes(plateforme, pseudo)").in("id", sortent.slice(0, 3).map(l => l.publication));
-    const m = new Map((data ?? []).map((d: any) => [d.id, d]));
-    meilleures = ` À retenir : ${sortent.slice(0, 3).map(l => { const d: any = m.get(l.publication); return `${d?.iris_comptes?.pseudo ?? "?"} (${d?.iris_comptes?.plateforme ?? "?"}, ${d?.format ?? "?"}, S ${l.s})`; }).join(" ; ")}.`;
-  }
-  const exc = sortent.filter(l => l.statut === "exceptionnel").length;
-  const message = `Veille : ${r.lus}/${r.essais} comptes lus, ${r.nouvelles} nouvelles publications, ${exc} exceptionnelle(s) et ${sortent.length - exc} forte(s).${meilleures}${top.length ? ` Tendances : ${top.slice(0, 5).map(t => t.terme).join(", ")}.` : ""} Coût : ${r.usd.toFixed(4)} $.`;
-  console.log(message);
   for (const e of r.erreurs) console.log(`  ✗ ${e}`);
-  await noter({ agent: AGENT, equipe: "marketing", genre: r.erreurs.length ? "attention" : "info", message: r.erreurs.length ? `${message} Illisibles : ${r.erreurs.slice(0, 4).join(" ; ")}` : message });
-  if (r.budget) await noter({ agent: AGENT, equipe: "marketing", genre: "attention", message: "Veille : plafond du mois (1 $) atteint pour TikTok et LinkedIn ; Instagram continue (gratuit)." });
-  // Panne silencieuse évitée (leçon de Sofia, muette trois semaines) : plus de 30 % de comptes illisibles = panne.
-  if (r.essais >= 3 && r.erreurs.length / r.essais > 0.3) await passage(AGENT, "panne", `Veille : ${r.erreurs.length}/${r.essais} comptes illisibles (${r.erreurs[0]})`);
+  console.log(`Veille : ${r.lus}/${r.essais} comptes lus, ${r.nouvelles} nouvelles publications, ${top.length} tendance(s), coût ${r.usd.toFixed(4)} $.`);
+  await rapport();
+  if (r.budget) await noter({ agent: AGENT, equipe: "marketing", genre: "attention", message: "Veille : plafond du mois (1 $) atteint pour TikTok ; Instagram continue (gratuit)." });
+  await etatDuJour();
 }
 
 main().then(() => process.exit(0)).catch(async e => {

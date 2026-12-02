@@ -99,9 +99,11 @@ function sourceDe(titres: (string | null)[], theme: string) {
  */
 /** Consignes d'Hippolyte : celle du post en cours (prioritaire) et ses leçons passées (« Modifier »). */
 /** `dejaPublie` : les posts du compte sur le même sujet (Noémie, instagram-historique.ts), à ne pas répéter. */
-export type Consignes = { maintenant?: string; lecons?: string[]; dejaPublie?: string[] };
+/** `inspiration` : accroches de posts qui ont très bien marché ailleurs (rapport d'Iris), pour la FORME seulement. */
+export type Consignes = { maintenant?: string; lecons?: string[]; dejaPublie?: string[]; inspiration?: string[] };
 const consignes = (k?: Consignes) => {
   const t = [
+    k?.inspiration?.length ? `INSPIRATION DE FORME (veille d'Iris : accroches de posts qui ont nettement mieux marché que d'habitude sur d'AUTRES comptes cette semaine). Inspire-toi seulement de leur FORME : longueur, tournure, question, chiffre ou nom en tête, rythme. N'en reprends JAMAIS les faits, chiffres, noms, citations ni opinions, et ne les mentionne pas : seules les informations fournies plus haut (faits, ou propositions du programme) sont utilisables. Si rien ne convient au sujet, ignore cette rubrique.\n${k.inspiration.slice(0, 7).map(l => `- ${l}`).join("\n")}` : "",
     k?.dejaPublie?.length ? `DÉJÀ PUBLIÉ SUR NOTRE COMPTE SUR CE SUJET (anciens posts, pour information seulement : n'en reprends ni l'accroche ni les mêmes propositions, mets en avant ce qui est nouveau ; leurs chiffres ne sont pas des faits utilisables) :\n${k.dejaPublie.slice(0, 4).map(l => `- ${l}`).join("\n")}` : "",
     k?.lecons?.length ? `LEÇONS D'HIPPOLYTE (ses corrections passées, à respecter) :\n${k.lecons.slice(0, 15).map(l => `- ${l}`).join("\n")}` : "",
     k?.maintenant ? `CONSIGNE D'HIPPOLYTE POUR CE POST (prioritaire) : ${k.maintenant}` : "",
