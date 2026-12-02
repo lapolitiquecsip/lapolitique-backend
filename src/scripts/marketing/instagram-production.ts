@@ -8,6 +8,7 @@ import { supabase } from "../../config/supabase.js";
 import { redigerActuAtelier, redigerProgramme, type ActuAtelier, type Consignes } from "../../lib/basile.js";
 import { publierCarrousel, publierStory, verifierPublication } from "../../lib/instagram.js";
 import { historique, jugerIdees, postsDuCandidat, resumePost, themeCite, type PostPasse } from "../../lib/instagram-historique.js";
+import { leconsVeilleValidees } from "../../lib/iris-analyse.js";
 import { dernierRapport, inspirationForme, porteur, type RapportIris } from "../../lib/iris-rapport.js";
 import { aExecuter, aRevoir, demander, echec, encoreValidee, executee, noter, passage } from "../../lib/qg.js";
 import { couleursAtelier, rendreActuAjuste, rendreActuAtelier, rendreProgrammeAjuste, rendreProgrammeAtelier, type CouleurAtelier } from "../../lib/visuels/atelier.js";
@@ -244,7 +245,10 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
   const gamme = sujet.type === "programme" ? palettes.programme : palettes.post;
   const couleurs = proposerCouleurs(gamme.map(x => ({ nom: x.id, couleur: x.rvb })), usages, 4).map(id => gamme.find(x => x.id === id)!);
   const ref = `ref:${createHash("md5").update(`${jourIso()}|${c.heure}|${JSON.stringify(sujet)}`).digest("hex").slice(0, 16)}`;
-  const inspiration = inspirationForme(await dernierRapport({ maxHeures: 7 * 24 }).catch(() => null));
+  const inspiration = [
+    ...inspirationForme(await dernierRapport({ maxHeures: 7 * 24 }).catch(() => null)),
+    ...(await leconsVeilleValidees().catch(() => [] as string[])).map(l => `Leçon de veille validée par Hippolyte (à tester) : ${l.replace(/^Veille : /, "")}`),
+  ];
   const r = await fabriquer(sujet, couleurs, ref, { lecons: await lecons(), dejaPublie: sujet.deja, inspiration, ...k });
   if (ESSAI) return;
   if (!sujet.essai) await supabase.from("instagram_fiches").upsert({ ref, fiche: { ...r.fiche, prepare_le: new Date().toISOString(), heure: c.heure, version } });

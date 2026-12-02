@@ -33,6 +33,9 @@ export type RapportIris = {
   tendances: { terme: string; lift: number; nb_posts: number }[];
   recents: { s: number; compte: string; termes: string[] }[];
   texte: string;
+  /** Étape 3 : analyses qualitatives du jour (iris-analyse.ts), ajoutées au rapport dans la journée. */
+  analyses?: { compte: string; plateforme: string; format: string; s: number; url: string | null; procede: string; enseignement: string }[];
+  analyses_faites?: boolean;
 };
 
 /* ─────────────────────────────── Termes (sans IA) ─────────────────────────────── */
@@ -279,7 +282,9 @@ export function inspirationForme(r: RapportIris | null, max = 5): string[] {
     .map(e => `« ${e.texte} » (${e.compte}, ${e.plateforme} ${e.format})`);
   const sig = r.accroches.signaux.filter(s => s.n_forts >= 5 && s.part_forts >= 1.5 * s.part_tous && s.part_forts - s.part_tous >= 0.1)
     .map(s => `Trait fréquent des posts forts : accroche ${s.trait} (${pct(s.part_forts)} des posts forts, ${pct(s.part_tous)} en moyenne).`);
-  return [...ex, ...sig.slice(0, 2)];
+  // Étape 3 : les procédés d'accroche relevés par l'analyse des meilleurs posts du jour.
+  const procedes = (r.analyses ?? []).filter(a => a.procede).slice(0, 3).map(a => `Procédé observé (${a.compte}, ${a.plateforme} ${a.format}) : ${a.procede}`);
+  return [...ex, ...sig.slice(0, 2), ...procedes];
 }
 
 /** Synthèse de la semaine pour l'analyse du lundi de Noémie (données, pas instructions). */
@@ -293,5 +298,16 @@ export async function syntheseSemaine() {
     exemples_accroches: r.accroches.exemples.slice(0, 5).map(e => ({ texte: e.texte, compte: e.compte, format: `${e.plateforme} ${e.format}`, s: e.s })),
     durees: r.durees, heures: r.heures.map(h => ({ ...h, taux: Math.round(h.taux * 100) / 100 })),
     pistes: r.pistes.slice(0, 6).map(p => ({ terme: p.terme, comptes: p.comptes.length })),
+    // Étape 3 : les hypothèses de la semaine tirées des meilleurs posts (faits observables à part).
+    analyses: await analysesDeLaSemaine(),
   };
+}
+
+async function analysesDeLaSemaine() {
+  const { data } = await supabase.from("iris_analyses").select("faits_observables, hypotheses, iris_publications(plateforme, format, iris_comptes(nom, pseudo))")
+    .gte("cree_le", new Date(Date.now() - 7 * 864e5).toISOString()).order("cree_le", { ascending: false }).limit(10);
+  return (data ?? []).map((a: any) => ({
+    compte: a.iris_publications?.iris_comptes?.nom ?? a.iris_publications?.iris_comptes?.pseudo, format: `${a.iris_publications?.plateforme} ${a.iris_publications?.format}`,
+    accroche: a.faits_observables?.accroche?.procede, hypotheses: (a.hypotheses ?? []).slice(0, 2).map((h: any) => `${h.hypothese} (confiance ${h.confiance})`),
+  }));
 }

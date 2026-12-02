@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
-import { construireRapport, termesDe } from "../../lib/iris-rapport.js";
+import { analyserDuJour, leconsDeLaSemaine } from "../../lib/iris-analyse.js";
+import { construireRapport, termesDe, type RapportIris } from "../../lib/iris-rapport.js";
 import { aExecuter, aRevoir, demander, executee, noter, passage } from "../../lib/qg.js";
 import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib/social/lecteurs.js";
 
@@ -14,6 +15,11 @@ import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib
  *   --proposer : inscrit la liste de départ, lit chaque compte (vérification = premier relevé) et
  *                envoie la liste sur WhatsApp. ✅ = suivre tous ces comptes ; ✏️ « retire tiktok
  *                konbini » / « ajoute instagram @compte » = liste corrigée et renvoyée ; ❌ = rien.
+ *   ÉTAPE 3 (02/12) : dès 9 h (quota Gemini gratuit remis à zéro), les 6 meilleurs posts du rapport sont
+ *     analysés (iris-analyse.ts : faits observables / hypothèses), puis ajoutés au rapport et au QG ;
+ *     le dimanche, Iris propose sur WhatsApp 1 à 3 leçons de forme tirées de la semaine (✅ = rangées
+ *     dans instagram_lecons, source « analyse » avec preuve.origine « veille » : Noémie les lit le lundi,
+ *     Basile les reçoit en inspiration). `--analyser`, `--lecons` : tout de suite.
  *   --rapport  : refait le rapport du jour (iris-rapport.ts) sur les données déjà relevées.
  *   --scores   : recalcule scores et tendances sur les données déjà relevées (aucun appel payant).
  *   (sans option) : applique les décisions d'Hippolyte ; puis UNE fois par jour, le matin (premier
@@ -39,6 +45,9 @@ const FORCER = process.argv.includes("--forcer");
 const PROPOSER = process.argv.includes("--proposer");
 const SCORES = process.argv.includes("--scores");   // recalcul des scores et tendances seulement (sans relevé)
 const RAPPORT = process.argv.includes("--rapport");   // refait le rapport du jour (sans relevé ni appel payant)
+const ANALYSER = process.argv.includes("--analyser"); // analyses du jour (étape 3) tout de suite
+const LECONS = process.argv.includes("--lecons");     // leçons de la semaine proposées tout de suite
+const ACTION_LECONS = "valider_lecons_veille";
 const PRIX: Record<Plateforme, number> = { instagram: 0, tiktok: 0.0005, linkedin: 0.001 };
 
 const paris = (d = new Date()) => new Date(d.toLocaleString("en-US", { timeZone: "Europe/Paris" }));
@@ -339,8 +348,79 @@ async function etatDuJour() {
 
 /* ─────────────────────────────── Passage ─────────────────────────────── */
 
+/** Relevé, scores, tendances et rapport : une fois par jour, le matin. */
+async function releveDuMatin() {
+  const r = await collecter();
+  if (!r.essais && !FORCER) { console.log("Veille : relevé du jour déjà fait."); return; }
+  const lignes = await scorer();
+  const top = await tendances(new Map(lignes.map(l => [l.publication, l.s])));
+  for (const e of r.erreurs) console.log(`  ✗ ${e}`);
+  console.log(`Veille : ${r.lus}/${r.essais} comptes lus, ${r.nouvelles} nouvelles publications, ${top.length} tendance(s), coût ${r.usd.toFixed(4)} $.`);
+  await rapport();
+  if (r.budget) await noter({ agent: AGENT, equipe: "marketing", genre: "attention", message: "Veille : plafond du mois (1 $) atteint pour TikTok ; Instagram continue (gratuit)." });
+}
+
+/** Étape 3 : les meilleurs posts du rapport du jour, analysés une fois (Gemini gratuit, sinon au passage suivant). */
+async function analyses() {
+  const { data: rap } = await supabase.from("iris_rapports").select("jour, rapport, texte").eq("jour", aujourdhui()).maybeSingle();
+  const r = rap?.rapport as RapportIris | undefined;
+  if (!r || (r.analyses_faites && !ANALYSER)) return;
+  if (!r.top.length) { await supabase.from("iris_rapports").update({ rapport: { ...r, analyses: [], analyses_faites: true } }).eq("jour", rap!.jour); return; }
+  const a = await analyserDuJour(r);
+  if (a.indisponible) { console.log("Analyses : Gemini indisponible, nouvel essai au prochain passage."); return; }
+  const tous = [...(r.analyses ?? []), ...a.resumes];
+  const ajout = a.resumes.length ? `\nAnalyses (IA, forme seulement) : ${a.resumes.map(x => `${x.compte} (${x.plateforme} ${x.format}) — ${x.procede}${x.enseignement ? ` ; hypothèse : ${x.enseignement}` : ""}`).join(" | ")}` : "";
+  const texte = `${rap!.texte ?? r.texte}${ajout}`;
+  await supabase.from("iris_rapports").update({ rapport: { ...r, analyses: tous, analyses_faites: true, texte }, texte, usd: Number(((r.usd_jour ?? 0) + a.usd).toFixed(6)) }).eq("jour", rap!.jour);
+  console.log(`Analyses : ${a.resumes.length} post(s), coût ${a.usd.toFixed(4)} $.${ajout}`);
+  if (a.resumes.length) await noter({ agent: AGENT, equipe: "marketing", genre: "info", message: `Analyses d'Iris (${a.resumes.length} posts, ${a.usd.toFixed(4)} $) :${ajout.replace(/^\nAnalyses \(IA, forme seulement\) :/, "")}`.slice(0, 1000) });
+}
+
+const semaineIso = (d = new Date()) => {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const j = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - j);
+  return `${t.getUTCFullYear()}-s${Math.ceil(((t.getTime() - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7)}`;
+};
+
+/** Le dimanche : 1 à 3 leçons de forme tirées des analyses de la semaine, à valider sur WhatsApp. */
+async function proposerLecons(consigne = "", version = 1) {
+  const cle = `iris-lecons-${semaineIso(paris())}${version > 1 ? `-v${version}` : ""}`;
+  const { data: deja } = await supabase.from("qg_demandes").select("id").eq("cle", cle).maybeSingle();
+  if (deja && !consigne) return;
+  const lecons = await leconsDeLaSemaine(consigne);
+  if (!lecons) { console.log("Leçons : pas assez d'analyses cette semaine (5 au moins), ou Gemini indisponible."); return; }
+  if (!lecons.length) { console.log("Leçons : rien d'assez solide cette semaine."); return; }
+  await demander({
+    agent: AGENT, equipe: "marketing", action: ACTION_LECONS, cle,
+    titre: `Iris propose ${lecons.length} leçon${lecons.length > 1 ? "s" : ""} tirée${lecons.length > 1 ? "s" : ""} de la veille de la semaine`,
+    resume: "Leçons de FORME tirées des posts d'autres comptes qui ont le mieux marché. ✅ = Noémie et Basile en tiennent compte (à tester chez nous) · ✏️ = à reformuler · ❌ = rien.",
+    apercu: {
+      texte: lecons.map((l, i) => `${i + 1}. ${l.lecon} (confiance ${l.confiance} ; vu chez ${[...new Set(l.posts.map(p => p.compte))].join(", ")})`).join("\n"),
+      lecons, version,
+    },
+    risque: "faible", expire_dans_heures: 6 * 24,
+  });
+  console.log(`Leçons proposées : ${lecons.length}.`);
+}
+
+/** Décisions d'Hippolyte sur les leçons proposées. */
+async function decisionsLecons() {
+  for (const d of await aExecuter(AGENT, ACTION_LECONS)) {
+    const lecons: any[] = (d.apercu as any)?.lecons ?? [];
+    if (lecons.length) await supabase.from("instagram_lecons").insert(lecons.map(l => ({
+      source: "analyse", lecon: `Veille : ${l.lecon}`, preuve: { origine: "veille", confiance: l.confiance, posts: l.posts, demande: d.id },
+    })));
+    await executee(d, { lecons: lecons.length });
+  }
+  for (const d of (await aRevoir(AGENT)).filter(x => x.action === ACTION_LECONS)) {
+    await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { refait: true } }).eq("id", d.id);
+    await proposerLecons((d.commentaire ?? "").replace(/📎\s*\S+/g, "").trim(), Number((d.apercu as any)?.version ?? 1) + 1);
+  }
+}
+
 async function main() {
   await decisions();
+  await decisionsLecons();
   if (PROPOSER) { await proposer(); return; }
   if (RAPPORT) { await rapport(false); return; }
   if (SCORES) {
@@ -354,16 +434,11 @@ async function main() {
   const h = paris().getHours();
   const { count: suivis } = await supabase.from("iris_comptes").select("id", { count: "exact", head: true }).eq("statut", "suivi");
   if (!suivis) { console.log("Veille : aucun compte suivi (liste à valider)."); return; }
-  if (!FORCER && (h < 5 || h >= 13)) { console.log("Veille : relevé du matin seulement (5 h-13 h)."); await etatDuJour(); return; }
-  const r = await collecter();
-  if (!r.essais && !FORCER) { console.log("Veille : relevé du jour déjà fait."); await etatDuJour(); return; }
-  const lignes = await scorer();
-  const scores = new Map(lignes.map(l => [l.publication, l.s]));
-  const top = await tendances(scores);
-  for (const e of r.erreurs) console.log(`  ✗ ${e}`);
-  console.log(`Veille : ${r.lus}/${r.essais} comptes lus, ${r.nouvelles} nouvelles publications, ${top.length} tendance(s), coût ${r.usd.toFixed(4)} $.`);
-  await rapport();
-  if (r.budget) await noter({ agent: AGENT, equipe: "marketing", genre: "attention", message: "Veille : plafond du mois (1 $) atteint pour TikTok ; Instagram continue (gratuit)." });
+  if (FORCER || (h >= 5 && h < 13)) await releveDuMatin();
+  else console.log("Veille : relevé du matin seulement (5 h-13 h).");
+  // Quota Gemini gratuit remis à zéro à 9 h (heure de Paris, l'hiver) : analyses à partir de là.
+  if (ANALYSER || (h >= 9 && h < 23)) await analyses();
+  if (LECONS || (paris().getDay() === 0 && h >= 9)) await proposerLecons();
   await etatDuJour();
 }
 
