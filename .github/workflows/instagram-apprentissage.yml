@@ -61,5 +61,12 @@ jobs:
         name: Détourage — portraits proposés pour les nouveaux candidats
         run: python scripts/visuels/detourer.py --modele ~/modeles/u2net_human_seg.onnx --visages ~/modeles/yunet.onnx --proposer --programmes --manquants
         continue-on-error: true
+      # Iris 2.0 : veille des autres comptes (Instagram officiel gratuit, TikTok et LinkedIn par Treg,
+      # 1 $ par mois au plus). Relevé une fois par jour, le matin ; décisions sur la liste à chaque passage.
+      - run: npx tsx src/scripts/marketing/iris-veille.ts
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          TREG_TOKEN: ${{ secrets.TREG_TOKEN }}
       - run: npx tsx src/scripts/marketing/noemie-strategie.ts ${{ inputs.mode == 'analyse' && '--analyse' || '' }} ${{ inputs.mode == 'initiale' && '--initiale' || '' }}
         if: ${{ !cancelled() }}

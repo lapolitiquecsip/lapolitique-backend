@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { disponible, noter } from "./budget-claude.js";
+import { disponible, noter, type Poste } from "./budget-claude.js";
 
 /**
  * Treg (treg.to) : passerelle vers des outils payants à l'appel, au prix du fournisseur (30/11/2026).
@@ -18,7 +18,7 @@ import { disponible, noter } from "./budget-claude.js";
 export type ResultatTreg = { ok: true; sortie: any; usd: number } | { ok: false; raison: string; usd: number };
 
 export const tregActif = () => !!process.env.TREG_TOKEN;
-const GET = /^scrapecreators\./;
+const GET = /^(scrapecreators|tikhub)\./;
 
 let depenseOperation = 0;
 
@@ -28,10 +28,11 @@ export const plafondAtteint = () => {
   return operation > 0 && depenseOperation >= operation;
 };
 
-export async function appelerTreg(outil: string, input: Record<string, unknown>, { maxUsd = 0.05 } = {}): Promise<ResultatTreg> {
+/** `poste` : la part du budget qui paie (« treg » par défaut ; « veille » pour Iris, 1 $ par mois). */
+export async function appelerTreg(outil: string, input: Record<string, unknown>, { maxUsd = 0.05, poste = "treg" as Poste } = {}): Promise<ResultatTreg> {
   if (!tregActif()) return { ok: false, raison: "pas de jeton", usd: 0 };
   const operation = Number(process.env.TREG_PLAFOND_OPERATION || 0);
-  if (operation ? depenseOperation >= operation : (await disponible("treg")) < maxUsd) return { ok: false, raison: "budget Treg épuisé", usd: 0 };
+  if (operation ? depenseOperation >= operation : (await disponible(poste)) < maxUsd) return { ok: false, raison: `budget « ${poste} » épuisé`, usd: 0 };
   const get = GET.test(outil);
   const cle = randomUUID();
   const lancer = () => fetch(`https://treg.to/call/${outil}${get ? `?${new URLSearchParams(Object.entries(input).map(([k, v]) => [k, String(v)]))}` : ""}`, {
@@ -44,11 +45,12 @@ export async function appelerTreg(outil: string, input: Record<string, unknown>,
   if (!r) return { ok: false, raison: "réseau", usd: 0 };
   const usd = Number(r.headers.get("x-treg-cost-micro") || 0) / 1e6;
   depenseOperation += usd;
-  if (usd > 0) await noter("treg", "treg", usd, outil);
+  if (usd > 0) await noter(poste, "treg", usd, outil);
   const json: any = await r.json().catch(() => null);
   // ScrapeCreators peut répondre « success: true » en enveloppant une erreur : on la lit aussi.
   if (!r.ok || !json || json.success === false || (json.error && !json.output)) {
-    return { ok: false, raison: `HTTP ${r.status} ${String(json?.error?.message ?? json?.error ?? json?.detail?.error ?? json?.detail ?? "").slice(0, 160)}`, usd };
+    const detail = json?.error?.message ?? json?.error ?? json?.detail?.error ?? json?.detail ?? json?.message ?? "";
+    return { ok: false, raison: `HTTP ${r.status} ${(typeof detail === "string" ? detail : JSON.stringify(detail)).slice(0, 160)}`, usd };
   }
   return { ok: true, sortie: json, usd };
 }
