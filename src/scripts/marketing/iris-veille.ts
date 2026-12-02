@@ -4,7 +4,7 @@ import { analyserDuJour, leconsDeLaSemaine } from "../../lib/iris-analyse.js";
 import { construireRapport, termesDe, type RapportIris } from "../../lib/iris-rapport.js";
 import { aExecuter, aRevoir, demander, executee, noter, passage } from "../../lib/qg.js";
 import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib/social/lecteurs.js";
-import { releverSoldeTreg } from "../../lib/treg.js";
+import { releverSoldes } from "../../lib/soldes.js";
 
 /**
  * Iris 2.0 — la veille des autres comptes, étape 1 : collecte et scores (02/12/2026).
@@ -420,8 +420,8 @@ async function decisionsLecons() {
 }
 
 async function main() {
-  // Solde Treg relevé à chaque passage (gratuit) : le QG l'envoie sur WhatsApp chaque matin.
-  await releverSoldeTreg().then(v => v != null && console.log(`Solde Treg : ${v.toFixed(4)} $.`)).catch(() => null);
+  // Soldes Treg, DeepSeek et état du crédit Anthropic (lib/soldes.ts) : le QG les envoie sur WhatsApp chaque matin.
+  await releverSoldes().then(v => console.log(`Soldes : Treg ${v.treg ?? "?"} $, DeepSeek ${v.deepseek ?? "?"} $, Anthropic ${v.anthropic ?? "?"}.`)).catch(() => null);
   await decisions();
   await decisionsLecons();
   if (PROPOSER) { await proposer(); return; }

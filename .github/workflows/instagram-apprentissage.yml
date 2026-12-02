@@ -72,3 +72,5 @@ jobs:
         continue-on-error: true
         env:
           TREG_TOKEN: ${{ secrets.TREG_TOKEN }}
+          # État du crédit Anthropic pour le message des soldes du matin (un appel minuscule par jour).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
