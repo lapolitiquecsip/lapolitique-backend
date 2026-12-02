@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { supabase } from "../config/supabase.js";
 import { disponible, noter, type Poste } from "./budget-claude.js";
 
 /**
@@ -80,4 +81,26 @@ export async function transcriptionTreg(url: string): Promise<string> {
   if (r.ok === false) { if (r.raison !== "pas de jeton") console.log(`[Treg] transcription de ${url} : ${r.raison}`); return ""; }
   const texte = r.sortie?.transcript_only_text;
   return typeof texte === "string" ? texte.replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim() : "";
+}
+
+/**
+ * Relève le solde Treg (gratuit) et le range dans qg_etat « treg_solde » : le QG l'envoie chaque matin
+ * sur WhatsApp (demande d'Hippolyte du 02/12). `hier` = dernier relevé de la veille, pour la dépense du jour.
+ */
+export async function releverSoldeTreg(): Promise<number | null> {
+  if (!tregActif()) return null;
+  const org = process.env.TREG_ORG_ID || "119090";
+  const r = await fetch(`https://treg.to/orgs/${org}/balance`, { headers: { "X-Treg-Token": process.env.TREG_TOKEN! }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+  const j: any = r?.ok ? await r.json().catch(() => null) : null;
+  const solde = Number(j?.balance_usd);
+  if (!Number.isFinite(solde)) return null;
+  const jour = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+  const { data } = await supabase.from("qg_etat").select("valeur").eq("cle", "treg_solde").maybeSingle();
+  const avant: any = data?.valeur ?? null;
+  // `debut` = premier relevé du jour ; `hier` = premier relevé de la veille : 24 h d'écart, pas 6.
+  const nouveau = !avant || avant.jour !== jour;
+  const hier = nouveau ? (avant ? { jour: avant.jour, solde: avant.debut ?? avant.solde } : null) : avant.hier ?? null;
+  const debut = nouveau ? solde : avant.debut ?? solde;
+  await supabase.from("qg_etat").upsert({ cle: "treg_solde", valeur: { jour, solde, debut, le: new Date().toISOString(), hier }, maj_le: new Date().toISOString() });
+  return solde;
 }
