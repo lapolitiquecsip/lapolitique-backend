@@ -258,11 +258,12 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
   await demander({
     agent: NOEMIE, equipe: "marketing", action: ACTION, cle: `${sujet.essai ? "ig-test-" : "ig-"}${jourIso()}-${c.heure}${sujet.essai ? `-${sujet.type}` : ""}${version > 1 ? `-v${version}` : ""}`,
     titre: `Post Instagram ${c.heure} : ${titre}${version > 1 ? ` (v${version})` : ""}`,
-    resume: `${sujet.essai ? "TEST : RIEN n'est publié · " : ""}Couleurs : ${choix} — ✅ = 1, ✏️ « 2 », « 3 » ou « 4 » = cette couleur · ${v1.slides.length} slides${v1.story ? " + story" : ""} · ${sujet.essai ? "test" : `publication à ${c.heure}`}${r.aVerifier.length ? ` · ⚠️ À vérifier : ${r.aVerifier.slice(0, 3).join(" ; ")}` : " · rien à vérifier"}${sujet.controle ? ` · 🔁 ${sujet.controle}` : ""}`,
+    resume: `${sujet.essai ? "TEST : RIEN n'est publié · " : ""}Couleurs : ${choix} · ${v1.slides.length} slides${v1.story ? " + story" : ""} · ${sujet.essai ? "test" : `publication à ${c.heure}`}${r.aVerifier.length ? ` · ⚠️ À vérifier : ${r.aVerifier.slice(0, 3).join(" ; ")}` : " · rien à vérifier"}${sujet.controle ? ` · 🔁 ${sujet.controle}` : ""}`,
     apercu: {
       image: r.planche ?? v1.slides[0], images: [...(r.planche ? [r.planche] : []), ...v1.slides], story: v1.story,
       planche: r.planche, variantes: r.variantes, couleur: 1,
-      texte: `COULEURS : ${choix}\n✅ = couleur 1 · ✏️ « 2 », « 3 » ou « 4 » = cette couleur · ✏️ + texte = refaire\n\n${r.legende}\n\nSOURCES\n${r.sources.join("\n")}${r.aVerifier.length ? `\n\nÀ VÉRIFIER\n${r.aVerifier.join("\n")}` : ""}${sujet.controle ? `\n\nDÉJÀ PUBLIÉ ?\n${sujet.controle}` : ""}`,
+      // Les boutons sont expliqués par le QG (fonction qg, effets()) : pas ici, sinon en double.
+      texte: `COULEURS : ${choix}\n\nLÉGENDE\n${r.legende}\n\nSOURCES\n${r.sources.join("\n")}${r.aVerifier.length ? `\n\nÀ VÉRIFIER\n${r.aVerifier.join("\n")}` : ""}${sujet.controle ? `\n\nDÉJÀ PUBLIÉ ?\n${sujet.controle}` : ""}`,
       legende: r.legende, heure: heureIso, ref, sujet, creneau: c, version, etape: "post",
     },
     risque: r.aVerifier.length ? "normal" : "faible",

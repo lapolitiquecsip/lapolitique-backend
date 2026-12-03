@@ -370,7 +370,7 @@ def demande(slug, nom, options):
         "agent": "tache:back:publications-reseaux.yml", "equipe": "marketing", "action": "choisir_portrait",
         "cle": f"portrait-{slug}-{time.strftime('%Y%m%d')}", "risque": "faible",
         "titre": f"Portrait de {nom} : choisis la photo",
-        "resume": "Rose a détouré les photos récentes libres de droits les plus nettes. ✅ = la n° 1 · ✏️ puis « 2 » ou « 3 » pour une autre · ❌ = aucune ne va.",
+        "resume": f"{nom} a un programme sur le site mais pas encore de portrait pour ses posts. Rose a détouré les photos récentes libres de droits les plus nettes (Wikimedia Commons). Ce que fait chaque bouton : voir plus bas.",
         "apercu": {"image": options[0]["apercu"], "images": [o["apercu"] for o in options], "texte": "\n".join(lignes), "slug": slug, "options": options},
     }
     r = urllib.request.Request(f"{URL}/rest/v1/qg_demandes", data=json.dumps(corps).encode(), method="POST",
