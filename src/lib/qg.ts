@@ -93,3 +93,28 @@ export async function noter(a: {
 export async function passage(agent: string, etat: "ok" | "attention" | "panne", message?: string) {
   await supabase.from("qg_agents").update({ dernier_passage: new Date().toISOString(), dernier_etat: etat, dernier_message: message ?? null }).eq("id", agent);
 }
+
+/* ───────────── Tâches confiées par le co-CEO (03/12/2026, table qg_taches) ───────────── */
+
+export type Tache = {
+  id: string; agent: string; consigne: string; parametres: Record<string, unknown>; pour_le: string | null;
+  statut: string; donnee_par: string; cree_le: string;
+};
+
+/** Les tâches « à faire » de ces agents (les plus anciennes d'abord), passées « en cours » : pas deux fois la même. */
+export async function tachesAFaire(agents: string[]): Promise<Tache[]> {
+  const { data } = await supabase.from("qg_taches").select("*").in("agent", agents).eq("statut", "a_faire").order("cree_le").limit(5);
+  const prises: Tache[] = [];
+  for (const t of (data ?? []) as Tache[]) {
+    const { data: ok } = await supabase.from("qg_taches").update({ statut: "en_cours", maj_le: new Date().toISOString() })
+      .eq("id", t.id).eq("statut", "a_faire").select("id").maybeSingle();
+    if (ok) prises.push(t);
+  }
+  return prises;
+}
+
+/** Fin d'une tâche : le résultat en clair (et la demande de validation qu'elle a produite). Le co-CEO en rend compte. */
+export async function tacheFinie(t: Pick<Tache, "id" | "agent" | "consigne">, ok: boolean, resultat: string, equipe: Equipe | string, demande?: string) {
+  await supabase.from("qg_taches").update({ statut: ok ? "faite" : "echec", resultat: resultat.slice(0, 2000), demande: demande ?? null, maj_le: new Date().toISOString() }).eq("id", t.id);
+  await noter({ agent: t.agent, equipe, genre: ok ? "succes" : "panne", message: `${ok ? "Tâche faite" : "Tâche échouée"} : ${t.consigne.slice(0, 200)} — ${resultat.slice(0, 300)}`, demande });
+}

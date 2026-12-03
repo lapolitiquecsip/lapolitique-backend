@@ -10,7 +10,7 @@ import { publierCarrousel, publierStory, verifierPublication } from "../../lib/i
 import { historique, jugerIdees, postsDuCandidat, resumePost, themeCite, type PostPasse } from "../../lib/instagram-historique.js";
 import { leconsVeilleValidees } from "../../lib/iris-analyse.js";
 import { dernierRapport, inspirationForme, porteur, type RapportIris } from "../../lib/iris-rapport.js";
-import { aExecuter, aRevoir, demander, echec, encoreValidee, executee, noter, passage } from "../../lib/qg.js";
+import { aExecuter, aRevoir, demander, echec, encoreValidee, executee, noter, passage, tacheFinie, tachesAFaire } from "../../lib/qg.js";
 import { couleursAtelier, rendreActuAjuste, rendreActuAtelier, rendreProgrammeAjuste, rendreProgrammeAtelier, type CouleurAtelier } from "../../lib/visuels/atelier.js";
 import { plancheCouleurs } from "../../lib/visuels/charte.js";
 import { couleursPubliees, proposerCouleurs, type Rvb } from "../../lib/visuels/couleurs.js";
@@ -115,19 +115,43 @@ async function choisirProgramme(passe: PostPasse[]): Promise<Sujet | null> {
       console.log(`${g.full_name} : déjà traité le ${new Date(quand).toISOString().slice(0, 10)}, pas avant ${ATTENTE_CANDIDAT_JOURS} jours.`);
       continue;
     }
-    const { data: props } = await supabase.from("candidate_proposals").select("theme").eq("candidate_id", g.id).limit(1000);
-    const compte = new Map<string, number>();
-    for (const p of props ?? []) compte.set(p.theme, (compte.get(p.theme) ?? 0) + 1);
-    const deja = themesFaits.get(g.slug) ?? new Set();
-    const themes = [...compte.entries()].filter(([t, n]) => n >= 3 && t.length < 60 && !deja.has(t) && !themeCite(t, posts)).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t]) => t);
-    if (themes.length >= 2) {
-      const controle = posts.length
-        ? `Déjà paru sur ${g.full_name} : ${posts.slice(0, 2).map(p => resumePost(p, 0).replace(/ :\s*$/, "")).join(", ")} ; thèmes retenus non encore traités.`
-        : `${g.full_name} jamais traité sur le compte (${passe.filter(p => p.publie).length} posts relus).`;
-      return { type: "programme", slug: g.slug, nom: g.full_name, themes, deja: posts.slice(0, 3).map(p => resumePost(p)), controle };
-    }
+    const s = await sujetProgramme(g, posts, themesFaits.get(g.slug) ?? new Set(), passe);
+    if (s) return s;
   }
   return null;
+}
+
+/** Les 4 grands thèmes d'un candidat pas encore traités (`indice` : ceux qui le contiennent passent devant). */
+async function sujetProgramme(g: { id: string; slug: string; full_name: string }, posts: PostPasse[], deja: Set<string>, passe: PostPasse[], indice = ""): Promise<Sujet | null> {
+  const { data: props } = await supabase.from("candidate_proposals").select("theme").eq("candidate_id", g.id).limit(1000);
+  const compte = new Map<string, number>();
+  for (const p of props ?? []) compte.set(p.theme, (compte.get(p.theme) ?? 0) + 1);
+  const plat = (x: string) => x.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const mots = plat(indice).split(/\W+/).filter(m => m.length > 3);
+  const vise = (t: string) => mots.some(m => plat(t).includes(m)) ? 1 : 0;
+  const themes = [...compte.entries()].filter(([t, n]) => n >= 3 && t.length < 60 && !deja.has(t) && !themeCite(t, posts))
+    .sort((a, b) => vise(b[0]) - vise(a[0]) || b[1] - a[1]).slice(0, 4).map(([t]) => t);
+  if (themes.length < 2) return null;
+  const controle = posts.length
+    ? `Déjà paru sur ${g.full_name} : ${posts.slice(0, 2).map(p => resumePost(p, 0).replace(/ :\s*$/, "")).join(", ")} ; thèmes retenus non encore traités.`
+    : `${g.full_name} jamais traité sur le compte (${passe.filter(p => p.publie).length} posts relus).`;
+  return { type: "programme", slug: g.slug, nom: g.full_name, themes, deja: posts.slice(0, 3).map(p => resumePost(p)), controle };
+}
+
+/** Le programme d'UN candidat demandé par le co-CEO (portrait validé obligatoire ; pas de règle des 21 jours, signalée). */
+async function programmeDe(slug: string, passe: PostPasse[], indice = ""): Promise<Sujet> {
+  const { data: g } = await supabase.from("presidential_candidates").select("id, slug, full_name").eq("slug", slug).maybeSingle();
+  if (!g) throw new Error(`candidat « ${slug} » introuvable`);
+  const { data: fichiers } = await B.list("portraits", { limit: 1000, search: `${slug}.png` });
+  if (!(fichiers ?? []).some(f => f.name === `${slug}.png`)) throw new Error(`${g.full_name} n'a pas encore de portrait validé (valide d'abord la demande de portrait sur WhatsApp)`);
+  const { data: faits } = await supabase.from("instagram_fiches").select("fiche").eq("fiche->>gabarit", "programme").eq("fiche->>slug", slug).limit(20);
+  const deja = new Set<string>(((faits ?? []) as any[]).flatMap(f => f.fiche?.themes ?? []));
+  const posts = postsDuCandidat(passe, g.slug, g.full_name);
+  const s = await sujetProgramme(g, posts, deja, passe, indice);
+  if (!s) throw new Error(`plus assez de thèmes non traités dans le programme de ${g.full_name}`);
+  const recent = posts.find(p => Date.now() - (Date.parse(p.date) || 0) < ATTENTE_CANDIDAT_JOURS * 86400_000);
+  if (recent) s.controle = `⚠️ Déjà un post sur ${g.full_name} il y a moins de ${ATTENTE_CANDIDAT_JOURS} jours (${recent.date.slice(0, 10)}), fait à ta demande. ${s.controle ?? ""}`;
+  return s;
 }
 
 /** La meilleure idée récente de Lucie (site + actu), pas encore utilisée ; « chiffre » privilégie les chiffres officiels. */
@@ -238,7 +262,7 @@ async function fabriquer(sujet: Sujet, couleurs: CouleurAtelier[], ref: string, 
   return { variantes, planche: plancheLocale ? await envoyer(plancheLocale, "couleurs.jpg") : null, legende, aVerifier, sources, fiche };
 }
 
-async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, k: Consignes = {}) {
+async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, k: Consignes = {}, cleForcee?: string) {
   // 4 palettes profondes de l'atelier pas encore publiées sur le compte (posts faits à la main compris).
   const usages = await couleursPubliees(NAV).catch(e => { console.log(`::notice::couleurs publiées illisibles : ${(e as Error).message}`); return []; });
   const palettes = await couleursAtelier(NAV);
@@ -255,8 +279,8 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
   const titre = `${sujet.essai ? "🧪 TEST — " : ""}${sujet.type === "programme" ? `Programme de ${sujet.nom}` : String(r.fiche.accroche ?? "Actu")}`;
   const v1 = r.variantes[0];
   const choix = r.variantes.map((v, i) => `${i + 1}. ${v.libelle}`).join(" · ");
-  await demander({
-    agent: NOEMIE, equipe: "marketing", action: ACTION, cle: `${sujet.essai ? "ig-test-" : "ig-"}${jourIso()}-${c.heure}${sujet.essai ? `-${sujet.type}` : ""}${version > 1 ? `-v${version}` : ""}`,
+  const dem = await demander({
+    agent: NOEMIE, equipe: "marketing", action: ACTION, cle: cleForcee ?? `${sujet.essai ? "ig-test-" : "ig-"}${jourIso()}-${c.heure}${sujet.essai ? `-${sujet.type}` : ""}${version > 1 ? `-v${version}` : ""}`,
     titre: `Post Instagram ${c.heure} : ${titre}${version > 1 ? ` (v${version})` : ""}`,
     resume: `${sujet.essai ? "TEST : RIEN n'est publié · " : ""}Couleurs : ${choix} · ${v1.slides.length} slides${v1.story ? " + story" : ""} · ${sujet.essai ? "test" : `publication à ${c.heure}`}${r.aVerifier.length ? ` · ⚠️ À vérifier : ${r.aVerifier.slice(0, 3).join(" ; ")}` : " · rien à vérifier"}${sujet.controle ? ` · 🔁 ${sujet.controle}` : ""}`,
     apercu: {
@@ -270,6 +294,41 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
     expire_dans_heures: Math.max(6, (Date.parse(heureIso) - Date.now()) / 3600e3 + 12),
   });
   console.log(`Déposé : ${titre} (${c.heure}, couleurs ${couleurs.map(x => x.nom).join(", ")}, ${v1.slides.length} slides).`);
+  return dem;
+}
+
+/**
+ * --taches (03/12/2026) : les posts que le co-CEO a confiés à Noémie (table qg_taches, voir lib/qg.ts).
+ * parametres : { type: "programme" | "actu", slug?, cle? (idée de Lucie), indice? (thème ou sujet en clair),
+ * heure? (ISO), consigne? (pour Basile), test? }. Sans slug ni clé, Noémie choisit comme d'habitude.
+ * Le post part ensuite en validation sur WhatsApp, comme tous les autres : la tâche s'arrête là.
+ */
+async function faireTaches() {
+  for (const t of await tachesAFaire([NOEMIE, AGENT, `${AGENT}#basile`])) {
+    const p = (t.parametres ?? {}) as Record<string, any>;
+    try {
+      const passe = [...(await historique()), ...(await enAttente())];
+      const type = p.type === "programme" || p.slug ? "programme" : "actu";
+      let sujet: Sujet | null;
+      if (type === "programme") sujet = p.slug ? await programmeDe(String(p.slug), passe, String(p.indice ?? "")) : await choisirProgramme(passe);
+      else if (p.cle) {
+        const { data: idee } = await supabase.from("veille_posts").select("cle, titre").eq("cle", String(p.cle)).maybeSingle();
+        if (!idee) throw new Error(`idée « ${p.cle} » introuvable dans la veille de Lucie`);
+        sujet = { type: "actu", cle: idee.cle, controle: `Sujet demandé par le co-CEO : ${idee.titre}` };
+      } else sujet = await choisirActu(String(p.indice ?? "Actu décryptée"), passe, await dernierRapport().catch(() => null));
+      if (!sujet) throw new Error("aucun sujet disponible pour cette demande");
+      if (p.test) sujet.essai = true;
+      const quand = typeof p.heure === "string" && Date.parse(p.heure) > Date.now() + 10 * 60e3 ? new Date(p.heure) : new Date(Date.now() + 30 * 60e3);
+      const hp = paris(quand);
+      const heure = `${String(hp.getHours()).padStart(2, "0")}:${String(hp.getMinutes()).padStart(2, "0")}`;
+      const c = { format: "carrousel", heure, contenu: type === "programme" ? "Programme d'un candidat (tâche)" : "Actu décryptée (tâche)" };
+      const d = await deposer(sujet, c, quand.toISOString(), 1, p.consigne ? { maintenant: String(p.consigne) } : {}, `ig-tache-${t.id.slice(0, 8)}`);
+      const nom = sujet.type === "programme" ? `programme de ${sujet.nom}` : sujet.cle;
+      await tacheFinie(t, true, `Post préparé (${nom}), prévu le ${quand.toLocaleString("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })} : il attend ta validation sur WhatsApp.`, "marketing", d?.id);
+    } catch (e) {
+      await tacheFinie(t, false, (e as Error).message, "marketing");
+    }
+  }
 }
 
 /** L'heure de publication d'un post issu d'une demande (créneau, ou dans 15 min s'il est passé). */
@@ -414,6 +473,8 @@ async function main() {
   }
   if (TEST) await preparerTest();
   if (process.argv.includes("--preparer") || ESSAI) await preparer();
+  // Les tâches du co-CEO : lancées exprès (--taches), et rattrapées à la préparation du matin.
+  if (!ESSAI && (process.argv.includes("--taches") || process.argv.includes("--preparer"))) await faireTaches();
   if (process.argv.includes("--publier")) await publier();
   if (!ESSAI) await passage(AGENT, "ok").catch(() => null);
 }
