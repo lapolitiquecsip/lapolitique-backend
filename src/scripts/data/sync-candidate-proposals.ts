@@ -20,6 +20,8 @@ export const PROGRAMS: Record<string, { base: string; index: string }> = {
 const MAX_PAGES = Number(process.env.PROPOSALS_MAX_PAGES || 24);   // borne le coût IA par candidat
 const FRESH_DAYS = Number(process.env.PROPOSALS_FRESH_DAYS || 7);
 const FORCE = process.argv.includes("--force") || process.env.FORCE_PROPOSALS === "1";
+// --candidat=<slug> : un seul candidat (ex. bruno-retailleau), sans régénérer les autres.
+const SEUL = process.argv.find(x => x.startsWith("--candidat="))?.split("=")[1];
 const CONTEXT_MARK = "__contexte__";
 
 const norm = (s: string) => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -50,6 +52,31 @@ function pageText($: cheerio.CheerioAPI): { theme: string; text: string } {
   return { theme, text: parts.join("\n").slice(0, 9000) };
 }
 
+/**
+ * Programme sur UNE page découpée en chapitres repliables (accordéons Elementor ou <details>, ex. le
+ * programme LR de Bruno Retailleau, 03/12/2026) : un thème par chapitre, intitulé du candidat lui-même
+ * (comme les chapitres de Villepin ou de Philippe). Avant, toute la page devenait UN thème (le titre h1)
+ * et le texte était coupé à 9 000 signes : le dernier chapitre (École) était perdu.
+ * Renvoie null si la page n'a pas au moins 2 chapitres consistants.
+ */
+function sectionsDePage($: cheerio.CheerioAPI): { theme: string; text: string }[] | null {
+  const blocs: { theme: string; text: string }[] = [];
+  $("details").each((_, d) => {
+    if ($(d).parents("details").length) return;   // les sous-accordéons restent dans leur chapitre
+    const resume = $(d).children("summary").first();
+    const theme = (resume.find(".e-n-accordion-item-title-text").first().text() || resume.text()).replace(/\s+/g, " ").trim().slice(0, 120);
+    const corps = $(d).children().not("summary");
+    const parts: string[] = [];
+    corps.find("h2, h3, h4, h5, p, li").each((_, el) => {
+      const t = $(el).text().replace(/\s+/g, " ").replace(/[↓↑]/g, "").trim();
+      if (t.length >= 8 && !NOISE.test(t)) parts.push(/^h/.test((el as any).tagName) ? `\n## ${t}` : t);
+    });
+    const text = (parts.length ? parts.join("\n") : corps.text().replace(/\s+/g, " ").trim()).slice(0, 9000);
+    if (theme && text.length >= 200) blocs.push({ theme, text });
+  });
+  return blocs.length >= 2 ? blocs : null;
+}
+
 const SYS = `On te donne le TEXTE d'une page du PROGRAMME OFFICIEL d'un·e candidat·e à la présidentielle (thème indiqué). Tu le RESTRUCTURES en idées claires, SANS RIEN INVENTER ni ajouter le moindre fait absent du texte.
 
 Réponds en JSON STRICT :
@@ -61,10 +88,13 @@ Réponds en JSON STRICT :
 RÈGLES : reste FIDÈLE au texte (aucune invention, aucun ajout, aucune opinion). Capture TOUTES les propositions concrètes présentes (vise l'exhaustivité). Chaque proposition = 1 phrase claire. Si le texte est purement introductif, "proposals" peut être court.`;
 
 export async function extractIdeas(theme: string, text: string): Promise<{ context: string | null; proposals: string[] }> {
-  const resp = await resilientDeepSeek.createMessage({
-    model: "deepseek-chat", max_tokens: 3000, responseFormat: "json_object",
-    system: SYS, messages: [{ role: "user", content: `THÈME : ${theme}\n\nTEXTE :\n${text}` }],
-  }, { timeoutMs: 90000 });
+  const requete = {
+    model: "deepseek-chat", max_tokens: 3000, responseFormat: "json_object" as const,
+    system: SYS, messages: [{ role: "user" as const, content: `THÈME : ${theme}\n\nTEXTE :\n${text}` }],
+  };
+  // Gratuit d'abord ; saturé (429), DeepSeek payant en relais (avant : le script s'arrêtait net).
+  const resp = await resilientDeepSeek.createMessage(requete, { timeoutMs: 90000 })
+    .catch(() => resilientDeepSeek.createMessage(requete, { timeoutMs: 90000, payant: true }));
   const t = resp.content[0]?.text ?? "";
   const m = t.match(/\{[\s\S]*\}/);
   if (!m) return { context: null, proposals: [] };
@@ -80,7 +110,7 @@ export async function extractIdeas(theme: string, text: string): Promise<{ conte
 export async function syncCandidateProposals() {
   console.log(`--- SYNC PROPOSITIONS CANDIDATS (sites officiels)${FORCE ? " [FORCE]" : ""} ---`);
   const { data: candidates, error } = await supabase
-    .from("presidential_candidates").select("id, full_name, normalized_name").eq("status", "declared");
+    .from("presidential_candidates").select("id, slug, full_name, normalized_name").eq("status", "declared");
   if (error) throw error;
 
   let totalCand = 0, totalProp = 0;
@@ -88,6 +118,7 @@ export async function syncCandidateProposals() {
     const key = c.normalized_name || norm(c.full_name);
     const prog = PROGRAMS[key] || PROGRAMS[norm(c.full_name)];
     if (!prog) continue;
+    if (SEUL && (c as any).slug !== SEUL) continue;
 
     // Garde-fou anti-coût IA : si des propositions récentes existent déjà, on saute.
     if (!FORCE) {
@@ -116,18 +147,22 @@ export async function syncCandidateProposals() {
     for (const url of [...themeUrls].slice(0, MAX_PAGES)) {
       const doc = await fetchDoc(url);
       if (!doc) continue;
-      const { theme, text } = pageText(doc);
-      if (text.length < 100) continue;
-      const { context, proposals } = await extractIdeas(theme, text);
-      if (context) {
-        rows.push({ id: crypto.createHash("md5").update(`${c.id}|ctx|${norm(theme)}`).digest("hex"),
-          candidate_id: c.id, theme, subsection: CONTEXT_MARK, text: context, source_url: url, sort_order: order++, updated_at: new Date().toISOString() });
+      // Une page à chapitres repliables : un thème par chapitre ; sinon la page entière = un thème.
+      // (Seulement pour un programme sur une page : les pages thème de Lisnard ont des FAQ repliables.)
+      const unePage = themeUrls.size === 1 && url === prog.base + prog.index;
+      for (const { theme, text } of (unePage ? sectionsDePage(doc) : null) ?? [pageText(doc)]) {
+        if (text.length < 100) continue;
+        const { context, proposals } = await extractIdeas(theme, text);
+        if (context) {
+          rows.push({ id: crypto.createHash("md5").update(`${c.id}|ctx|${norm(theme)}`).digest("hex"),
+            candidate_id: c.id, theme, subsection: CONTEXT_MARK, text: context, source_url: url, sort_order: order++, updated_at: new Date().toISOString() });
+        }
+        for (const p of proposals) {
+          rows.push({ id: crypto.createHash("md5").update(`${c.id}|${norm(p)}`).digest("hex"),
+            candidate_id: c.id, theme, subsection: null, text: p, source_url: url, sort_order: order++, updated_at: new Date().toISOString() });
+        }
+        await new Promise(r => setTimeout(r, 300));
       }
-      for (const p of proposals) {
-        rows.push({ id: crypto.createHash("md5").update(`${c.id}|${norm(p)}`).digest("hex"),
-          candidate_id: c.id, theme, subsection: null, text: p, source_url: url, sort_order: order++, updated_at: new Date().toISOString() });
-      }
-      await new Promise(r => setTimeout(r, 300));
     }
     // Dédoublonnage par id (une même proposition peut apparaître dans 2 pages/chapitres).
     const uniq = Array.from(new Map(rows.map(r => [r.id, r])).values());
