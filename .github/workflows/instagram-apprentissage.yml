@@ -2,9 +2,9 @@ name: Instagram — Noémie apprend
 # Toutes les 6 heures : relève les statistiques du compte et des posts (gratuit, sans IA), puis traite
 # les décisions d'Hippolyte sur la stratégie (WhatsApp). Le lundi à 05:17 UTC (heures creuses DeepSeek) :
 # analyse de la semaine et nouvelle stratégie proposée sur WhatsApp. Voir src/scripts/marketing/.
+# Lancé par pg_cron « ig-apprendre » (17 5,11,17,23 * * * UTC, migration 2026120301) : les crons GitHub
+# sautaient des passages (4 d'affilée les 02-03/12). Pas de « schedule » ici, sinon double passage.
 on:
-  schedule:
-    - cron: '17 5,11,17,23 * * *'
   workflow_dispatch:
     inputs:
       mode:
