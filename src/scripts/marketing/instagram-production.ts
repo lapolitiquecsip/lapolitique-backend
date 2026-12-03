@@ -148,7 +148,16 @@ async function programmeDe(slug: string, passe: PostPasse[], indice = ""): Promi
   const deja = new Set<string>(((faits ?? []) as any[]).flatMap(f => f.fiche?.themes ?? []));
   const posts = postsDuCandidat(passe, g.slug, g.full_name);
   const s = await sujetProgramme(g, posts, deja, passe, indice);
-  if (!s) throw new Error(`plus assez de thèmes non traités dans le programme de ${g.full_name}`);
+  if (!s) {
+    // Cause précise (le co-CEO la lit et la répète) : programme pas découpé en thèmes, ou thèmes déjà faits.
+    const { data: props } = await supabase.from("candidate_proposals").select("theme").eq("candidate_id", g.id).limit(1000);
+    const compte = new Map<string, number>();
+    for (const p of props ?? []) compte.set(p.theme, (compte.get(p.theme) ?? 0) + 1);
+    const gros = [...compte.entries()].filter(([, n]) => n >= 3);
+    throw new Error(gros.length < 2
+      ? `le programme de ${g.full_name} sur le site n'a que ${gros.length} grand thème (${gros.map(([t, n]) => `« ${t} », ${n} propositions`).join(", ") || "aucun"}) : il en faut 2 pour un carrousel. Cause de données, pas un manque de sujet : réessayer ne servira à rien tant que son programme n'est pas découpé en thèmes sur le site.`
+      : `tous les thèmes du programme de ${g.full_name} sont déjà traités sur le compte (${gros.map(([t]) => t).join(", ")}).`);
+  }
   const recent = posts.find(p => Date.now() - (Date.parse(p.date) || 0) < ATTENTE_CANDIDAT_JOURS * 86400_000);
   if (recent) s.controle = `⚠️ Déjà un post sur ${g.full_name} il y a moins de ${ATTENTE_CANDIDAT_JOURS} jours (${recent.date.slice(0, 10)}), fait à ta demande. ${s.controle ?? ""}`;
   return s;
