@@ -300,7 +300,8 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
       legende: r.legende, heure: heureIso, ref, sujet, creneau: c, version, etape: "post",
     },
     risque: r.aVerifier.length ? "normal" : "faible",
-    expire_dans_heures: Math.max(6, (Date.parse(heureIso) - Date.now()) / 3600e3 + 12),
+    // Un test reste valable 48 h (03/12 : expiré au bout de 12 h, avant même d'avoir été vu).
+    expire_dans_heures: Math.max(sujet.essai ? 48 : 6, (Date.parse(heureIso) - Date.now()) / 3600e3 + 12),
   });
   console.log(`Déposé : ${titre} (${c.heure}, couleurs ${couleurs.map(x => x.nom).join(", ")}, ${v1.slides.length} slides).`);
   return dem;
