@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Mode : normal, tout (relire tous les posts), analyse (forcer l'analyse), initiale (proposer la v1)"
+        description: "Mode : normal, tout (relire tous les posts), analyse (forcer l'analyse), initiale (proposer la v1), veille (refaire le relevé d'Iris du jour, même après 13 h)"
         type: choice
-        options: [normal, tout, analyse, initiale]
+        options: [normal, tout, analyse, initiale, veille]
         default: normal
 concurrency:
   group: instagram-apprentissage
@@ -67,7 +67,7 @@ jobs:
       # au plus). Relevé et rapport une fois par jour, le matin, avant la préparation de Noémie (8 h 10) ;
       # décisions sur la liste à chaque passage. En DERNIER : son alarme n'est pas effacée par le « ok »
       # des étapes précédentes (même agent dans le QG).
-      - run: npx tsx src/scripts/marketing/iris-veille.ts
+      - run: npx tsx src/scripts/marketing/iris-veille.ts ${{ inputs.mode == 'veille' && '--forcer' || '' }}
         if: ${{ !cancelled() }}
         continue-on-error: true
         env:
