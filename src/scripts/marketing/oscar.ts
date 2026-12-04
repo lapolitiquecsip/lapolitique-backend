@@ -321,6 +321,9 @@ async function deposer(tacheId: string, ig: string, wa: string, couv: string, me
 async function main() {
   const arg = process.argv.slice(2);
   if (arg[0] === "--a-faire") {
+    // Un montage interrompu (04/12 : session coupée après le rendu) : « en cours » depuis plus de 3 h → repris.
+    await supabase.from("qg_taches").update({ statut: "a_faire", resultat: "montage interrompu, repris au passage suivant" })
+      .eq("agent", OSCAR).eq("statut", "en_cours").lt("maj_le", new Date(Date.now() - 3 * 3600e3).toISOString());
     const { count } = await supabase.from("qg_taches").select("id", { count: "exact", head: true }).eq("agent", OSCAR).eq("statut", "a_faire");
     console.log(`${count ?? 0} reel(s) à faire`);
     process.exitCode = count ? 0 : 3;
