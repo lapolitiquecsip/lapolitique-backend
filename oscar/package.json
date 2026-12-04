@@ -1,0 +1,20 @@
+{
+  "name": "oscar",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Oscar, monteur des reels Instagram de LPCS : gabarit Remotion « atelier animé » alimenté par un fichier de données (src/scripts/marketing/oscar.ts).",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "rendre": "remotion render src/index.ts ReelAtelier"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.534",
+    "@remotion/google-fonts": "4.0.534",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "remotion": "4.0.534"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0"
+  }
+}

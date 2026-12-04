@@ -53,7 +53,7 @@ async function enDataUri(src?: string | null): Promise<string> {
  * Les objets thématiques d'abord ; une institution (Bercy, Matignon…) seulement si son NOM est dans le
  * texte. `objetPour(texte, exclus, defaut)` : `exclus` = objets déjà pris dans ce post.
  */
-const OBJET_POUR = `
+export const OBJET_POUR = `
       function plat(t){ return String(t||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase(); }
       var items = (assets.catalogue.items||[]).filter(function(i){ return Object.prototype.hasOwnProperty.call(assets.objects, i.id); });
       function mot(m){ return plat(m).replace(/[^a-z0-9]+/g,' ').trim(); }

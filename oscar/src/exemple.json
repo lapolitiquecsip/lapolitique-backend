@@ -1,0 +1,384 @@
+{
+ "palette": {
+  "nom": "Cobalt glacier",
+  "hi": "#1839ac",
+  "lo": "#092283",
+  "ink": "#f8faff",
+  "accent": "#b8e7f8",
+  "onAccent": "#092763"
+ },
+ "candidat": {
+  "prenom": "David",
+  "nom": "Lisnard",
+  "parti": "Nouvelle Énergie",
+  "portrait": "rendu/exemple/david-lisnard.png"
+ },
+ "theme": "la santé",
+ "accroche": {
+  "audio": "rendu/exemple/voix.mp3",
+  "duree": 3.6,
+  "mots": [
+   {
+    "mot": "Ce",
+    "debut": 0.0,
+    "fin": 0.28
+   },
+   {
+    "mot": "que",
+    "debut": 0.33,
+    "fin": 0.61
+   },
+   {
+    "mot": "propose",
+    "debut": 0.65,
+    "fin": 0.93
+   },
+   {
+    "mot": "David",
+    "debut": 0.98,
+    "fin": 1.26
+   },
+   {
+    "mot": "Lisnard",
+    "debut": 1.31,
+    "fin": 1.59
+   },
+   {
+    "mot": "pour",
+    "debut": 1.64,
+    "fin": 1.91
+   },
+   {
+    "mot": "la",
+    "debut": 1.96,
+    "fin": 2.24
+   },
+   {
+    "mot": "santé,",
+    "debut": 2.29,
+    "fin": 2.57
+   },
+   {
+    "mot": "en",
+    "debut": 2.62,
+    "fin": 2.9
+   },
+   {
+    "mot": "cinq",
+    "debut": 2.95,
+    "fin": 3.22
+   },
+   {
+    "mot": "mesures.",
+    "debut": 3.27,
+    "fin": 3.55
+   }
+  ],
+  "texte": "Ce que propose David Lisnard pour la santé"
+ },
+ "mesures": [
+  {
+   "audio": "rendu/exemple/voix.mp3",
+   "duree": 6.2,
+   "mots": [
+    {
+     "mot": "D'abord,",
+     "debut": 0.0,
+     "fin": 0.35
+    },
+    {
+     "mot": "il",
+     "debut": 0.41,
+     "fin": 0.76
+    },
+    {
+     "mot": "veut",
+     "debut": 0.83,
+     "fin": 1.18
+    },
+    {
+     "mot": "supprimer",
+     "debut": 1.24,
+     "fin": 1.59
+    },
+    {
+     "mot": "les",
+     "debut": 1.65,
+     "fin": 2.0
+    },
+    {
+     "mot": "agences",
+     "debut": 2.07,
+     "fin": 2.42
+    },
+    {
+     "mot": "régionales",
+     "debut": 2.48,
+     "fin": 2.83
+    },
+    {
+     "mot": "de",
+     "debut": 2.89,
+     "fin": 3.24
+    },
+    {
+     "mot": "santé",
+     "debut": 3.31,
+     "fin": 3.66
+    },
+    {
+     "mot": "et",
+     "debut": 3.72,
+     "fin": 4.07
+    },
+    {
+     "mot": "rendre",
+     "debut": 4.13,
+     "fin": 4.48
+    },
+    {
+     "mot": "la",
+     "debut": 4.55,
+     "fin": 4.9
+    },
+    {
+     "mot": "main",
+     "debut": 4.96,
+     "fin": 5.31
+    },
+    {
+     "mot": "aux",
+     "debut": 5.37,
+     "fin": 5.72
+    },
+    {
+     "mot": "préfets.",
+     "debut": 5.79,
+     "fin": 6.14
+    }
+   ],
+   "titre": "Supprimer les agences régionales de santé",
+   "objet": "rendu/exemple/objet-03.webp"
+  },
+  {
+   "audio": "rendu/exemple/voix.mp3",
+   "duree": 5.0,
+   "mots": [
+    {
+     "mot": "Il",
+     "debut": 0.0,
+     "fin": 0.35
+    },
+    {
+     "mot": "propose",
+     "debut": 0.42,
+     "fin": 0.77
+    },
+    {
+     "mot": "d'ouvrir",
+     "debut": 0.83,
+     "fin": 1.19
+    },
+    {
+     "mot": "tous",
+     "debut": 1.25,
+     "fin": 1.6
+    },
+    {
+     "mot": "les",
+     "debut": 1.67,
+     "fin": 2.02
+    },
+    {
+     "mot": "lieux",
+     "debut": 2.08,
+     "fin": 2.44
+    },
+    {
+     "mot": "de",
+     "debut": 2.5,
+     "fin": 2.85
+    },
+    {
+     "mot": "stage",
+     "debut": 2.92,
+     "fin": 3.27
+    },
+    {
+     "mot": "aux",
+     "debut": 3.33,
+     "fin": 3.69
+    },
+    {
+     "mot": "étudiants",
+     "debut": 3.75,
+     "fin": 4.1
+    },
+    {
+     "mot": "en",
+     "debut": 4.17,
+     "fin": 4.52
+    },
+    {
+     "mot": "médecine.",
+     "debut": 4.58,
+     "fin": 4.94
+    }
+   ],
+   "titre": "Ouvrir tous les lieux de stage",
+   "objet": "rendu/exemple/objet-01.webp"
+  },
+  {
+   "audio": "rendu/exemple/voix.mp3",
+   "duree": 6.0,
+   "mots": [
+    {
+     "mot": "Il",
+     "debut": 0.0,
+     "fin": 0.36
+    },
+    {
+     "mot": "veut",
+     "debut": 0.43,
+     "fin": 0.79
+    },
+    {
+     "mot": "aussi",
+     "debut": 0.86,
+     "fin": 1.22
+    },
+    {
+     "mot": "baisser",
+     "debut": 1.29,
+     "fin": 1.65
+    },
+    {
+     "mot": "les",
+     "debut": 1.71,
+     "fin": 2.08
+    },
+    {
+     "mot": "charges",
+     "debut": 2.14,
+     "fin": 2.51
+    },
+    {
+     "mot": "des",
+     "debut": 2.57,
+     "fin": 2.94
+    },
+    {
+     "mot": "médecins",
+     "debut": 3.0,
+     "fin": 3.36
+    },
+    {
+     "mot": "qui",
+     "debut": 3.43,
+     "fin": 3.79
+    },
+    {
+     "mot": "s'installent",
+     "debut": 3.86,
+     "fin": 4.22
+    },
+    {
+     "mot": "dans",
+     "debut": 4.29,
+     "fin": 4.65
+    },
+    {
+     "mot": "les",
+     "debut": 4.71,
+     "fin": 5.08
+    },
+    {
+     "mot": "déserts",
+     "debut": 5.14,
+     "fin": 5.51
+    },
+    {
+     "mot": "médicaux.",
+     "debut": 5.57,
+     "fin": 5.94
+    }
+   ],
+   "titre": "Moins de charges dans les déserts médicaux",
+   "objet": "rendu/exemple/objet-02.webp"
+  }
+ ],
+ "fin": {
+  "audio": "rendu/exemple/voix.mp3",
+  "duree": 4.4,
+  "mots": [
+   {
+    "mot": "Tout",
+    "debut": 0.0,
+    "fin": 0.29
+   },
+   {
+    "mot": "son",
+    "debut": 0.34,
+    "fin": 0.63
+   },
+   {
+    "mot": "programme,",
+    "debut": 0.68,
+    "fin": 0.96
+   },
+   {
+    "mot": "mesure",
+    "debut": 1.02,
+    "fin": 1.3
+   },
+   {
+    "mot": "par",
+    "debut": 1.35,
+    "fin": 1.64
+   },
+   {
+    "mot": "mesure,",
+    "debut": 1.69,
+    "fin": 1.98
+   },
+   {
+    "mot": "est",
+    "debut": 2.03,
+    "fin": 2.32
+   },
+   {
+    "mot": "sur",
+    "debut": 2.37,
+    "fin": 2.66
+   },
+   {
+    "mot": "notre",
+    "debut": 2.71,
+    "fin": 3.0
+   },
+   {
+    "mot": "site.",
+    "debut": 3.05,
+    "fin": 3.33
+   },
+   {
+    "mot": "Lien",
+    "debut": 3.38,
+    "fin": 3.67
+   },
+   {
+    "mot": "en",
+    "debut": 3.72,
+    "fin": 4.01
+   },
+   {
+    "mot": "bio.",
+    "debut": 4.06,
+    "fin": 4.35
+   }
+  ],
+  "texte": "Tout son programme"
+ },
+ "musique": "musique/house_a.mp3",
+ "logo": "rendu/exemple/logo.png"
+}

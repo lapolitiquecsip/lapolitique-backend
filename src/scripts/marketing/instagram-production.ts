@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { supabase } from "../../config/supabase.js";
 import { redigerActuAtelier, redigerProgramme, type ActuAtelier, type Consignes } from "../../lib/basile.js";
-import { publierCarrousel, publierStory, verifierPublication } from "../../lib/instagram.js";
+import { publierCarrousel, publierReel, publierStory, verifierPublication, verifierReel } from "../../lib/instagram.js";
 import { historique, jugerIdees, postsDuCandidat, resumePost, themeCite, type PostPasse } from "../../lib/instagram-historique.js";
 import { leconsVeilleValidees } from "../../lib/iris-analyse.js";
 import { dernierRapport, inspirationForme, porteur, type RapportIris } from "../../lib/iris-rapport.js";
@@ -52,6 +52,7 @@ import { capturesSite, rendrePages } from "../../lib/visuels/rendu.js";
  */
 const NOEMIE = "tache:back:publications-reseaux.yml";
 const AGENT = "tache:back:instagram-production.yml";
+const OSCAR = "tache:back:instagram-oscar.yml";
 const ACTION = "publier_instagram";
 const ESSAI = process.argv.includes("--essai");
 const TEST = process.argv.includes("--test");
@@ -360,7 +361,13 @@ async function preparer() {
   const liste = TYPE_FORCE ? [{ format: "carrousel", heure: "12:30", contenu: TYPE_FORCE === "programme" ? "Programme d'un candidat" : "Actu décryptée" }] : creneaux;
   for (const c of liste) {
     if (c.format === "reel") {
-      if (!ESSAI) await noter({ agent: NOEMIE, equipe: "marketing", genre: "attention", message: `Reel prévu à ${c.heure} (« ${c.contenu} ») : à faire à la main, Oscar n'est pas encore là.` });
+      // Oscar (04/12) monte le reel : une tâche, lancée par le co-CEO à son tour suivant (une par créneau et par jour).
+      if (ESSAI) continue;
+      const cle = `${jourIso()} ${c.heure}`;
+      const { data: deja } = await supabase.from("qg_taches").select("id").eq("agent", OSCAR).eq("parametres->>creneau", cle).limit(1).maybeSingle();
+      if (deja) { console.log(`Reel déjà confié à Oscar : ${c.heure}.`); continue; }
+      await supabase.from("qg_taches").insert({ agent: OSCAR, consigne: `Reel « ${c.contenu} » à ${c.heure}`, parametres: { type: "programme", heure: aujourdhuiA(c.heure), creneau: cle }, donnee_par: "co-ceo" });
+      await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", message: `Reel de ${c.heure} confié à Oscar (« ${c.contenu} »).` });
       continue;
     }
     if (c.format !== "carrousel") continue;
@@ -411,6 +418,14 @@ async function publier() {
     const a = d.apercu as any;
     const consigne = (d.commentaire ?? "").trim();
     if (!consigne || !a?.sujet) continue;
+    if (a.format === "reel") {
+      await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { refait: true } }).eq("id", d.id);
+      const pr = a.parametres ?? {};
+      await supabase.from("qg_taches").insert({ agent: OSCAR, consigne: `Refaire le reel ${a.sujet.nom}, ${a.sujet.theme} : ${consigne.slice(0, 300)}`,
+        parametres: { ...pr, slug: a.sujet.slug, theme: a.sujet.theme, heure: a.heure, consigne: consigne.replace(/📎\s*\S+/g, "").trim(), test: !!a.sujet.essai, version: (a.version ?? 1) + 1 }, donnee_par: "hippolyte" });
+      await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Oscar refait le reel avec ta consigne (au prochain tour du co-CEO, dans l'heure)." });
+      continue;
+    }
     // Les images viennent de la bibliothèque de l'atelier : une image jointe n'est plus utilisée.
     const texteSeul = consigne.replace(/📎\s*\S+/g, "").trim();
     if (!texteSeul) {
@@ -443,6 +458,23 @@ async function publier() {
     if (a.etape === "image") { await executee(d, { abandonnee: "images de l'atelier depuis le 02/12" }); continue; }
     if (Date.parse(a.heure) > Date.now()) continue;
     if (!(await encoreValidee(d.id))) continue;
+    if (a.format === "reel") {
+      try {
+        if (a.sujet?.essai) {
+          const v = await verifierReel(a.video, a.legende ?? "", a.image);
+          await executee(d, { test: true, ...v });
+          await noter({ agent: NOEMIE, equipe: "marketing", genre: "succes", demande: d.id, message: "Test réussi : Instagram a reçu et traité le reel (vidéo, couverture, légende), prêt à partir. Rien n'a été publié." });
+        } else {
+          const { id, permalink } = await publierReel(a.video, a.legende ?? "", a.image);
+          const { data: f } = await supabase.from("instagram_fiches").select("fiche").eq("ref", a.ref).maybeSingle();
+          await supabase.from("instagram_posts").upsert({ media_id: id, format: "reel", publie_le: new Date().toISOString(), permalink, ref: a.ref, fiche: { ...(f?.fiche ?? {}), via: "qg" } });
+          await executee(d, { lien: permalink });
+        }
+      } catch (e) {
+        await echec(d, (e as Error).message);
+      }
+      continue;
+    }
     const choisie = retenue(a);
     if (a.sujet?.essai) {
       // Test : Instagram fait tout le travail (téléchargement, contrôle des images) sauf la publication.

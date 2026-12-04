@@ -74,9 +74,9 @@ export async function igGet(chemin: string, params: Record<string, string | numb
 // ─── Publication (carrousel, image, story) ─────────────────────────────────────
 
 /** Attend qu'un conteneur Instagram soit prêt (traitement de l'image côté Meta). */
-async function pret(id: string) {
+async function pret(id: string, essais = 30) {
   const ig = (await instagram())!;
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < essais; i++) {
     const s = await fetch(`${ig.base}/${id}?fields=status_code&access_token=${ig.jeton}`).then(r => lireJson(r, "Instagram état"));
     if (s.status_code === "FINISHED") return;
     if (s.status_code === "ERROR") throw new Error(`Instagram a refusé le média ${id}`);
@@ -90,9 +90,9 @@ async function creerMedia(p: Record<string, string>) {
   return fetch(`${ig.base}/${ig.compte}/media`, { method: "POST", body: new URLSearchParams({ ...p, access_token: ig.jeton }) }).then(r => lireJson(r, "Instagram média"));
 }
 
-async function publierConteneur(conteneur: string): Promise<{ id: string; permalink: string }> {
+async function publierConteneur(conteneur: string, essais = 30): Promise<{ id: string; permalink: string }> {
   const ig = (await instagram())!;
-  await pret(conteneur);
+  await pret(conteneur, essais);
   const { id } = await fetch(`${ig.base}/${ig.compte}/media_publish`, { method: "POST", body: new URLSearchParams({ creation_id: conteneur, access_token: ig.jeton }) }).then(r => lireJson(r, "Instagram publication"));
   const { permalink } = await fetch(`${ig.base}/${id}?fields=permalink&access_token=${ig.jeton}`).then(r => lireJson(r, "Instagram lien"));
   return { id, permalink };
@@ -143,4 +143,25 @@ export async function verifierPublication(images: string[], legende: string, sto
 /** Publie une story (image 9:16). Sans stickers : l'API ne permet ni sondage, ni quiz, ni lien. */
 export async function publierStory(image: string): Promise<{ id: string; permalink: string }> {
   return publierConteneur((await creerMedia({ image_url: image, media_type: "STORIES" })).id);
+}
+
+/**
+ * Reel (04/12/2026, Oscar) : vidéo MP4 publique (H.264/AAC, 9:16, 3 s à 15 min), couverture JPEG facultative.
+ * Meta télécharge et traite la vidéo (souvent 1 à 3 min) : on attend jusqu'à 10 min avant de publier.
+ */
+async function conteneurReel(video: string, legende: string, couverture?: string | null) {
+  return (await creerMedia({ media_type: "REELS", video_url: video, caption: couper(legende), share_to_feed: "true", ...(couverture ? { cover_url: couverture } : {}) })).id as string;
+}
+
+export async function publierReel(video: string, legende: string, couverture?: string | null): Promise<{ id: string; permalink: string }> {
+  if (!(await instagram())) throw new Error("Aucun jeton Instagram");
+  return publierConteneur(await conteneurReel(video, legende, couverture), 120);
+}
+
+/** Test : Instagram télécharge et contrôle le reel (vidéo, couverture, légende), RIEN n'est publié. */
+export async function verifierReel(video: string, legende: string, couverture?: string | null) {
+  if (!(await instagram())) throw new Error("Aucun jeton Instagram");
+  const id = await conteneurReel(video, legende, couverture);
+  await pret(id, 120);
+  return { conteneur: id, reel: true };
 }

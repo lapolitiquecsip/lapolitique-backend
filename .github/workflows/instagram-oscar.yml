@@ -1,0 +1,35 @@
+name: Instagram — Oscar monte les reels
+# Oscar (04/12/2026) : un reel de 60 s sur le programme d'un candidat, dans le style de l'atelier (gabarit
+# Remotion dans oscar/), voix ElevenLabs « Choisie », envoyé sur WhatsApp pour validation.
+# Lancé par le co-CEO dès qu'une tâche l'attend (créneau « reel » du calendrier, ou demande d'Hippolyte).
+# 0 € d'IA : Gemini gratuit seulement (pas de clé DeepSeek) ; ElevenLabs = crédits du forfait d'Hippolyte.
+on:
+  workflow_dispatch:
+concurrency:
+  group: instagram-oscar
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  monter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      LLM_FREE_API_KEY: ${{ secrets.MANON_GEMINI_KEY || secrets.LLM_FREE_API_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-data-job
+      # L'atelier (palettes, objets) s'ouvre dans Chromium ; ses bibliothèques système servent aussi à Remotion.
+      - run: npx playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        with:
+          path: oscar/node_modules
+          key: oscar-${{ hashFiles('oscar/package-lock.json') }}
+      - run: npm ci --no-audit --no-fund
+        working-directory: oscar
+      - run: npx remotion browser ensure
+        working-directory: oscar
+      - run: npx tsx src/scripts/marketing/oscar.ts
