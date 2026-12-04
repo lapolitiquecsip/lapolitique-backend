@@ -323,7 +323,8 @@ async function main() {
   if (arg[0] === "--a-faire") {
     const { count } = await supabase.from("qg_taches").select("id", { count: "exact", head: true }).eq("agent", OSCAR).eq("statut", "a_faire");
     console.log(`${count ?? 0} reel(s) à faire`);
-    process.exit(count ? 0 : 3);
+    process.exitCode = count ? 0 : 3;
+    return;
   }
   if (arg[0] === "--sujet") return sujetPourClaude(arg[1] ?? "C:/Users/hippo/Desktop/motion-lpcs");
   if (arg[0] === "--deposer") return deposer(arg[1], arg[2], arg[3], arg[4], arg[5]);
@@ -346,7 +347,7 @@ async function main() {
   await passage(OSCAR, "ok");
 }
 
-main().then(() => process.exit(0)).catch(async e => {
+main().then(() => process.exit(process.exitCode ?? 0)).catch(async e => {
   const m = String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 400);
   console.log(`::error::${m}`);
   await passage(OSCAR, "panne", m).catch(() => null);
