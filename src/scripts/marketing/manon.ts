@@ -99,7 +99,8 @@ const REPONSE = `Tu es Manon, community manager de « La Politique, c'est simple
 Un abonné pose une question sous notre post. Réponds-lui :
 - UNIQUEMENT avec les FAITS fournis ; aucun chiffre, aucune mesure, aucune date qui n'y figure pas ;
 - sans aucune opinion ni jugement (ni sur le candidat, ni sur la question) ;
-- si les faits ne répondent pas, dis-le simplement et renvoie vers la page complète (lien fourni) ;
+- si les faits ne répondent pas, dis-le simplement et renvoie vers la page complète (lien fourni) ; par exemple « Son programme ne détaille pas (encore) le financement de cette mesure » ;
+- ne parle JAMAIS de « faits fournis », d'« éléments » ou de « données » : parle de ce que dit son programme, ou notre site ;
 - 1 à 3 phrases, 280 signes au plus, tutoiement, ton chaleureux et direct, un émoji au plus, pas de hashtag ;
 - commence par le pseudo de la personne avec @.
 "repond_vraiment" = true si les faits répondent à la question, false si tu renvoies seulement vers le site.`;
@@ -185,7 +186,8 @@ async function proposerReponse(id: string, texte: string, pseudo: string, post: 
   const reponse = String(r.json?.reponse ?? "").trim();
   if (!reponse) throw new Error("aucune réponse rédigée");
   // Garde-fou : aucun nombre absent des faits (même contrôle que Basile).
-  const inventes = (reponse.match(/\d[\d\s,.]*/g) ?? []).map(n => n.replace(/[\s.,]/g, "")).filter(n => n.length && !faits.replace(/[\s.,]/g, "").includes(n));
+  // (Les liens sont ôtés avant : « presidentielles-2027 » n'est pas un chiffre avancé.)
+  const inventes = (reponse.replace(/https?:\/\/\S+/g, "").match(/\d[\d\s,.]*/g) ?? []).map(n => n.replace(/[\s.,]/g, "")).filter(n => n.length && !faits.replace(/[\s.,]/g, "").includes(n));
   await demander({
     agent: MANON, equipe: "marketing", action: "repondre_commentaire", cle: `manon-rep-${id}${version > 1 ? `-v${version}` : ""}`,
     titre: `Réponse à @${pseudo} sous « ${court(post.caption.split("\n")[0] || "notre post", 60)} »`,
