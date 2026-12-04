@@ -461,11 +461,11 @@ async function publier() {
     if (a.format === "reel") {
       try {
         if (a.sujet?.essai) {
-          const v = await verifierReel(a.video, a.legende ?? "", a.image);
+          const v = await verifierReel(a.video_ig ?? a.video, a.legende ?? "", a.image);
           await executee(d, { test: true, ...v });
           await noter({ agent: NOEMIE, equipe: "marketing", genre: "succes", demande: d.id, message: "Test réussi : Instagram a reçu et traité le reel (vidéo, couverture, légende), prêt à partir. Rien n'a été publié." });
         } else {
-          const { id, permalink } = await publierReel(a.video, a.legende ?? "", a.image);
+          const { id, permalink } = await publierReel(a.video_ig ?? a.video, a.legende ?? "", a.image);
           const { data: f } = await supabase.from("instagram_fiches").select("fiche").eq("ref", a.ref).maybeSingle();
           await supabase.from("instagram_posts").upsert({ media_id: id, format: "reel", publie_le: new Date().toISOString(), permalink, ref: a.ref, fiche: { ...(f?.fiche ?? {}), via: "qg" } });
           await executee(d, { lien: permalink });

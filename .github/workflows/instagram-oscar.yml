@@ -32,4 +32,4 @@ jobs:
         working-directory: oscar
       - run: npx remotion browser ensure
         working-directory: oscar
-      - run: npx tsx src/scripts/marketing/oscar.ts
+      - run: npx tsx src/scripts/marketing/oscar.ts --gabarit

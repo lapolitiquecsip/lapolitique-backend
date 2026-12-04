@@ -240,7 +240,94 @@ async function fabriquer(t: Tache) {
   return { demande: d?.id, resultat: `Reel ${sujet.g.full_name} — ${script.theme}, prévu ${quandTexte} : il attend ta validation sur WhatsApp.` };
 }
 
+/* ─────────── Reels « sur mesure » par Claude Code (Opus 5.5) sur le PC d'Hippolyte (04/12, sa décision) ───────────
+ * Le gabarit ci-dessus (« l'atelier animé ») a été refusé. Désormais Claude Code suit motion-lpcs/OSCAR-CONSIGNE.md :
+ *   --a-faire                 code de sortie 0 s'il y a une tâche Oscar en attente, 3 sinon (pour la tâche planifiée) ;
+ *   --sujet <motion-lpcs>     prend une tâche, choisit candidat et thème, écrit oscar/<id>/sujet.json + le portrait ;
+ *   --deposer <tâche> <ig.mp4> <wa.mp4> <couverture.jpg> <meta.json>   envoie le reel en validation sur WhatsApp.
+ */
+const slugTexte = (t: string) => plat(t).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+
+async function sujetPourClaude(racine: string) {
+  const [t] = await tachesAFaire([OSCAR]);
+  if (!t) return;
+  const p = (t.parametres ?? {}) as Record<string, any>;
+  try {
+    const s = await choisirSujet(p);
+    const { data: toutes } = await supabase.from("candidate_proposals").select("theme, subsection, text").eq("candidate_id", s.g.id).eq("theme", s.theme).limit(500);
+    const contexte = (toutes ?? []).find((x: any) => x.subsection === "__contexte__")?.text ?? null;
+    const props = (toutes ?? []).filter((x: any) => x.subsection !== "__contexte__").map((x: any) => x.text);
+    const id = `${s.g.slug}-${slugTexte(s.theme)}-${jourIso()}`;
+    mkdirSync(join(racine, "oscar", id), { recursive: true });
+    mkdirSync(join(racine, "public", "oscar", id), { recursive: true });
+    const { data: portrait } = await B.download(`portraits/${s.g.slug}.png`);
+    if (portrait) writeFileSync(join(racine, "public", "oscar", id, "portrait.png"), Buffer.from(await portrait.arrayBuffer()));
+    const sujet = {
+      id, tache: t.id, candidat: { nom: s.g.full_name, slug: s.g.slug, parti: s.g.party }, theme: s.theme, contexte,
+      propositions: props.map((x, i) => ({ n: i + 1, texte: x })),
+      page: `https://lapolitiquecestsimple.fr/presidentielles-2027/?candidat=${s.g.slug}`,
+      portrait: portrait ? `oscar/${id}/portrait.png` : null,
+      heure: p.heure ?? null, test: !!p.test, consigne_hippolyte: p.consigne ?? null,
+    };
+    await supabase.from("qg_taches").update({ parametres: { ...p, slug: s.g.slug, theme: s.theme, id_episode: id } }).eq("id", t.id);
+    writeFileSync(join(racine, "oscar", id, "sujet.json"), JSON.stringify(sujet, null, 1));
+    await noter({ agent: OSCAR, equipe: "marketing", genre: "info", message: `Oscar (Claude Opus 5.5) commence le reel ${s.g.full_name} — ${s.theme}.` });
+    console.log(join(racine, "oscar", id, "sujet.json"));
+  } catch (e) {
+    await tacheFinie(t, false, (e as Error).message, "marketing");
+    throw e;
+  }
+}
+
+async function deposer(tacheId: string, ig: string, wa: string, couv: string, metaFichier: string) {
+  const { data: t } = await supabase.from("qg_taches").select("*").eq("id", tacheId).maybeSingle();
+  if (!t) throw new Error(`tâche ${tacheId} introuvable`);
+  const p = (t.parametres ?? {}) as Record<string, any>;
+  const meta = JSON.parse(readFileSync(metaFichier, "utf8"));
+  if (statSync(wa).size > 16e6) throw new Error("la version WhatsApp dépasse 16 Mo : la ré-encoder plus compressée");
+  if (statSync(ig).size > 50e6) throw new Error("la version Instagram dépasse 50 Mo (limite du stockage) : la ré-encoder");
+  const base = `reels/${jourIso()}/${p.id_episode ?? tacheId.slice(0, 8)}-${Date.now().toString(36)}`;
+  for (const [f, nom, type] of [[ig, "reel.mp4", "video/mp4"], [wa, "reel-whatsapp.mp4", "video/mp4"], [couv, "couverture.jpg", "image/jpeg"]] as const) {
+    const { error } = await B.upload(`${base}/${nom}`, readFileSync(f), { contentType: type, upsert: true });
+    if (error) throw new Error(`Stockage (${nom}) : ${error.message}`);
+  }
+  const quand = typeof p.heure === "string" && Date.parse(p.heure) > Date.now() + 10 * 60e3 ? new Date(p.heure) : new Date(Date.now() + 30 * 60e3);
+  const hp = quand.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+  const quandTexte = quand.toLocaleString("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+  const essai = !!p.test;
+  const ref = `reel-${tacheId.slice(0, 8)}`;
+  if (!essai) await supabase.from("instagram_fiches").upsert({ ref, fiche: { gabarit: "reel", slug: meta.slug ?? p.slug, theme: meta.theme ?? p.theme, musique: meta.musique ?? null, accroche: meta.titre, mesures: meta.mesures ?? [], prepare_le: new Date().toISOString(), heure: hp, par: "claude-opus-5.5" } });
+  const d = await demander({
+    agent: NOEMIE, equipe: "marketing", action: "publier_instagram", cle: `ig-reel-${tacheId.slice(0, 8)}`,
+    titre: `Reel ${hp} : ${essai ? "🧪 TEST — " : ""}${meta.titre ?? "programme d'un candidat"}`,
+    resume: `${essai ? "TEST : RIEN n'est publié · " : ""}Monté par Claude Opus 5.5 selon la consigne fixe d'Oscar · ${(meta.mesures ?? []).length} mesures`,
+    apercu: {
+      format: "reel", video: pub(`${base}/reel-whatsapp.mp4`), video_ig: pub(`${base}/reel.mp4`), image: pub(`${base}/couverture.jpg`),
+      legende: meta.legende ?? "", heure: quand.toISOString(), ref,
+      sujet: { type: "reel", slug: meta.slug ?? p.slug, nom: meta.titre, theme: meta.theme ?? p.theme, essai },
+      creneau: { heure: hp, format: "reel", contenu: "Reel programme d'un candidat" }, parametres: p,
+      texte: `LÉGENDE\n${meta.legende ?? ""}\n\nMESURES\n${(meta.mesures ?? []).map((m: string, i: number) => `${i + 1}. ${m}`).join("\n")}\n\nSOURCES (programme sur le site)\n${(meta.sources ?? []).map((m: string, i: number) => `${i + 1}. ${m}`).join("\n")}`,
+      effet: essai
+        ? "✅ = Instagram contrôle le reel, RIEN n'est publié (test)\n✏️ puis une consigne = Oscar le refait\n❌ = reel abandonné"
+        : `✅ = publié ${quandTexte} (reel, aussi dans le fil)\n✏️ puis une consigne = Oscar le refait\n❌ = reel abandonné, rien n'est publié`,
+    },
+    risque: "faible", expire_dans_heures: essai ? 48 : Math.max(6, (quand.getTime() - Date.now()) / 3600e3 + 12),
+  });
+  await tacheFinie({ id: t.id, agent: OSCAR, consigne: t.consigne }, true, `Reel « ${meta.titre} » prêt (Claude Opus 5.5), prévu ${quandTexte} : il attend ta validation sur WhatsApp.`, "marketing", d?.id);
+  await passage(OSCAR, "ok");
+  console.log(`Déposé : ${d?.id}`);
+}
+
 async function main() {
+  const arg = process.argv.slice(2);
+  if (arg[0] === "--a-faire") {
+    const { count } = await supabase.from("qg_taches").select("id", { count: "exact", head: true }).eq("agent", OSCAR).eq("statut", "a_faire");
+    console.log(`${count ?? 0} reel(s) à faire`);
+    process.exit(count ? 0 : 3);
+  }
+  if (arg[0] === "--sujet") return sujetPourClaude(arg[1] ?? "C:/Users/hippo/Desktop/motion-lpcs");
+  if (arg[0] === "--deposer") return deposer(arg[1], arg[2], arg[3], arg[4], arg[5]);
+  if (arg[0] !== "--gabarit") { console.log("Usage : --a-faire | --sujet <motion-lpcs> | --deposer <tâche> <ig.mp4> <wa.mp4> <couverture.jpg> <meta.json> | --gabarit (ancien rendu automatique, refusé le 04/12)"); return; }
   for (const t of await tachesAFaire([OSCAR])) {
     try {
       const r = await fabriquer(t);
