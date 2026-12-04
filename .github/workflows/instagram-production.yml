@@ -11,7 +11,7 @@ on:
       mode:
         description: "preparer (posts du jour), publier (✏️ et ✅ en attente), test (toute l'équipe, rien publié) ou taches (posts confiés par le co-CEO)"
         type: choice
-        options: [publier, preparer, test, taches]
+        options: [publier, preparer, test, taches, idees]
         default: publier
 concurrency:
   group: instagram-production
@@ -20,7 +20,7 @@ permissions:
   contents: read
 jobs:
   preparer:
-    if: github.event.schedule == '10 7 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'preparer' || inputs.mode == 'test' || inputs.mode == 'taches'))
+    if: github.event.schedule == '10 7 * * *' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'preparer' || inputs.mode == 'test' || inputs.mode == 'taches' || inputs.mode == 'idees'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
       - run: npx playwright install --with-deps chromium
-      - run: npx tsx src/scripts/marketing/instagram-production.ts ${{ inputs.mode == 'test' && '--test' || inputs.mode == 'taches' && '--taches' || '--preparer' }}
+      - run: npx tsx src/scripts/marketing/instagram-production.ts ${{ inputs.mode == 'test' && '--test' || inputs.mode == 'taches' && '--taches' || inputs.mode == 'idees' && '--idees' || '--preparer' }}
   publier:
     if: github.event.schedule != '10 7 * * *' && (github.event_name != 'workflow_dispatch' || inputs.mode == 'publier')
     runs-on: ubuntu-24.04

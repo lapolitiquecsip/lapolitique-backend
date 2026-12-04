@@ -76,7 +76,7 @@ function aujourdhuiA(heure: string) {
 type Creneau = { format: string; heure: string; contenu: string };
 /** `deja` : les anciens posts du compte sur le même sujet ; `controle` : le verdict de Noémie, montré à Hippolyte. */
 type SujetActu = { type: "actu"; cle: string; texte?: ActuAtelier };
-type Sujet = ({ type: "programme"; slug: string; nom: string; themes: string[] } | SujetActu) & { deja?: string[]; controle?: string; essai?: boolean };
+type Sujet = ({ type: "programme"; slug: string; nom: string; themes: string[] } | SujetActu) & { deja?: string[]; controle?: string; essai?: boolean; file?: boolean };
 const ATTENTE_CANDIDAT_JOURS = 21;
 
 /** Les carrousels du jour selon la stratégie active (et la montée en charge de décembre). */
@@ -291,18 +291,19 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
   const choix = r.variantes.map((v, i) => `${i + 1}. ${v.libelle}`).join(" · ");
   const dem = await demander({
     agent: NOEMIE, equipe: "marketing", action: ACTION, cle: cleForcee ?? `${sujet.essai ? "ig-test-" : "ig-"}${jourIso()}-${c.heure}${sujet.essai ? `-${sujet.type}` : ""}${version > 1 ? `-v${version}` : ""}`,
-    titre: `Post Instagram ${c.heure} : ${titre}${version > 1 ? ` (v${version})` : ""}`,
-    resume: `${sujet.essai ? "TEST : RIEN n'est publié · " : ""}Couleurs : ${choix} · ${v1.slides.length} slides${v1.story ? " + story" : ""} · ${sujet.essai ? "test" : `publication à ${c.heure}`}${r.aVerifier.length ? ` · ⚠️ À vérifier : ${r.aVerifier.slice(0, 3).join(" ; ")}` : " · rien à vérifier"}${sujet.controle ? ` · 🔁 ${sujet.controle}` : ""}`,
+    titre: `${sujet.file ? "Idée ★★★★★" : `Post Instagram ${c.heure}`} : ${titre}${version > 1 ? ` (v${version})` : ""}`,
+    resume: `${sujet.essai ? "TEST : RIEN n'est publié · " : ""}Couleurs : ${choix} · ${v1.slides.length} slides${v1.story ? " + story" : ""} · ${sujet.essai ? "test" : sujet.file ? "publication au prochain créneau libre (13 h ou 18 h)" : `publication à ${c.heure}`}${r.aVerifier.length ? ` · ⚠️ À vérifier : ${r.aVerifier.slice(0, 3).join(" ; ")}` : " · rien à vérifier"}${sujet.controle ? ` · 🔁 ${sujet.controle}` : ""}`,
     apercu: {
       image: r.planche ?? v1.slides[0], images: [...(r.planche ? [r.planche] : []), ...v1.slides], story: v1.story,
       planche: r.planche, variantes: r.variantes, couleur: 1,
       // Les boutons sont expliqués par le QG (fonction qg, effets()) : pas ici, sinon en double.
       texte: `COULEURS : ${choix}\n\nLÉGENDE\n${r.legende}\n\nSOURCES\n${r.sources.join("\n")}${r.aVerifier.length ? `\n\nÀ VÉRIFIER\n${r.aVerifier.join("\n")}` : ""}${sujet.controle ? `\n\nDÉJÀ PUBLIÉ ?\n${sujet.controle}` : ""}`,
       legende: r.legende, heure: heureIso, ref, sujet, creneau: c, version, etape: "post",
+      ...(sujet.file ? { effet: `✅ = publié au prochain créneau libre (13 h ou 18 h, ${MAX_PAR_JOUR} posts par jour au plus), en couleur 1\n✏️ puis « 2 », « 3 » ou « 4 » = cette couleur ; ✏️ puis un texte = post refait\n❌ = idée abandonnée` } : {}),
     },
     risque: r.aVerifier.length ? "normal" : "faible",
     // Un test reste valable 48 h (03/12 : expiré au bout de 12 h, avant même d'avoir été vu).
-    expire_dans_heures: Math.max(sujet.essai ? 48 : 6, (Date.parse(heureIso) - Date.now()) / 3600e3 + 12),
+    expire_dans_heures: sujet.file ? 72 : Math.max(sujet.essai ? 48 : 6, (Date.parse(heureIso) - Date.now()) / 3600e3 + 12),
   });
   console.log(`Déposé : ${titre} (${c.heure}, couleurs ${couleurs.map(x => x.nom).join(", ")}, ${v1.slides.length} slides).`);
   return dem;
@@ -355,7 +356,105 @@ const ficheCouleur = (type: string | undefined, couleur: string | null, rvb: Rvb
   rvb ? { palette_atelier: couleur, couleur: rvb } : couleur ? { [type === "programme" ? "palette" : "palette_actu"]: couleur } : {};
 const CHOIX_COULEUR = /^\s*(?:couleur\s*|n°\s*)?([1-4])\s*\.?\s*$/i;
 
+/* ─────────── Les idées ★★★★★ de Lucie (04/12/2026, décision d'Hippolyte) ───────────
+ * Le récap du soir de Lucie (ses idées notées 1 à 5) devient la base : CHAQUE idée ★★★★★ devient un post (atelier),
+ * envoyé en validation. Les posts validés sortent aux créneaux de 13 h et 18 h (meilleures heures d'Iris),
+ * 2 publications par jour au plus, programmes et reels compris ; le surplus attend le créneau libre suivant.
+ * Les ★★★★☆ restent le vivier du calendrier (jours sans ★★★★★). Préparation : 21 h (après le récap, lancée par
+ * le co-CEO) et 8 h 10 (rattrapage de la nuit). */
+const CRENEAUX = ["13:00", "18:00"];
+const MAX_PAR_JOUR = 2;
+const MAX_IDEES = 5;
+
+/** « 13:00 » le jour J (heure de Paris) → ISO UTC (heure d'été comprise). */
+function parisVersIso(jour: string, heure: string) {
+  const brut = Date.parse(`${jour}T${heure}:00Z`);
+  const decalage = paris(new Date(brut)).getTime() - new Date(new Date(brut).toLocaleString("en-US", { timeZone: "UTC" })).getTime();
+  return new Date(brut - decalage).toISOString();
+}
+const jourDe = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+
+/** Heures (ms) des publications du compte déjà faites ou prévues ferme (hors file d'attente) autour d'une date. */
+async function occupations(depuis: number, jusqua: number) {
+  const { data: posts } = await supabase.from("instagram_posts").select("publie_le, format").gte("publie_le", new Date(depuis).toISOString()).lte("publie_le", new Date(jusqua).toISOString());
+  const { data: dem } = await supabase.from("qg_demandes").select("id, statut, apercu").eq("action", ACTION).in("statut", ["a_valider", "validee", "a_modifier"]).gte("cree_le", new Date(Date.now() - 5 * 86400e3).toISOString());
+  const fermes = (dem ?? []).filter((d: any) => !d.apercu?.sujet?.essai && !d.apercu?.sujet?.file && d.apercu?.heure).map((d: any) => Date.parse(d.apercu.heure));
+  return [...(posts ?? []).filter((p: any) => p.format !== "story").map((p: any) => Date.parse(p.publie_le)), ...fermes].filter(t => t >= depuis && t <= jusqua);
+}
+
+/** Le créneau est-il pris (une publication entre 1 h avant et 2 h après) ou le jour plein ? */
+function creneauPris(t: number, occ: number[]) {
+  const jour = jourDe(new Date(t));
+  return occ.some(o => o >= t - 3600e3 && o <= t + 7200e3) || occ.filter(o => jourDe(new Date(o)) === jour).length >= MAX_PAR_JOUR;
+}
+
+/** Le prochain créneau libre (aujourd'hui ou les 4 jours suivants), au moins 20 min dans le futur. */
+async function prochainCreneau(): Promise<string> {
+  const occ = await occupations(Date.now() - 86400e3, Date.now() + 6 * 86400e3);
+  for (let j = 0; j < 5; j++) {
+    const jour = jourDe(new Date(Date.now() + j * 86400e3));
+    for (const h of CRENEAUX) {
+      const iso = parisVersIso(jour, h);
+      if (Date.parse(iso) > Date.now() + 20 * 60e3 && !creneauPris(Date.parse(iso), occ)) return iso;
+    }
+  }
+  return parisVersIso(jourDe(new Date(Date.now() + 5 * 86400e3)), CRENEAUX[0]);
+}
+
+/** Maintenant, dans la fenêtre d'un créneau (de l'heure à +1 h 30) encore libre ? */
+async function creneauOuvert(): Promise<boolean> {
+  const occ = await occupations(Date.now() - 86400e3, Date.now() + 86400e3);
+  const jour = jourDe(new Date());
+  return CRENEAUX.some(h => {
+    const t = Date.parse(parisVersIso(jour, h));
+    return Date.now() >= t && Date.now() <= t + 90 * 60e3 && !creneauPris(t, occ);
+  });
+}
+
+/** Chaque idée ★★★★★ récente pas encore traitée : un post de l'atelier, dans la file des créneaux. */
+async function preparerIdees(): Promise<number> {
+  const depuis = jourDe(new Date(Date.now() - 86400e3));
+  const { data } = await supabase.from("veille_posts").select("cle, importance, titre, faits, jour").eq("statut", "pret").eq("importance", 5).gte("jour", depuis)
+    .not("faits", "is", null).order("detecte_le", { ascending: false }).limit(30);
+  const { data: fiches } = await supabase.from("instagram_fiches").select("fiche").gte("cree_le", new Date(Date.now() - 14 * 86400e3).toISOString());
+  const { data: demandes } = await supabase.from("qg_demandes").select("apercu").eq("action", ACTION).gte("cree_le", new Date(Date.now() - 4 * 86400e3).toISOString());
+  const deja = new Set<string>([...(fiches ?? []).map((f: any) => f.fiche?.idee), ...(demandes ?? []).map((d: any) => d.apercu?.sujet?.cle)].filter(Boolean));
+  const nouvelles = (data ?? []).filter((i: any) => !EXCLUS.has(i.cle.split(":")[0]) && !deja.has(i.cle));
+  if (!nouvelles.length) { console.log("Idées ★★★★★ : rien de nouveau."); return 0; }
+  const passe = [...(await historique()), ...(await enAttente())];
+  const verdicts = await jugerIdees(nouvelles.slice(0, 8), passe);
+  let n = 0;
+  for (const v of verdicts) {
+    if (n >= MAX_IDEES) break;
+    const idee = nouvelles.find((i: any) => i.cle === v.cle);
+    if (v.verdict === "doublon") { console.log(`Écartée (doublon) : ${idee?.titre} — ${v.raison}`); continue; }
+    const controle = v.verdict === "suite" && v.proche
+      ? `Suite du post du ${resumePost(v.proche, 0).replace(/ :\s*$/, "")} : ${v.raison}`
+      : `Idée ★★★★★ du récap de Lucie, pas encore traitée (vérifié contre ${passe.filter(p => p.publie).length} posts du compte).`;
+    const sujet: Sujet = { type: "actu", cle: v.cle, controle, file: true, deja: v.proche && v.verdict === "suite" ? [resumePost(v.proche)] : undefined };
+    const heure = await prochainCreneau();
+    const hp = paris(new Date(heure));
+    const c = { format: "carrousel", heure: `${String(hp.getHours()).padStart(2, "0")}:${String(hp.getMinutes()).padStart(2, "0")}`, contenu: "Idée ★★★★★ de Lucie" };
+    try {
+      await deposer(sujet, c, heure, 1, {}, `ig-idee-${createHash("md5").update(v.cle).digest("hex").slice(0, 12)}`);
+      n++;
+    } catch (e) {
+      console.log(`::warning::idée ${v.cle} : ${(e as Error).message}`);
+      await noter({ agent: NOEMIE, equipe: "marketing", genre: "panne", message: `Idée ★★★★★ non préparée (${idee?.titre ?? v.cle}) : ${(e as Error).message}` });
+    }
+  }
+  console.log(`Idées ★★★★★ : ${n} post(s) préparé(s).`);
+  return n;
+}
+
+/** Y a-t-il des posts d'idées ★★★★★ en attente (validés ou à valider) ? Alors le calendrier ne fait pas d'actu en plus. */
+async function fileActive() {
+  const { data } = await supabase.from("qg_demandes").select("apercu").eq("action", ACTION).in("statut", ["a_valider", "validee", "a_modifier"]).gte("cree_le", new Date(Date.now() - 3 * 86400e3).toISOString());
+  return (data ?? []).some((d: any) => d.apercu?.sujet?.file);
+}
+
 async function preparer() {
+  if (!ESSAI) await preparerIdees();
   const creneaux = await creneauxDuJour();
   if (!creneaux.length && !TYPE_FORCE) { console.log("Aucun créneau aujourd'hui (repos ou montée en charge)."); return; }
   const liste = TYPE_FORCE ? [{ format: "carrousel", heure: "12:30", contenu: TYPE_FORCE === "programme" ? "Programme d'un candidat" : "Actu décryptée" }] : creneaux;
@@ -371,6 +470,7 @@ async function preparer() {
       continue;
     }
     if (c.format !== "carrousel") continue;
+    if (!ESSAI && !/programme|candidat/i.test(c.contenu) && (await fileActive())) { console.log(`${c.heure} : la file des idées ★★★★★ remplace l'actu du calendrier.`); continue; }
     const deja = !ESSAI && (await supabase.from("qg_demandes").select("id").in("cle", [`ig-${jourIso()}-${c.heure}`, `ig-${jourIso()}-${c.heure}-image`]).neq("statut", "annulee").limit(1).maybeSingle()).data;
     if (deja) { console.log(`Déjà préparé : ${c.heure}.`); continue; }
     // Tout ce qui est paru (ou prévu) sur le compte, relu à chaque créneau ; le rapport du matin d'Iris.
@@ -457,6 +557,12 @@ async function publier() {
     // Anciennes demandes d'image (avant le 02/12) : plus de suite, l'atelier fournit les images.
     if (a.etape === "image") { await executee(d, { abandonnee: "images de l'atelier depuis le 02/12" }); continue; }
     if (Date.parse(a.heure) > Date.now()) continue;
+    if (a.sujet?.file && !a.sujet?.essai && a.format !== "reel" && !(await creneauOuvert())) {
+      const h = await prochainCreneau();
+      await supabase.from("qg_demandes").update({ apercu: { ...a, heure: h } }).eq("id", d.id);
+      console.log(`File : « ${d.titre} » attend le créneau du ${new Date(h).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}.`);
+      continue;
+    }
     if (!(await encoreValidee(d.id))) continue;
     if (a.format === "reel") {
       try {
@@ -514,6 +620,7 @@ async function main() {
     return;
   }
   if (TEST) await preparerTest();
+  if (process.argv.includes("--idees")) await preparerIdees();
   if (process.argv.includes("--preparer") || ESSAI) await preparer();
   // Les tâches du co-CEO : lancées exprès (--taches), et rattrapées à la préparation du matin.
   if (!ESSAI && (process.argv.includes("--taches") || process.argv.includes("--preparer"))) await faireTaches();
