@@ -1,0 +1,30 @@
+name: Instagram — Manon modère
+# Manon (04/12/2026) : masque le spam et les insultes évidentes sous nos posts, propose des réponses aux
+# questions (✅ sur WhatsApp), et des commentaires à coller sous les nouveaux posts des comptes choisis.
+# Lancée chaque heure de 7 h à 23 h (Paris) par le co-CEO (pg_cron qg-cerveau → gh_declencher) ;
+# les crons GitHub ci-dessous ne sont qu'un secours (ils sautent souvent des passages). Gratuit (Gemini).
+on:
+  schedule:
+    - cron: '40 6-21/3 * * *'
+  workflow_dispatch:
+concurrency:
+  group: instagram-manon
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  moderer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+      INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+      # 0 € : Gemini gratuit seulement, pas de clé DeepSeek. MANON_GEMINI_KEY (facultatif) = la clé du projet
+      # du co-CEO, qui a du quota libre ; sinon la clé partagée des agents.
+      LLM_FREE_API_KEY: ${{ secrets.MANON_GEMINI_KEY || secrets.LLM_FREE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-data-job
+      - run: npx tsx src/scripts/marketing/manon.ts
