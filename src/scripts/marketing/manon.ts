@@ -204,9 +204,12 @@ async function proposerReponse(id: string, texte: string, pseudo: string, post: 
 /* ─────────────────────────── 3 : commentaires suggérés chez les comptes suivis ─────────────────────────── */
 
 const SCHEMA_COMMENTAIRE = { type: "object", properties: { commentaire: { type: "string" } } };
-const COMMENTAIRE = `Tu écris, pour le compte Instagram de « La Politique, c'est simple » (média politique NON PARTISAN qui explique la politique aux 18-34 ans), un commentaire sous le post d'un autre compte.
-Le commentaire doit apporter quelque chose : un fait de contexte utile, une précision pédagogique, ou une question qui fait réfléchir — jamais une opinion politique, jamais un jugement sur une personne ou un parti, jamais de flatterie creuse.
-Uniquement des faits présents dans le post (ne rien inventer) ; pas de lien, pas de hashtag, pas d'autopromotion, un émoji au plus ; 1 à 2 phrases, 200 signes au plus ; naturel, comme un humain.`;
+const COMMENTAIRE = `Tu écris, pour le compte Instagram de « La Politique, c'est simple » (média politique NON PARTISAN qui explique la politique aux 18-34 ans), UN commentaire sous le post d'un autre compte.
+RÈGLES :
+- AUCUN fait, chiffre, nom ou rôle qui ne figure pas dans la légende du post (ni contexte « pour rappel » ajouté de mémoire).
+- Aucune opinion politique, aucun jugement sur une personne, un parti ou une décision ; pas de flatterie creuse (« super post »).
+- Une seule phrase, 150 signes au plus, naturelle, comme un humain ; pas de lien, pas de hashtag, pas d'autopromotion ; un émoji au plus.
+- De préférence : une question ouverte et neutre qui fait réagir la communauté sur l'enjeu concret (« Qu'est-ce que ça changerait pour vous au quotidien ? »), ou l'enjeu du post reformulé en une phrase claire.`;
 
 async function suggerer() {
   const comptes = (await lireEtat<{ comptes?: string[] }>("manon_comptes", {})).comptes ?? [];
@@ -233,8 +236,14 @@ async function suggerer() {
 
 async function proposerCommentaire(pseudo: string, p: { post_id: string; url: string | null; legende: string; miniature: string | null }, consigne?: string, version = 1) {
   const r = { json: await ia(COMMENTAIRE, `COMPTE : @${pseudo}\nLÉGENDE DU POST :\n${court(p.legende, 2000)}${consigne ? `\n\nCONSIGNE D'HIPPOLYTE (prioritaire) : ${consigne}` : ""}`, SCHEMA_COMMENTAIRE, "Manon : commentaire suggéré") };
-  const commentaire = String(r.json?.commentaire ?? "").trim();
+  let commentaire = String(r.json?.commentaire ?? "").trim();
   if (!commentaire) throw new Error("aucun commentaire rédigé");
+  // Trop long : une seconde rédaction, plus courte ; sinon la première phrase seulement.
+  if (commentaire.length > 170) {
+    const r2 = { json: await ia(COMMENTAIRE, `Raccourcis en UNE phrase de 150 signes au plus, sans rien ajouter : ${commentaire}`, SCHEMA_COMMENTAIRE, "Manon : commentaire raccourci") };
+    const c2 = String(r2.json?.commentaire ?? "").trim();
+    commentaire = c2 && c2.length <= 170 ? c2 : (commentaire.split(/(?<=[.!?])\s/)[0] ?? commentaire).slice(0, 170);
+  }
   await demander({
     agent: MANON, equipe: "marketing", action: "commenter_post", cle: `manon-com-${p.post_id}${version > 1 ? `-v${version}` : ""}`,
     titre: `Nouveau post de @${pseudo} : commentaire proposé`,

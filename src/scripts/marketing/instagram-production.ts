@@ -422,11 +422,14 @@ async function preparerIdees(): Promise<number> {
   const nouvelles = (data ?? []).filter((i: any) => !EXCLUS.has(i.cle.split(":")[0]) && !deja.has(i.cle));
   if (!nouvelles.length) { console.log("Idées ★★★★★ : rien de nouveau."); return 0; }
   const passe = [...(await historique()), ...(await enAttente())];
-  const verdicts = await jugerIdees(nouvelles.slice(0, 8), passe);
   let n = 0;
-  for (const v of verdicts) {
+  // Une idée à la fois, jugée contre le compte ET les posts déjà faits dans ce lot : deux idées sur le même
+  // sujet (le 04/12 : quatre posts sur le budget 2027 d'un coup) ne donnent qu'un post.
+  for (const idee0 of nouvelles.slice(0, 8)) {
     if (n >= MAX_IDEES) break;
-    const idee = nouvelles.find((i: any) => i.cle === v.cle);
+    const [v] = await jugerIdees([idee0], passe);
+    if (!v) continue;
+    const idee = idee0;
     if (v.verdict === "doublon") { console.log(`Écartée (doublon) : ${idee?.titre} — ${v.raison}`); continue; }
     const controle = v.verdict === "suite" && v.proche
       ? `Suite du post du ${resumePost(v.proche, 0).replace(/ :\s*$/, "")} : ${v.raison}`
@@ -437,6 +440,8 @@ async function preparerIdees(): Promise<number> {
     const c = { format: "carrousel", heure: `${String(hp.getHours()).padStart(2, "0")}:${String(hp.getMinutes()).padStart(2, "0")}`, contenu: "Idée ★★★★★ de Lucie" };
     try {
       await deposer(sujet, c, heure, 1, {}, `ig-idee-${createHash("md5").update(v.cle).digest("hex").slice(0, 12)}`);
+      passe.push({ id: `lot:${v.cle}`, date: new Date().toISOString(), format: "carrousel", texte: `${idee.titre}
+${idee.faits ?? ""}`.slice(0, 1500), lien: null, slug: null, publie: false } as PostPasse);
       n++;
     } catch (e) {
       console.log(`::warning::idée ${v.cle} : ${(e as Error).message}`);
