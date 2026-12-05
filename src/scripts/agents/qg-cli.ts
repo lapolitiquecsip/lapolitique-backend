@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { supabase } from "../../config/supabase.js";
-import { aExecuter, aRevoir, demander, echec, executee, noter, passage } from "../../lib/qg.js";
+import { aExecuter, aRevoir, demander, echec, executee, noter, passage, tacheFinie, tachesAFaire } from "../../lib/qg.js";
 
 /**
  * Le QG en ligne de commande (04/12/2026), pour les agents qui sont des sessions Claude Code planifiées sur le PC
@@ -15,6 +15,12 @@ import { aExecuter, aRevoir, demander, echec, executee, noter, passage } from ".
  *   noter     --agent <id> --message "…" [--genre info|succes|attention|panne] [--lien url]
  *   etat      --agent <id> ok|attention|panne [--message "…"]
  *   pannes                                            JSON : agents en panne ou en alerte, avec leur dernier message
+ *   en-attente [--action <action>] [--heures 24] [--statut a_valider|executee]   JSON : demandes sans décision (ou parties)
+ *   tache      --agent <id> --consigne "…" [--par <id>] [--parametres '{…}']   confie une tâche à un agent (le co-CEO en rend compte)
+ *   prendre    --agents <id1,id2>                     JSON : prend les tâches à faire de ces agents (passent « en cours »)
+ *   tache-finie <id> ok|echec --resultat "…" [--demande <id>]
+ *
+ * Orchestrateur du VPS (06/12/2026) : ses agents (claude:studio, claude:mecanicien, claude:redacteur, codex:leon, gemini:ariane) passent par ici.
  */
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -52,8 +58,31 @@ async function main() {
   } else if (cmd === "pannes") {
     const { data } = await supabase.from("qg_agents").select("id, prenom, metier, source, dernier_etat, dernier_message, dernier_passage").in("dernier_etat", ["panne", "attention"]).eq("actif", true);
     console.log(JSON.stringify(data ?? [], null, 1));
+  } else if (cmd === "en-attente") {
+    // --statut executee : ce qui est parti (ex. posts publiés, pour la version TikTok du Studio)
+    let q = supabase.from("qg_demandes").select("id, agent, equipe, action, statut, titre, resume, apercu, resultat, cree_le")
+      .eq("statut", opt("statut") ?? "a_valider").gte("cree_le", new Date(Date.now() - Number(opt("heures") ?? 24) * 3600e3).toISOString()).order("cree_le");
+    if (opt("action")) q = q.eq("action", opt("action")!);
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    console.log(JSON.stringify(data ?? [], null, 1));
+  } else if (cmd === "tache") {
+    const { data, error } = await supabase.from("qg_taches").insert({
+      agent: opt("agent")!, consigne: opt("consigne")!.slice(0, 1000), parametres: opt("parametres") ? JSON.parse(opt("parametres")!) : {},
+      donnee_par: opt("par") ?? "vps",
+    }).select("id").single();
+    if (error) throw new Error(error.message);
+    console.log(JSON.stringify({ id: data.id }));
+  } else if (cmd === "prendre") {
+    const taches = await tachesAFaire(opt("agents")!.split(",").map(s => s.trim()).filter(Boolean));
+    console.log(JSON.stringify(taches.map(t => ({ id: t.id, agent: t.agent, consigne: t.consigne, parametres: t.parametres, donnee_par: t.donnee_par }))));
+  } else if (cmd === "tache-finie") {
+    const { data: t } = await supabase.from("qg_taches").select("*").eq("id", args[1]).maybeSingle();
+    if (!t) throw new Error(`tâche ${args[1]} introuvable`);
+    await tacheFinie(t, args[2] === "ok", opt("resultat") ?? "", await equipeDe(t.agent), opt("demande"));
+    console.log("ok");
   } else {
-    console.log("Commandes : demander | decisions | executee | echec | noter | etat | pannes (voir l'en-tête du fichier)");
+    console.log("Commandes : demander | decisions | executee | echec | noter | etat | pannes | en-attente | tache | prendre | tache-finie (voir l'en-tête du fichier)");
   }
 }
 
