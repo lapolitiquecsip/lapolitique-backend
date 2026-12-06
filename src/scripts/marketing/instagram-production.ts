@@ -531,15 +531,6 @@ async function publier() {
       await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Oscar refait le reel avec ta consigne (au prochain tour du co-CEO, dans l'heure)." });
       continue;
     }
-    // Post sur mesure de Rose (Claude, orchestrateur du VPS, 06/12) : c'est elle qui le refait, avec la consigne.
-    if (a.format === "rose") {
-      await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { refait: true } }).eq("id", d.id);
-      await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: consigne.replace(/📎\s*\S+/g, "").trim() || consigne, preuve: { demande: d.id, par: "rose" } });
-      await supabase.from("qg_taches").insert({ agent: "claude:rose", consigne: `Refaire le post « ${a.sujet?.nom ?? d.titre} » : ${consigne.slice(0, 500)}`,
-        parametres: { dossier: a.dossier ?? null, ref: a.ref, version: (a.version ?? 1) + 1, test: !!a.sujet?.essai, consigne }, donnee_par: "hippolyte" });
-      await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Rose refait le post avec ta consigne (le serveur la lance dans les 2 minutes)." });
-      continue;
-    }
     // Les images viennent de la bibliothèque de l'atelier : une image jointe n'est plus utilisée.
     const texteSeul = consigne.replace(/📎\s*\S+/g, "").trim();
     if (!texteSeul) {
@@ -555,6 +546,15 @@ async function publier() {
       const { data: f } = await supabase.from("instagram_fiches").select("fiche").eq("ref", a.ref).maybeSingle();
       if (f) await supabase.from("instagram_fiches").update({ fiche: { ...(f.fiche as any), ...ficheCouleur(a.sujet.type, v.couleur, v.rvb ?? null) } }).eq("ref", a.ref);
       await noter({ agent: NOEMIE, equipe: "marketing", genre: "succes", demande: d.id, message: `Couleur ${n} (${v.libelle}) retenue${a.sujet.essai ? " (test)" : ` : publication à ${new Date(a.heure).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" })}`}.` });
+      continue;
+    }
+    // Post de Rose (Claude, orchestrateur du VPS, 06/12) : c'est elle qui le refait, avec la consigne (la couleur, elle, est traitée juste au-dessus).
+    if (a.format === "rose") {
+      await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { refait: true } }).eq("id", d.id);
+      await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texteSeul, preuve: { demande: d.id, par: "rose" } });
+      await supabase.from("qg_taches").insert({ agent: "claude:rose", consigne: `Refaire le post « ${a.sujet?.nom ?? d.titre} » : ${texteSeul.slice(0, 500)}`,
+        parametres: { dossier: a.dossier ?? null, ref: a.ref, version: (a.version ?? 1) + 1, test: !!a.sujet?.essai, consigne: texteSeul }, donnee_par: "hippolyte" });
+      await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Rose refait le post avec ta consigne (le serveur la lance dans les 2 minutes)." });
       continue;
     }
     await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texteSeul, preuve: { demande: d.id } });
