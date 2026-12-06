@@ -172,6 +172,24 @@ async function videos(q: string, dossierNom: string, n: number) {
   console.log(liste.length ? `→ ${dossier}` : "Aucune vidéo sous licence libre pour cette recherche.");
 }
 
+/**
+ * Enregistre une image ou une vidéo AUTORISÉE reçue hors de Commons (espace presse d'un parti, équipe de campagne,
+ * Parlement européen…) : --ajouter <fichier> <lieux|personnes|videos> <dossier> "<crédit>" "<autorisation : qui, quand, comment>"
+ */
+function ajouter(source: string, genre: string, dossierNom: string, credit: string, autorisation: string) {
+  if (!["lieux", "personnes", "videos"].includes(genre)) throw new Error("genre : lieux | personnes | videos");
+  if (!existsSync(source)) throw new Error(`fichier introuvable : ${source}`);
+  if (!credit || !autorisation) throw new Error("le crédit ET l'autorisation (qui, quand, comment) sont obligatoires");
+  const { dossier, credits, fichierCredits } = enregistrer(dossierNom, [], genre as "lieux" | "personnes" | "videos");
+  const ext = (source.match(/\.([a-z0-9]+)$/i)?.[1] ?? "bin").toLowerCase();
+  const k = credits.length + 1;
+  writeFileSync(join(dossier, `${k}.${ext}`), readFileSync(source));
+  credits.push({ fichier: `illus/${genre}/${dossierNom}/${k}.${ext}`, credit, autorisation, ajoute_le: new Date().toISOString().slice(0, 10) });
+  writeFileSync(fichierCredits, JSON.stringify(credits, null, 1));
+  indexer();
+  console.log(`→ illus/${genre}/${dossierNom}/${k}.${ext} (crédit : ${credit})`);
+}
+
 async function wiki(titre: string, dossierNom: string) {
   const r = await fetch(`https://fr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titre)}`, { headers: UA });
   const j: any = await r.json();
@@ -190,7 +208,8 @@ async function wiki(titre: string, dossierNom: string) {
 }
 
 async function main() {
-  const [cmd, a, b, c] = process.argv.slice(2);
+  const [cmd, a, b, c, d, e] = process.argv.slice(2);
+  if (cmd === "--ajouter" && a && b && c) return ajouter(a, b, c, d ?? "", e ?? "");
   if (cmd === "--partis") return partis();
   if (cmd === "--photos" && a && b) return photos(a, b, Number(c ?? 4));
   if (cmd === "--wiki" && a && b) return wiki(a, b);
