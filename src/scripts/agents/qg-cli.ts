@@ -20,7 +20,7 @@ import { aExecuter, aRevoir, demander, echec, executee, noter, passage, tacheFin
  *   prendre    --agents <id1,id2>                     JSON : prend les tâches à faire de ces agents (passent « en cours »)
  *   tache-finie <id> ok|echec --resultat "…" [--demande <id>]
  *
- * Orchestrateur du VPS (06/12/2026) : ses agents (claude:studio, claude:mecanicien, claude:redacteur, codex:leon, gemini:ariane) passent par ici.
+ * Orchestrateur du VPS (06/12/2026) : ses agents (claude:redacteur = Edgar, claude:mecanicien = Gustave, claude:rose = Rose, codex:leon = Léon, gemini:vigie = Vigie) passent par ici.
  */
 const args = process.argv.slice(2);
 const cmd = args[0];

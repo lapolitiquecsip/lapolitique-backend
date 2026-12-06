@@ -252,6 +252,8 @@ async function sujetPourClaude(racine: string) {
   const [t] = await tachesAFaire([OSCAR]);
   if (!t) return;
   const p = (t.parametres ?? {}) as Record<string, any>;
+  // 06/12 : reel « biographie » (l'histoire d'un candidat) — parametres { type: "biographie", slug, script? (Edgar), heure?, test? }.
+  if (p.type === "biographie") return sujetBiographie(racine, t, p);
   try {
     const s = await choisirSujet(p);
     const { data: toutes } = await supabase.from("candidate_proposals").select("theme, subsection, text").eq("candidate_id", s.g.id).eq("theme", s.theme).limit(500);
@@ -268,10 +270,38 @@ async function sujetPourClaude(racine: string) {
       page: `https://lapolitiquecestsimple.fr/presidentielles-2027/?candidat=${s.g.slug}`,
       portrait: portrait ? `oscar/${id}/portrait.png` : null,
       heure: p.heure ?? null, test: !!p.test, consigne_hippolyte: p.consigne ?? null,
+      type: "programme", script_edgar: p.script ?? null,
     };
     await supabase.from("qg_taches").update({ parametres: { ...p, slug: s.g.slug, theme: s.theme, id_episode: id } }).eq("id", t.id);
     writeFileSync(join(racine, "oscar", id, "sujet.json"), JSON.stringify(sujet, null, 1));
     await noter({ agent: OSCAR, equipe: "marketing", genre: "info", message: `Oscar (Claude Opus 5.5) commence le reel ${s.g.full_name} — ${s.theme}.` });
+    console.log(join(racine, "oscar", id, "sujet.json"));
+  } catch (e) {
+    await tacheFinie(t, false, (e as Error).message, "marketing");
+    throw e;
+  }
+}
+
+/** Reel « biographie » : la fiche du candidat (bio, résumé, parti, affaires établies, sources) + le script d'Edgar s'il y en a un. */
+async function sujetBiographie(racine: string, t: Tache, p: Record<string, any>) {
+  try {
+    const { data: g } = await supabase.from("presidential_candidates").select("id, slug, full_name, party, status, declared_at, summary, bio, legal_issues, source_urls").eq("slug", String(p.slug ?? "")).maybeSingle();
+    if (!g) throw new Error(`reel biographie : candidat « ${p.slug ?? "?"} » introuvable (parametres.slug obligatoire)`);
+    const id = `${g.slug}-biographie-${jourIso()}`;
+    mkdirSync(join(racine, "oscar", id), { recursive: true });
+    mkdirSync(join(racine, "public", "oscar", id), { recursive: true });
+    const { data: portrait } = await B.download(`portraits/${g.slug}.png`);
+    if (portrait) writeFileSync(join(racine, "public", "oscar", id, "portrait.png"), Buffer.from(await portrait.arrayBuffer()));
+    const sujet = {
+      id, tache: t.id, type: "biographie", candidat: { nom: g.full_name, slug: g.slug, parti: g.party, statut: g.status, declare_le: g.declared_at },
+      theme: "Son parcours", resume: g.summary ?? null, bio: g.bio ?? null, affaires: g.legal_issues ?? null, sources: g.source_urls ?? [],
+      page: `https://lapolitiquecestsimple.fr/presidentielles-2027/?candidat=${g.slug}`,
+      portrait: portrait ? `oscar/${id}/portrait.png` : null,
+      heure: p.heure ?? null, test: !!p.test, consigne_hippolyte: p.consigne ?? null, script_edgar: p.script ?? null,
+    };
+    await supabase.from("qg_taches").update({ parametres: { ...p, slug: g.slug, theme: "Son parcours", id_episode: id } }).eq("id", t.id);
+    writeFileSync(join(racine, "oscar", id, "sujet.json"), JSON.stringify(sujet, null, 1));
+    await noter({ agent: OSCAR, equipe: "marketing", genre: "info", message: `Rose (Claude Opus 5.5) commence le reel biographie de ${g.full_name}.` });
     console.log(join(racine, "oscar", id, "sujet.json"));
   } catch (e) {
     await tacheFinie(t, false, (e as Error).message, "marketing");
