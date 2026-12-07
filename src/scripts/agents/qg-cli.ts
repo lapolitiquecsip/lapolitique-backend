@@ -19,6 +19,7 @@ import { aExecuter, aRevoir, demander, echec, executee, noter, passage, tacheFin
  *   tache      --agent <id> --consigne "…" [--par <id>] [--parametres '{…}']   confie une tâche à un agent (le co-CEO en rend compte)
  *   prendre    --agents <id1,id2>                     JSON : prend les tâches à faire de ces agents (passent « en cours »)
  *   tache-finie <id> ok|echec --resultat "…" [--demande <id>]
+ *   reprendre  --agents <id1,id2> --vivantes <id8,id8> [--minutes 20] [--essais 3]   remet « à faire » les tâches en cours dont la session est morte
  *
  * Orchestrateur du VPS (06/12/2026) : ses agents (claude:redacteur = Edgar, claude:mecanicien = Gustave, claude:rose = Rose, codex:leon = Léon, gemini:vigie = Vigie) passent par ici.
  */
@@ -81,8 +82,31 @@ async function main() {
     if (!t) throw new Error(`tâche ${args[1]} introuvable`);
     await tacheFinie(t, args[2] === "ok", opt("resultat") ?? "", await equipeDe(t.agent), opt("demande"));
     console.log("ok");
+  } else if (cmd === "reprendre") {
+    // Filet de sécurité du pont (07/12) : une tâche « en cours » dont la session d'agent n'existe plus (agent planté au
+    // démarrage, session fermée au bout de 6 h…) revient « à faire » toute seule ; au bout de 3 relances, échec + alerte.
+    const agents = opt("agents")!.split(",").map(s => s.trim()).filter(Boolean);
+    const vivantes = new Set((opt("vivantes") ?? "").split(",").map(s => s.trim()).filter(Boolean));
+    const avant = new Date(Date.now() - Number(opt("minutes") ?? 20) * 60e3).toISOString();
+    const max = Number(opt("essais") ?? 3);
+    const { data } = await supabase.from("qg_taches").select("*").in("agent", agents).eq("statut", "en_cours").lt("maj_le", avant);
+    const bilan: { id: string; agent: string; suite: string }[] = [];
+    for (const t of data ?? []) {
+      if (vivantes.has(t.id.slice(0, 8))) continue;   // l'agent y travaille encore
+      const reprises = Number(t.parametres?.reprises ?? 0) + 1;
+      const equipe = await equipeDe(t.agent);
+      if (reprises > max) {
+        await tacheFinie(t, false, `Abandonnée après ${max} relances automatiques : l'agent n'a jamais terminé (voir pont.log sur le serveur).`, equipe);
+        await noter({ agent: t.agent, equipe, genre: "attention", message: `Tâche abandonnée après ${max} relances : ${String(t.consigne).slice(0, 120)}` });
+        bilan.push({ id: t.id, agent: t.agent, suite: "echec" });
+      } else {
+        await supabase.from("qg_taches").update({ statut: "a_faire", parametres: { ...(t.parametres ?? {}), reprises }, maj_le: new Date().toISOString() }).eq("id", t.id).eq("statut", "en_cours");
+        bilan.push({ id: t.id, agent: t.agent, suite: `relance ${reprises}/${max}` });
+      }
+    }
+    console.log(JSON.stringify(bilan));
   } else {
-    console.log("Commandes : demander | decisions | executee | echec | noter | etat | pannes | en-attente | tache | prendre | tache-finie (voir l'en-tête du fichier)");
+    console.log("Commandes : demander | decisions | executee | echec | noter | etat | pannes | en-attente | tache | prendre | tache-finie | reprendre (voir l'en-tête du fichier)");
   }
 }
 
