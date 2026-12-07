@@ -69,7 +69,7 @@ async function main() {
     console.log(JSON.stringify(data ?? [], null, 1));
   } else if (cmd === "tache") {
     const { data, error } = await supabase.from("qg_taches").insert({
-      agent: opt("agent")!, consigne: opt("consigne")!.slice(0, 1000), parametres: opt("parametres") ? JSON.parse(opt("parametres")!) : {},
+      agent: opt("agent")!, consigne: opt("consigne")!.slice(0, 4000), parametres: opt("parametres") ? JSON.parse(opt("parametres")!) : {},
       donnee_par: opt("par") ?? "vps",
     }).select("id").single();
     if (error) throw new Error(error.message);

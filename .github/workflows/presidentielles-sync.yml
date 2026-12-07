@@ -30,6 +30,12 @@ jobs:
       # 1) Détecte et ajoute les nouveaux candidats déclarés
       - run: npm run automation:presidential
         if: steps.budget.outputs.has_budget == 'true'
+      # 1bis) Recensement par le jeu ouvert data.gouv (07/12/2026) : TOUS les candidats déclarés, même peu connus,
+      #       que la détection presse rate. Sans IA, 0 €. N'écrit pas les fiches : confie chaque écart à Gustave,
+      #       qui vérifie (2 sources) puis crée / corrige.
+      - run: npm run automation:recensement-candidats
+        if: always()
+        continue-on-error: true
       # 2) Programmes AVANT la presse (29/10/2026) : la collecte de presse dure jusqu'à 40 min ;
       #    placée devant, elle faisait couper le passage par la limite de temps, et les
       #    programmes n'étaient plus relevés un jour sur deux (21, 23, 26 et 28/10).
