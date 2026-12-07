@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
 import { resilientDeepSeek } from "../../lib/deepseek-client.js";
+import { partiActuelId, partiAffichable, naissanceCompatible, anneeNaissanceTexte } from "../lib/bio-pipeline.js";
 
 // Photo + bio structurée des présidents de département — Wikipédia (photo + ancrage) et
 // DeepSeek (rédaction neutre, mêmes rubriques que les eurodéputés/candidats).
@@ -117,7 +118,7 @@ async function wikidata(name: string, rneBirth: string | null, depName: string |
       end: cl.qualifiers?.P582 ? wdTime({ mainsnak: cl.qualifiers.P582[0] }) : null,
     })).filter((x: any) => x.id);
     // Collecte des QID à libeller (fonctions, parti, profession, formation).
-    const partyId = c.P102?.[0]?.mainsnak?.datavalue?.value?.id;
+    const partyId = partiActuelId(c.P102); // parti actuel, pas la première appartenance historique
     const occIds = (c.P106 || []).map((x: any) => x.mainsnak?.datavalue?.value?.id).filter(Boolean);
     const eduIds = (c.P69 || []).map((x: any) => x.mainsnak?.datavalue?.value?.id).filter(Boolean);
     const ids = [...positions.map((p: any) => p.id), partyId, ...occIds, ...eduIds].filter(Boolean);
@@ -132,6 +133,7 @@ async function wikidata(name: string, rneBirth: string | null, depName: string |
     const hasDept = posLabels.some((p: any) => /d[ée]partement/i.test(p.label));
     // Garde-fou : soit la date de naissance colle, soit une fonction départementale existe.
     const birthOk = rneBirth && birth && birth === rneBirth;
+    if (!naissanceCompatible(rneBirth, birth)) continue; // homonyme
     if (!birthOk && !hasDept) continue;
 
     const parcours = posLabels
@@ -143,7 +145,7 @@ async function wikidata(name: string, rneBirth: string | null, depName: string |
       });
     const profession = occIds.map((id: string) => labels[id]).filter((l: string) => l && !/(femme|homme) politique|personnalité politique/i.test(l))[0] || "";
     const etudes = eduIds.map((id: string) => labels[id]).filter(Boolean);
-    const party = partyId ? labels[partyId] : "";
+    const party = partiAffichable(partyId ? labels[partyId] : "");
     const image = c.P18?.[0]?.mainsnak?.datavalue?.value as string | undefined;
     const photo = image ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(image.replace(/ /g, "_"))}?width=600` : undefined;
 
@@ -174,7 +176,9 @@ async function main() {
 
       // 1) Article FR complet (via le titre Wikidata, ou à défaut le nom) -> bio riche IA.
       let art = wd?.frwiki ? await wikipediaByTitle(wd.frwiki) : null;
-      if (!art) { const w = await wikipedia(name); if (w && w.extract.length >= 250) {
+      if (art && !naissanceCompatible(p.birth_date, anneeNaissanceTexte(art.extract))) art = null; // homonyme
+      if (!art) { const w = await wikipedia(name); if (w && w.extract.length >= 250
+          && naissanceCompatible(p.birth_date, anneeNaissanceTexte(w.extract))) {
         const okDep = p.dep_name && norm(w.extract).includes(norm(p.dep_name));
         const okFn = /conseil d[ée]partemental|pr[ée]sident du conseil|d[ée]partement/i.test(w.extract);
         if (okDep || okFn) art = w;
