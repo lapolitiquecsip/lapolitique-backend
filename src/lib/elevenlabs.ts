@@ -2,15 +2,15 @@ import { createHash } from "node:crypto";
 import { supabase } from "../config/supabase.js";
 
 /**
- * La voix des reels (04/12/2026, Oscar) : ElevenLabs « Choisie » (i21CEl4V2LyRfaESBSjO, choix d'Hippolyte du
- * 20/11), modèle eleven_v3, français, stabilité 0,5 — les réglages des reels faits à la main
+ * La voix des reels : ElevenLabs « Officielle » (nr2EGJNe96rzn9FRlTId, choisie par Hippolyte le 07/12/2026 pour
+ * tous les reels et TikTok ; avant : « Choisie » i21CEl4V2LyRfaESBSjO), modèle eleven_v3, français, stabilité 0,5 — les réglages des reels faits à la main
  * (motion-lpcs/scripts/reel_voix2.py). UNE prise par passage : Hippolyte ne veut pas payer plusieurs prises.
  *
  * L'endpoint « with-timestamps » donne l'heure de chaque caractère : les sous-titres mot à mot viennent de là,
  * sans Whisper. Cache dans le stockage (publications/oscar/voix/<empreinte>) : une phrase déjà dite (la fin
  * de chaque reel, toujours la même) ne recoûte aucun crédit.
  */
-export const VOIX_CHOISIE = "i21CEl4V2LyRfaESBSjO";
+export const VOIX_CHOISIE = "nr2EGJNe96rzn9FRlTId";
 const MODELE = "eleven_v3";
 const B = supabase.storage.from("publications");
 

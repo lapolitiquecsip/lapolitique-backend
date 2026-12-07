@@ -34,6 +34,10 @@ function indexer() {
       if (existsSync(f)) for (const c of JSON.parse(readFileSync(f, "utf8"))) index[c.fichier] = String(c.credit).replace(/^(.{70}).+?( · [^·]+ · Wikimedia Commons)$/, "$1…$2");
     }
   }
+  // Kit v3 (07/12/2026) : logos officiels (écoles, institutions, collectivités, groupes…), crédits tenus à la main
+  // dans public/illus/logos/credits.json ({ "illus/logos/…png": "Auteur · Licence · Source" }).
+  const logos = join(MOTION, "public/illus/logos/credits.json");
+  if (existsSync(logos)) Object.assign(index, JSON.parse(readFileSync(logos, "utf8")));
   writeFileSync(join(MOTION, "src/oscar/atelier/illus-credits.json"), JSON.stringify(index, null, 1));
   console.log(Object.keys(index).length, "crédits indexés");
 }
