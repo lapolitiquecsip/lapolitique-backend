@@ -169,6 +169,8 @@ export interface DeepSeekMessage {
   // cache_hit_tokens : part de l'entrée déjà vue, facturée ~50× moins cher (DeepSeek) ;
   // reasoning_tokens : réflexion du modèle, comprise dans output_tokens et facturée.
   usage?: { input_tokens: number; output_tokens: number; cache_hit_tokens?: number; reasoning_tokens?: number };
+  /** « length » = réponse coupée au plafond max_tokens (le raisonnement des modèles « thinking » y est compté). */
+  finish_reason?: string;
 }
 
 // Client robuste multi-provider — drop-in (interface inchangée pour les 57 call-sites).
@@ -279,7 +281,7 @@ export class ResilientDeepSeek {
             }
             throw new Error('Sortie non-latine persistante');
           }
-          return { content: [{ type: 'text', text }], usage: { input_tokens: tokensInput, output_tokens: tokensOutput, cache_hit_tokens: cacheHit, reasoning_tokens: reasoning } };
+          return { content: [{ type: 'text', text }], usage: { input_tokens: tokensInput, output_tokens: tokensOutput, cache_hit_tokens: cacheHit, reasoning_tokens: reasoning }, finish_reason: response.choices[0]?.finish_reason ?? undefined };
         } catch (err: any) {
           const duration = Date.now() - startTime;
           console.warn(`[LLM/${label}] ⚠️ essai ${attempt} échoué (${duration}ms) : ${err.message}`);

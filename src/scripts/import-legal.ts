@@ -4,11 +4,13 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as cheerio from 'cheerio';
 import { logStart, logSuccess, logError } from '../lib/monitoring.js';
+import { appliquerVerifiees } from '../lib/affaires-verifiees.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 dotenv.config({ path: path.join(__dirname, '../../.env') });
+
 
 interface LegalRecord {
     summary: string;
@@ -143,6 +145,7 @@ async function updateTable(tableName: string, recordsByName: Record<string, Lega
         .map(r => r.summary)
         .join('\n\n\n');
     }
+    legalStatus = appliquerVerifiees(tableName, (person as any)[keyCol], legalStatus);
 
     if (person.legal_issues !== legalStatus) {
         await supabase.from(tableName).update({ legal_issues: legalStatus }).eq(keyCol, (person as any)[keyCol]);
@@ -176,6 +179,7 @@ async function updateCandidates(recordsByName: Record<string, LegalRecord[]>) {
         .map(r => r.summary)
         .join('\n\n\n');
     }
+    legalStatus = appliquerVerifiees('presidential_candidates', candidate.id, legalStatus);
 
     if (candidate.legal_issues !== legalStatus) {
       await supabase.from('presidential_candidates').update({ legal_issues: legalStatus }).eq('id', candidate.id);
@@ -202,6 +206,7 @@ async function updateMinisters(recordsByName: Record<string, LegalRecord[]>) {
     if (records && records.length > 0) {
       legalStatus = records.sort((a, b) => b.year - a.year).map(r => r.summary).join('\n\n\n');
     }
+    legalStatus = appliquerVerifiees('minister_profiles', m.slug, legalStatus);
     if (m.legal_issues !== legalStatus) {
       await supabase.from('minister_profiles').update({ legal_issues: legalStatus }).eq('slug', m.slug);
       updatedCount++;

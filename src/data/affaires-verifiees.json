@@ -1,0 +1,41 @@
+{
+  "_lisez_moi": "Compléments vérifiés à la main par Gustave et validés par Hippolyte (✅). import-legal.ts les fusionne après casier-politique.fr, sinon la synchro quotidienne les efface. « stade » est ajouté au détail de l'affaire de même titre ; une affaire absente de casier-politique est ajoutée avec « titre » + « details ». Clé : id (deputies, senators, meps, presidential_candidates par id), insee_code (mayors), slug (minister_profiles), dep_code (department_presidents). Toute entrée a sa source et sa date de vérification ; à relire quand la procédure avance.",
+  "affaires": [
+    {
+      "table": "deputies", "cle": "9c9fe7df-c743-4fc3-8857-9d343f80099b", "personne": "Marine Le Pen",
+      "titre": "AFFAIRE DES ASSISTANTS PARLEMENTAIRES DU FRONT NATIONAL AU PARLEMENT EUROPÉEN (2026)",
+      "stade": "arrêt de la cour d'appel de Paris du 7 juillet 2026, frappé d'un pourvoi en cassation qui en suspend l'exécution : condamnation non définitive, présomption d'innocence. Audience de la Cour de cassation sur les questions prioritaires de constitutionnalité le 16 décembre 2026 ; décision sur le pourvoi annoncée au plus tard début avril 2027",
+      "sources": ["https://www.cours-appel.justice.fr/sites/default/files/2026-07/20260707%20-%20CA%20Paris%20-%20CP.pdf", "https://actu.orange.fr/politique/affaire-des-assistants-parlementaires-du-rn-la-cour-de-cassation-fixera-le-sort-de-marine-le-pen-le-16-decembre-l-express-via-6medias-CNT000002t1bDR.html", "https://www.actu-juridique.fr/penal/situation-judiciaire-de-marine-le-pen-lorsque-les-avis-des-plus-hauts-magistrats-divergent/"],
+      "verifie_le": "2026-12-07"
+    },
+    {
+      "table": "presidential_candidates", "cle": "8d368171-cc1e-43e7-9f4a-5878bbefda36", "personne": "Marine Le Pen",
+      "titre": "AFFAIRE DES ASSISTANTS PARLEMENTAIRES DU FRONT NATIONAL AU PARLEMENT EUROPÉEN (2026)",
+      "stade": "arrêt de la cour d'appel de Paris du 7 juillet 2026, frappé d'un pourvoi en cassation qui en suspend l'exécution : condamnation non définitive, présomption d'innocence. Audience de la Cour de cassation sur les questions prioritaires de constitutionnalité le 16 décembre 2026 ; décision sur le pourvoi annoncée au plus tard début avril 2027",
+      "sources": ["https://www.cours-appel.justice.fr/sites/default/files/2026-07/20260707%20-%20CA%20Paris%20-%20CP.pdf", "https://actu.orange.fr/politique/affaire-des-assistants-parlementaires-du-rn-la-cour-de-cassation-fixera-le-sort-de-marine-le-pen-le-16-decembre-l-express-via-6medias-CNT000002t1bDR.html", "https://www.actu-juridique.fr/penal/situation-judiciaire-de-marine-le-pen-lorsque-les-avis-des-plus-hauts-magistrats-divergent/"],
+      "verifie_le": "2026-12-07"
+    },
+    {
+      "table": "deputies", "cle": "608c2fc6-14ff-438f-bea7-08987c9ec9c1", "personne": "Timothée Houssin",
+      "titre": "AFFAIRE DES ASSISTANTS PARLEMENTAIRES DU FRONT NATIONAL AU PARLEMENT EUROPÉEN (VOLET TIMOTHÉE HOUSSIN) (2026)",
+      "stade": "condamnation confirmée par la cour d'appel de Paris le 7 juillet 2026 (recel de détournement de fonds publics) ; pourvoi en cassation annoncé : décision non définitive, présomption d'innocence",
+      "sources": ["https://www.cours-appel.justice.fr/sites/default/files/2026-07/20260707%20-%20CA%20Paris%20-%20Tableau.pdf", "https://www.ici.fr/normandie/eure-27/les-andelys/proces-des-assistants-parlementaires-du-fn-le-depute-de-l-eure-timothee-houssin-se-pourvoit-en-cassation-5371042"],
+      "verifie_le": "2026-12-07"
+    },
+    {
+      "table": "meps", "cle": "256912", "personne": "Rima Hassan",
+      "titre": "APOLOGIE DU TERRORISME (TWEET SUR KŌZŌ OKAMOTO) (2026)",
+      "stade": "jugement de première instance du tribunal correctionnel de Paris du 30 novembre 2026 ; l'inéligibilité requise par le parquet n'a pas été prononcée ; appel annoncé par sa défense : décision non définitive, présomption d'innocence",
+      "sources": ["https://www.france24.com/fr/france/20261129-proc%C3%A8s-de-rima-hassan-pour-apologie-du-terrorisme-d%C3%A9cision-attendue-ce-lundi", "https://www.rts.ch/info/monde/2026/article/rima-hassan-6-mois-de-sursis-pour-apologie-du-terrorisme-29432900.html"],
+      "verifie_le": "2026-12-07"
+    },
+    {
+      "table": "mayors", "cle": "34032", "personne": "Robert Ménard",
+      "titre": "REFUS DE CÉLÉBRER UN MARIAGE À BÉZIERS (2026)",
+      "details": "AMENDE: 10000€ • INÉLIGIBILITÉ: 1 an, sans exécution provisoire • INFRACTIONS: Mesures destinées à faire échec à l'exécution de la loi par une personne dépositaire de l'autorité publique",
+      "stade": "jugement de première instance du tribunal correctionnel de Montpellier du 1er décembre 2026 ; appel annoncé, l'inéligibilité ne s'applique pas pendant l'appel : décision non définitive, présomption d'innocence",
+      "sources": ["https://france3-regions.franceinfo.fr/occitanie/herault/beziers/refus-de-mariage-d-un-homme-vise-par-une-oqtf-je-trouve-ca-siderant-robert-menard-condamne-a-10-000-euros-d-amende-et-un-an-d-ineligibilite-3459125.html", "https://www.ici.fr/occitanie/herault-34/beziers/le-maire-de-beziers-condamne-a-10-000-euros-d-amende-pour-avoir-refuse-de-marier-un-algerien-vise-par-une-oqtf-7924035"],
+      "verifie_le": "2026-12-07"
+    }
+  ]
+}
