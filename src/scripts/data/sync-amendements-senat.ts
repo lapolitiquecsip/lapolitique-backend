@@ -214,7 +214,17 @@ async function main() {
 
     // sort_le : le jour où on voit le sort changer ; au premier passage, la date de dépôt (pas de rafale d'alertes).
     const avant = new Map<string, { sort: string | null; sort_le: string | null }>();
-    for (const l of await fetchAll("amendements_senat", "uid, sort, sort_le", q => q)) avant.set((l as any).uid, l as any);
+    // Pagination par clé (uid croissant) : l'ancienne pagination par décalage, sans ordre, ralentissait page après page
+    // sur ~50 000 lignes (risque de délai dépassé) et pouvait sauter ou doubler des lignes.
+    for (let dernier = ""; ;) {
+      let q = supabase.from("amendements_senat").select("uid, sort, sort_le").order("uid").limit(1000);
+      if (dernier) q = q.gt("uid", dernier);
+      const { data, error } = await q;
+      if (error) throw error;
+      for (const l of data ?? []) avant.set(l.uid, l as any);
+      if (!data || data.length < 1000) break;
+      dernier = data[data.length - 1].uid;
+    }
     // Sinon un amendement déposé la veille serait antérieur à la dernière alerte et n'en déclencherait aucune.
     const premier = avant.size === 0;
     const aEcrire = lignes.map(l => {
@@ -223,9 +233,21 @@ async function main() {
       return { ...l, sort_le, vu_le: c ? undefined : premier ? l.vu_le : maintenant };
     }).map(({ vu_le, ...r }) => (vu_le ? { ...r, vu_le } : r));
     const lots = [aEcrire.filter(l => "vu_le" in l), aEcrire.filter(l => !("vu_le" in l))];
-    for (const lot of lots) for (let i = 0; i < lot.length; i += 400) {
-      const { error } = await supabase.from("amendements_senat").upsert(lot.slice(i, i + 400), { onConflict: "uid" });
-      if (error) throw error;
+    // 07/12/2026 : des paquets fixes de 400 finissaient par dépasser le délai de la base (« canceling statement due to
+    // statement timeout », code 57014) et toute la tâche échouait. Un paquet trop lent est recoupé en deux et réessayé,
+    // jusqu'à 25 lignes ; on attend un peu entre deux essais pour laisser la base respirer.
+    const ecrire = async (paquet: typeof aEcrire, essai = 0): Promise<void> => {
+      const { error } = await supabase.from("amendements_senat").upsert(paquet, { onConflict: "uid" });
+      if (!error) return;
+      if (error.code !== "57014" || paquet.length <= 25 && essai >= 2) throw error;
+      await new Promise(r => setTimeout(r, 1500 * (essai + 1)));
+      if (paquet.length <= 25) return ecrire(paquet, essai + 1);
+      const m = Math.ceil(paquet.length / 2);
+      await ecrire(paquet.slice(0, m), essai);
+      await ecrire(paquet.slice(m), essai);
+    };
+    for (const lot of lots) for (let i = 0; i < lot.length; i += 200) {
+      await ecrire(lot.slice(i, i + 200));
       if (i % 8000 === 0 && i) console.log(`  … ${i}/${lot.length}`);
     }
     console.log(`[Sénat] Terminé : ${aEcrire.length} ligne(s) à jour, dont ${lots[0].length} nouvelles.`);
