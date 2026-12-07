@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
-import { UA, sleep, norm, wikipedia, wikipediaByTitle, structureBio, wikidata } from "../lib/bio-pipeline.js";
+import { UA, sleep, norm, wikipedia, wikipediaByTitle, structureBio, wikidata, naissanceCompatible, anneeNaissanceTexte } from "../lib/bio-pipeline.js";
 
 // Photos + bios des maires — périmètre : communes ≥ MIN_POP habitants (défaut 5000) pour
 // maîtriser le coût IA. Fiche RNE conservée pour toutes les autres (aucune invention).
@@ -31,7 +31,10 @@ async function main() {
       });
 
       let art = wd?.frwiki ? await wikipediaByTitle(wd.frwiki) : null;
-      if (!art) { const w = await wikipedia(name); if (w && w.extract.length >= 250) {
+      // Homonyme : un article dont l'année de naissance n'est pas celle du registre n'est pas la bonne personne.
+      if (art && !naissanceCompatible(m.birth_date, anneeNaissanceTexte(art.extract))) art = null;
+      if (!art) { const w = await wikipedia(name); if (w && w.extract.length >= 250
+          && naissanceCompatible(m.birth_date, anneeNaissanceTexte(w.extract))) {
         const ok = (commune && norm(w.extract).includes(norm(commune))) || /\bmaire\b/i.test(w.extract);
         if (ok) art = w;
       } }

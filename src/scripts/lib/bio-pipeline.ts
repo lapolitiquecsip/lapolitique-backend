@@ -92,6 +92,44 @@ const wdTime = (claim: any): string | null => {
 };
 const wdYear = (d: string | null) => (d ? d.slice(0, 4) : "");
 
+/**
+ * Le parti ACTUEL d'une personne sur Wikidata (propriété P102).
+ * Prendre `P102[0]` donnait la première appartenance inscrite, souvent la plus ancienne :
+ * Édouard Philippe affiché « Parti socialiste », 62 maires « UMP / UDF / RPR » (partis dissous).
+ * Règle : on ignore les appartenances dépréciées ou closes (qualificatif « date de fin » P582) ;
+ * parmi les ouvertes, le rang « préféré » d'abord, puis la date de début (P580) la plus récente.
+ * Aucune appartenance ouverte → aucun parti (mieux vaut rien qu'une étiquette périmée).
+ */
+export function partiActuelId(claims: any[] | undefined): string | undefined {
+  const ouvertes = (claims || []).filter((cl: any) =>
+    cl?.rank !== "deprecated" && !cl?.qualifiers?.P582 && cl?.mainsnak?.datavalue?.value?.id);
+  if (!ouvertes.length) return undefined;
+  const debut = (cl: any) => (cl.qualifiers?.P580 ? wdTime({ mainsnak: cl.qualifiers.P580[0] }) : null) || "";
+  ouvertes.sort((a: any, b: any) =>
+    (Number(b.rank === "preferred") - Number(a.rank === "preferred")) || debut(b).localeCompare(debut(a)));
+  return ouvertes[0].mainsnak.datavalue.value.id as string;
+}
+
+/**
+ * Partis dissous ou renommés : jamais affichés comme parti ACTUEL d'un élu en fonction,
+ * même quand Wikidata laisse l'appartenance ouverte (cas fréquent pour l'UMP, devenue LR en 2015).
+ */
+export const PARTIS_DISPARUS = /^(Union pour un mouvement populaire|Union pour la démocratie française|Rassemblement pour la République|Front national|Union pour la majorité présidentielle)$/i;
+export const partiAffichable = (label: string | null | undefined) => (label && !PARTIS_DISPARUS.test(label.trim()) ? label : "");
+
+/** Année de naissance écrite dans un résumé Wikipédia (« né le 6 juillet 1953 », « née en 1965 »). */
+export function anneeNaissanceTexte(texte: string): string | null {
+  const m = (texte || "").match(/\bn[ée]e? (?:le |en )?(?:\d{1,2}(?:er)? [^\s,]+ )?(\d{4})\b/);
+  return m ? m[1] : null;
+}
+
+/**
+ * Garde-fou anti-homonyme : faux seulement si les DEUX années de naissance sont connues et diffèrent.
+ * (Un « Jean-Yves Duclos » député canadien né en 1965 n'est pas le maire de Saint-Gaudens né en 1970.)
+ */
+export const naissanceCompatible = (registre: string | null | undefined, autre: string | null | undefined) =>
+  !registre || !autre || registre.slice(0, 4) === autre.slice(0, 4);
+
 export interface WikidataResult { bio: any; photo?: string; party: string; birth: string | null; frwiki?: string; }
 
 // `guardRegex` : une des fonctions Wikidata doit matcher (ex. /maire|d[ée]partement/i) si la
@@ -115,7 +153,7 @@ export async function wikidata(
       start: cl.qualifiers?.P580 ? wdTime({ mainsnak: cl.qualifiers.P580[0] }) : null,
       end: cl.qualifiers?.P582 ? wdTime({ mainsnak: cl.qualifiers.P582[0] }) : null,
     })).filter((x: any) => x.id);
-    const partyId = c.P102?.[0]?.mainsnak?.datavalue?.value?.id;
+    const partyId = partiActuelId(c.P102);
     const occIds = (c.P106 || []).map((x: any) => x.mainsnak?.datavalue?.value?.id).filter(Boolean);
     const eduIds = (c.P69 || []).map((x: any) => x.mainsnak?.datavalue?.value?.id).filter(Boolean);
     const ids = [...positions.map((p: any) => p.id), partyId, ...occIds, ...eduIds].filter(Boolean);
@@ -129,6 +167,7 @@ export async function wikidata(
     const posLabels = positions.map((p: any) => ({ ...p, label: labels[p.id] || "" }));
     const hasRole = posLabels.some((p: any) => opts.guardRegex.test(p.label));
     const birthOk = rneBirth && birth && birth === rneBirth;
+    if (!naissanceCompatible(rneBirth, birth)) continue; // homonyme : une fonction « député » ou « conseiller » ne suffit pas
     if (!birthOk && !hasRole) continue;
 
     const parcours = posLabels.filter((p: any) => p.label)
@@ -136,7 +175,7 @@ export async function wikidata(
       .map((p: any) => `${p.label}${p.start || p.end ? ` (${wdYear(p.start)}${p.end ? "–" + wdYear(p.end) : p.start ? "–…" : ""})` : ""}`);
     const profession = occIds.map((id: string) => labels[id]).filter((l: string) => l && !/(femme|homme) politique|personnalité politique/i.test(l))[0] || "";
     const etudes = eduIds.map((id: string) => labels[id]).filter(Boolean);
-    const party = partyId ? labels[partyId] : "";
+    const party = partiAffichable(partyId ? labels[partyId] : "");
     const image = c.P18?.[0]?.mainsnak?.datavalue?.value as string | undefined;
     const photo = image ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(image.replace(/ /g, "_"))}?width=600` : undefined;
 
