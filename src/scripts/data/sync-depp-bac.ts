@@ -1,5 +1,6 @@
 import { OFFICIAL_SOURCES, runIngestion } from "../../lib/data-platform.js";
 import { indicatorRow, normalizeDepartmentCode, numberValue, publishIndicators } from "../../lib/territorial-source.js";
+import { maxFini } from "../../lib/territorial-transformers.js";
 
 const source = OFFICIAL_SOURCES.find(item => item.slug === "depp-bac")!;
 const endpoint = "https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-baccalaureat-par-departement/records";
@@ -14,7 +15,7 @@ await runIngestion({ domain: "territories", jobName: "sync-depp-bac", source }, 
     all.push(...page.results);
     if (page.results.length < 100) break;
   }
-  const latestYear = Math.max(...all.map(row => Number(row.session)).filter(Number.isFinite));
+  const latestYear = maxFini(all.map(row => Number(row.session)));
   const grouped = Map.groupBy(all.filter(row => Number(row.session) === latestYear), row => normalizeDepartmentCode(row.code_departement));
   const rows: Record<string, unknown>[] = [];
   for (const [code, records] of grouped) {

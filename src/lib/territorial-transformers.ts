@@ -3,10 +3,14 @@ import { indicatorRow, numberValue } from "./territorial-source.js";
 const VIOLENCE = new Set(["Homicides", "Violences physiques intrafamiliales", "Violences physiques hors cadre familial", "Violences sexuelles"]);
 const THEFT = new Set(["Vols avec armes", "Vols violents sans arme", "Vols sans violence contre des personnes", "Cambriolages de logement", "Vols de véhicules", "Vols dans les véhicules", "Vols d'accessoires sur véhicules"]);
 
+/** Plus grande valeur finie, sans `Math.max(...liste)` : au-delà d'environ 100 000 éléments, l'étalement fait déborder
+ *  la pile (« Maximum call stack size exceeded » : SSMSI en échec les 01 et 03/12/2026). -Infinity si aucune. */
+export const maxFini = (valeurs: Iterable<number>) => { let m = -Infinity; for (const v of valeurs) if (Number.isFinite(v) && v > m) m = v; return m; };
+
 export const isTrackedSecurityIndicator = (value: string) => VIOLENCE.has(value) || THEFT.has(value);
 
 export function aggregateSecurityRows(records: Array<Record<string, string>>, codeField: string, sourceId: string, sourceUrl: string, sourceUpdatedAt?: string) {
-  const latestYear = Math.max(...records.map(row => Number(row.annee)).filter(Number.isFinite));
+  const latestYear = maxFini(records.map(row => Number(row.annee)));
   const grouped = new Map<string, { violence: Record<string, number>; theft: Record<string, number> }>();
   for (const row of records) {
     if (Number(row.annee) !== latestYear || row.est_diffuse === "ndiff") continue;
@@ -49,7 +53,7 @@ export function riskIndicators(records: Array<Record<string, string>>, year: num
 export function atmoAnnualIndicators(observations: Array<{ code: string; date: string; value: number }>, sourceId: string, sourceUrl: string, sourceUpdatedAt?: string) {
   const byCommune = Map.groupBy(observations, item => item.code);
   return [...byCommune.entries()].map(([code, values]) => {
-    const latestYear = Math.max(...values.map(item => Number(item.date.slice(0, 4))));
+    const latestYear = maxFini(values.map(item => Number(item.date.slice(0, 4))));
     const annual = values.filter(item => Number(item.date.slice(0, 4)) === latestYear);
     const mean = annual.reduce((sum, item) => sum + item.value, 0) / annual.length;
     return indicatorRow({ territoryCode: code, indicatorCode: "environment_atmo_mean_index", domain: "environment", value: Number(mean.toFixed(2)), unit: "ATMO index 1-6", year: latestYear, sourceId, sourceUrl, sourceUpdatedAt, methodology: "atmo-daily-annual-mean-v1", components: { observedDays: annual.length, officialDailyComposite: true, pollutants: ["NO2", "O3", "PM10", "PM2.5", "SO2"] }, quality: annual.length >= 30 ? "verified" : "partial" });
