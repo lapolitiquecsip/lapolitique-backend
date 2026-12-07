@@ -1,0 +1,189 @@
+/**
+ * Audit en lecture seule. Exécution : npx tsx src/scripts/audit/chiffres.ts
+ * Fournir dans l'environnement SUPABASE_URL et SUPABASE_ANON_KEY (ou leurs
+ * équivalents NEXT_PUBLIC_*). Le rapport contient uniquement des données publiques.
+ */
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { XMLParser } from "fast-xml-parser";
+
+const series = {
+  eco_croissance: "011794844",
+  eco_inflation: "011812232",
+  eco_chomage: "001688527",
+  eco_dette: "010777608",
+  fin_dette_md: "010777616",
+};
+const indicatorsWorkflow = "politique-pour-tous/update-indicators.yml";
+
+type Schedule = { hour: number; minute: number; weekday?: number; day?: number };
+type FreshnessCheck = {
+  table: string;
+  workflow: string;
+  schedule: Schedule[];
+};
+
+const indicatorSchedule = [{ hour: 7, minute: 15 }, { hour: 15, minute: 15 }];
+const localFinancesSchedule = [{ weekday: 3, hour: 3, minute: 40 }];
+const checks: FreshnessCheck[] = [
+  { table: "commune_finances", workflow: "commune-finances-sync.yml", schedule: localFinancesSchedule },
+  { table: "department_finances", workflow: "commune-finances-sync.yml", schedule: localFinancesSchedule },
+  { table: "region_finances", workflow: "regions-finances-sync.yml", schedule: [{ day: 1, hour: 4, minute: 30 }] },
+  { table: "itdd_indicators", workflow: "itdd-sync.yml", schedule: [{ day: 5, hour: 3, minute: 40 }] },
+];
+
+const hourMs = 3_600_000;
+const now = Date.now();
+let alert = false;
+function warn(message: string) {
+  alert = true;
+  console.log(message);
+}
+
+function checkFreshness(label: string, updatedAt: string | null, schedule: Schedule[]) {
+  // Marge d'une heure pour les délais Actions et l'exécution du workflow.
+  const cutoff = now - hourMs;
+  const day = new Date(cutoff);
+  let expected = 0;
+  for (let offset = 0; offset < 32 && !expected; offset++) {
+    for (const slot of schedule) {
+      if (slot.weekday !== undefined && slot.weekday !== day.getUTCDay()) continue;
+      if (slot.day !== undefined && slot.day !== day.getUTCDate()) continue;
+      const run = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), slot.hour, slot.minute);
+      if (run <= cutoff) expected = Math.max(expected, run);
+    }
+    day.setUTCDate(day.getUTCDate() - 1);
+  }
+  const timestamp = Date.parse(updatedAt ?? "");
+  if (!Number.isFinite(timestamp) || timestamp > now) {
+    warn(`Fraîcheur indéterminée — ${label} : horodatage absent ou invalide`);
+  } else if (timestamp < expected) {
+    warn(`Collecte à vérifier — ${label} : ${updatedAt}, passage attendu depuis ${new Date(expected).toISOString()}`);
+  } else {
+    console.log(`Collecte à jour — ${label} : ${updatedAt}`);
+  }
+}
+
+type Observation = { period: string; value: number };
+
+async function officialObservations() {
+  const ids = Object.values(series).join("+");
+  const response = await fetch(`https://bdm.insee.fr/series/sdmx/data/SERIES_BDM/${ids}?lastNObservations=1`, {
+    headers: { Accept: "application/vnd.sdmx.structurespecificdata+xml;version=2.1" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const parser = new XMLParser({
+    ignoreAttributes: false,
+    attributeNamePrefix: "",
+    removeNSPrefix: true,
+    isArray: name => name === "Series" || name === "Obs",
+  });
+  const result = new Map<string, Observation>();
+  for (const row of parser.parse(await response.text())?.StructureSpecificData?.DataSet?.Series ?? []) {
+    const obs = row.Obs?.[0];
+    const value = Number(obs?.OBS_VALUE);
+    if (obs?.TIME_PERIOD && String(obs.OBS_VALUE ?? "").trim() && Number.isFinite(value)) {
+      result.set(row.IDBANK, { period: obs.TIME_PERIOD, value });
+    }
+  }
+  if (!result.size) throw new Error("aucune observation exploitable");
+  return result;
+}
+
+async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>) {
+  const { data: rows, error } = await db.from("indicators")
+    .select("code,label,value,unit,period,source,updated_at")
+    .order("code");
+  if (error || !rows.length) {
+    warn(`indicators — inventaire indisponible (${error?.code ?? "aucune ligne visible"})`);
+    return;
+  }
+  const present = new Set(rows.map(row => row.code));
+  for (const code of Object.keys(series)) {
+    if (!present.has(code)) warn(`indicators.${code} — série attendue absente`);
+  }
+  for (const row of rows) {
+    const id = Object.hasOwn(series, row.code) ? series[row.code as keyof typeof series] : undefined;
+    const source = id ? official.get(id) : undefined;
+    const label = `indicators.${row.code} (${indicatorsWorkflow})`;
+    const detail = `${label} — ${row.label} : ${row.value} ${row.unit} (${row.period}), ${row.source}`;
+    if (!id) {
+      console.log(`${detail} — comparaison automatique à couvrir`);
+    } else if (!source) {
+      warn(`${detail} — observation INSEE indisponible`);
+    } else if (row.period !== source.period) {
+      warn(`${detail} — période différente de l’INSEE (${source.period}, ${source.value})`);
+    } else if (row.value == null || Math.abs(Number(row.value) - source.value) > 1e-8) {
+      warn(`${detail} — valeur INSEE : ${source.value}`);
+    } else {
+      console.log(`${detail} — conforme à l’INSEE`);
+    }
+    checkFreshness(label, row.updated_at, indicatorSchedule);
+  }
+}
+
+async function auditTable(db: SupabaseClient, check: FreshnessCheck) {
+  const { table, workflow, schedule } = check;
+  const { data, error } = await db.from(table).select("updated_at")
+    .not("updated_at", "is", null).order("updated_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) {
+    warn(`${table} (${workflow}) — lecture indisponible (${error.code})`);
+    return;
+  }
+  checkFreshness(`${table} (${workflow}, dernière écriture visible)`, data?.updated_at ?? null, schedule);
+}
+
+async function auditSocialHousing(db: SupabaseClient) {
+  const { data: row, error } = await db.from("territory_indicators")
+    .select("reference_year,value,collected_at")
+    .eq("territory_code", "01").eq("indicator_code", "housing_social_share")
+    .order("reference_year", { ascending: false }).order("collected_at", { ascending: false })
+    .limit(1).maybeSingle();
+  const label = "territory_indicators.housing_social_share (Ain, territorial-sync.yml)";
+  if (error || !row) {
+    warn(`${label} — lecture indisponible (${error?.code ?? "aucune ligne visible"})`);
+    return;
+  }
+  // SDES, classeur RPLS 2025, onglet DEPARTEMENT, DEP=01, colonne densite.
+  // https://www.statistiques.developpement-durable.gouv.fr/media/8938/download?inline=
+  const officialYear = 2025;
+  const officialValue = 17.27;
+  const detail = `${label} — ${row.value} % (${row.reference_year})`;
+  if (row.reference_year < officialYear) {
+    warn(`${detail}, le SDES a publié ${officialYear} (${officialValue} %)`);
+  } else if (row.reference_year > officialYear) {
+    warn(`${detail}, référence de l’audit à actualiser`);
+  } else if (row.value == null || Math.abs(Number(row.value) - officialValue) > 1e-8) {
+    warn(`${detail}, valeur officielle : ${officialValue} %`);
+  } else {
+    console.log(`${detail}, conforme au SDES`);
+  }
+  checkFreshness(label, row.collected_at, [{ day: 1, hour: 3, minute: 47 }]);
+}
+
+async function main() {
+  const official = await officialObservations().catch((error: Error) => {
+    warn(`INSEE BDM — lecture indisponible (${error.message})`);
+    return new Map<string, Observation>();
+  });
+  for (const [code, id] of Object.entries(series)) {
+    const point = official.get(id);
+    console.log(`indicators.${code} — série INSEE ${id} : ${point ? `${point.value} (${point.period})` : "indisponible"}`);
+  }
+  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) {
+    warn("Supabase — URL ou clé publique absente de l’environnement, valeurs stockées et fraîcheur indéterminées.");
+    return;
+  }
+  const db = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(15_000) }) },
+  });
+  await Promise.all([auditIndicators(db, official), auditSocialHousing(db), ...checks.map(check => auditTable(db, check))]);
+}
+
+main().then(() => { if (alert) process.exitCode = 1; }).catch(() => {
+  console.error("Audit interrompu par une erreur inattendue.");
+  process.exitCode = 1;
+});
