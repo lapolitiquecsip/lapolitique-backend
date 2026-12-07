@@ -213,11 +213,14 @@ async function main() {
     }
 
     // sort_le : le jour où on voit le sort changer ; au premier passage, la date de dépôt (pas de rafale d'alertes).
-    const avant = new Map<string, { sort: string | null; sort_le: string | null }>();
+    const avant = new Map<string, Record<string, any>>();
+    // 07/12/2026 : on relit TOUTES les colonnes écrites, pour n'envoyer ensuite que les lignes nouvelles ou modifiées
+    // (réécrire les ~48 000 lignes à chaque passage saturait la base : délais dépassés, connexion coupée).
+    const colonnes = [...new Set(lignes.flatMap(l => Object.keys(l)).concat("uid", "sort", "sort_le"))].filter(c => c !== "vu_le");
     // Pagination par clé (uid croissant) : l'ancienne pagination par décalage, sans ordre, ralentissait page après page
     // sur ~50 000 lignes (risque de délai dépassé) et pouvait sauter ou doubler des lignes.
     for (let dernier = ""; ;) {
-      let q = supabase.from("amendements_senat").select("uid, sort, sort_le").order("uid").limit(1000);
+      let q = supabase.from("amendements_senat").select(colonnes.join(",")).order("uid").limit(1000);
       if (dernier) q = q.gt("uid", dernier);
       const { data, error } = await q;
       if (error) throw error;
@@ -232,14 +235,29 @@ async function main() {
       const sort_le = !l.sort ? null : c?.sort === l.sort ? c.sort_le : c || !premier ? maintenant : l.depose_le;
       return { ...l, sort_le, vu_le: c ? undefined : premier ? l.vu_le : maintenant };
     }).map(({ vu_le, ...r }) => (vu_le ? { ...r, vu_le } : r));
-    const lots = [aEcrire.filter(l => "vu_le" in l), aEcrire.filter(l => !("vu_le" in l))];
+    // Même valeur ? (null = absent ; dates comparées en instants : la base renvoie « …T00:00:00+00:00 » pour « 2026-12-01 »)
+    const pareil = (a: unknown, b: unknown) => {
+      if ((a ?? null) === null || (b ?? null) === null) return (a ?? null) === (b ?? null);
+      if (typeof a === "object" || typeof b === "object") return JSON.stringify(a) === JSON.stringify(b);
+      const sa = String(a), sb = String(b);
+      if (sa === sb) return true;
+      if (/^\d{4}-\d{2}-\d{2}/.test(sa) && /^\d{4}-\d{2}-\d{2}/.test(sb)) return Date.parse(sa) === Date.parse(sb);
+      return Number.isFinite(Number(sa)) && Number(sa) === Number(sb);
+    };
+    const modifiees = aEcrire.filter(l => {
+      const c = avant.get(l.uid);
+      return !c || Object.entries(l).some(([k, v]) => k !== "vu_le" && !pareil(v, c[k]));
+    });
+    console.log(`[Sénat] ${modifiees.length} ligne(s) nouvelles ou modifiées sur ${aEcrire.length}.`);
+    const lots = [modifiees.filter(l => "vu_le" in l), modifiees.filter(l => !("vu_le" in l))];
     // 07/12/2026 : des paquets fixes de 400 finissaient par dépasser le délai de la base (« canceling statement due to
     // statement timeout », code 57014) et toute la tâche échouait. Un paquet trop lent est recoupé en deux et réessayé,
     // jusqu'à 25 lignes ; on attend un peu entre deux essais pour laisser la base respirer.
     const ecrire = async (paquet: typeof aEcrire, essai = 0): Promise<void> => {
       const { error } = await supabase.from("amendements_senat").upsert(paquet, { onConflict: "uid" });
       if (!error) return;
-      if (error.code !== "57014" || paquet.length <= 25 && essai >= 2) throw error;
+      // 57014 = délai dépassé côté base ; code vide = connexion coupée (« fetch failed », délai réseau) : on réessaie.
+      if ((error.code !== "57014" && error.code !== "") || paquet.length <= 25 && essai >= 2) throw error;
       await new Promise(r => setTimeout(r, 1500 * (essai + 1)));
       if (paquet.length <= 25) return ecrire(paquet, essai + 1);
       const m = Math.ceil(paquet.length / 2);
@@ -250,7 +268,7 @@ async function main() {
       await ecrire(lot.slice(i, i + 200));
       if (i % 8000 === 0 && i) console.log(`  … ${i}/${lot.length}`);
     }
-    console.log(`[Sénat] Terminé : ${aEcrire.length} ligne(s) à jour, dont ${lots[0].length} nouvelles.`);
+    console.log(`[Sénat] Terminé : ${modifiees.length} ligne(s) écrites (sur ${aEcrire.length}), dont ${lots[0].length} nouvelles.`);
   } finally {
     rmSync(travail, { recursive: true, force: true });
   }
