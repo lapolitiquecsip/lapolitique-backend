@@ -13,10 +13,20 @@ concurrency:
   group: legislative-sync
   cancel-in-progress: false
 
+# CHAÎNE ROBUSTE (07/12/2026, demande d'Hippolyte) : du 05/12 au 07/12, le téléchargement des amendements du Sénat
+# (archive AMELI de 269 Mo) échouait et TOUTES les étapes suivantes étaient sautées (scrutins du Sénat, résumés,
+# commissions, navette, impact citoyen…). Désormais :
+# - chaque étape est indépendante (`continue-on-error`) : une source en panne ne bloque plus les autres ;
+# - chaque étape a son propre délai maximum (`timeout-minutes`) : une étape bloquée ne mange plus l'heure des autres ;
+# - le « Bilan » liste les étapes en échec dans le résumé du passage, prévient Healthchecks et fait quand même
+#   échouer le passage, pour que la panne reste visible (Léon, QG, tableau de bord).
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 55
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,85 +34,121 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - run: npm run automation:laws
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      - run: npm run automation:senate
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      - run: npm run automation:senate:amendments
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      - run: npm run automation:senate:scrutins
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      # Lois et dossiers de l'Assemblée nationale
+      - id: lois_an
+        run: npm run automation:laws
+        continue-on-error: true
+        timeout-minutes: 10
+      # Textes du Sénat
+      - id: textes_senat
+        run: npm run automation:senate
+        continue-on-error: true
+        timeout-minutes: 10
+      # Amendements du Sénat (archive AMELI > 250 Mo, téléchargée seulement quand elle change)
+      - id: amendements_senat
+        run: npm run automation:senate:amendments
+        continue-on-error: true
+        timeout-minutes: 20
+      # Scrutins du Sénat
+      - id: scrutins_senat
+        run: npm run automation:senate:scrutins
+        continue-on-error: true
+        timeout-minutes: 10
       # Résumé « en clair » des nouveaux scrutins du Sénat (IA, ne traite que les manquants).
-      - run: npm run data:summarize-scrutins
+      - id: resumes_scrutins
+        run: npm run data:summarize-scrutins
+        continue-on-error: true
+        timeout-minutes: 8
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       # Résumés IA des auditions/travaux de commission (comptes rendus écrits officiels).
-      - run: npm run data:sync-commission-reports -- --limit=25
+      - id: commissions
+        run: npm run data:sync-commission-reports -- --limit=25
+        continue-on-error: true
+        timeout-minutes: 8
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       # Recalcule le taux de présence des sénateurs après mise à jour des scrutins.
-      - run: npm run data:sync-senator-participation
+      - id: presence_senateurs
+        run: npm run data:sync-senator-participation
+        continue-on-error: true
+        timeout-minutes: 5
+      # Votes de l'Assemblée nationale
+      - id: votes_an
+        run: npm run automation:votes
+        continue-on-error: true
+        timeout-minutes: 10
+      - id: initiatives
+        run: npm run data:sync-initiative-counts
+        continue-on-error: true
+        timeout-minutes: 5
+      # Titres d'affichage des dossiers (IA, seulement les manquants).
+      - id: titres
+        run: npm run data:sync-dossier-titles
+        continue-on-error: true
+        timeout-minutes: 8
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      - run: npm run automation:votes
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      - run: npm run data:sync-initiative-counts
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       # Résumé « impact citoyen » des lois promulguées (pour le livre du Journal Officiel).
-      - run: npm run data:sync-dossier-titles
+      - id: impact_citoyen
+        run: npm run data:sync-law-citizen-impact
+        continue-on-error: true
+        timeout-minutes: 8
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
-      - run: npm run data:sync-law-citizen-impact
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
-          LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
-      - run: npm run automation:legislative:reconcile
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      - id: reconcile
+        run: npm run automation:legislative:reconcile
+        continue-on-error: true
+        timeout-minutes: 5
       # Étape navette des scrutins AN (transmis au Sénat / adopté définitivement),
       # dérivée de l'état réel des dossiers : à faire après titres/dossiers.
-      - run: npm run data:sync-scrutins-navette
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      - id: navette
+        run: npm run data:sync-scrutins-navette
+        continue-on-error: true
+        timeout-minutes: 5
       # Relie le dossier de l'Assemblée et celui du Sénat d'un même texte (un seul texte sur le site,
       # parcours des deux chambres sur sa fiche). N'écrit que les liens nouveaux.
-      - run: npx tsx src/scripts/legislative/lier-dossiers-navette.ts
+      - id: liens_navette
+        run: npx tsx src/scripts/legislative/lier-dossiers-navette.ts
         continue-on-error: true
+        timeout-minutes: 5
+
+      # Bilan : quelles étapes ont échoué (l'issue réelle, même avec continue-on-error).
+      - name: Bilan des étapes
+        id: bilan
+        if: always()
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      # Monitoring Healthchecks : on re-route le check « laws » (dont le script d'origine
-      # fetch-laws.ts est mort) vers CE pipeline législatif réel. Ping succès / échec.
-      # Régler la période du check sur ~1 h côté healthchecks.io (ce cron tourne toutes les 30 min).
+          ETAPES: ${{ toJSON(steps) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          etapes = json.loads(os.environ["ETAPES"])
+          echecs = [k for k, v in etapes.items() if k != "bilan" and v.get("outcome") == "failure"]
+          ok = [k for k, v in etapes.items() if k != "bilan" and v.get("outcome") == "success"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("## Bilan de la synchro législative\n\n")
+              f.write(f"- Réussies : {len(ok)} ({', '.join(ok)})\n")
+              f.write(f"- En échec : {len(echecs)} ({', '.join(echecs) or 'aucune'})\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"echecs={','.join(echecs)}\n")
+          print("Étapes en échec :", ", ".join(echecs) or "aucune")
+          PY
+
+      # Monitoring Healthchecks : check « laws » = ce pipeline législatif réel. Succès seulement si TOUT est passé.
       - name: Healthcheck laws (succès)
-        if: success()
+        if: success() && steps.bilan.outputs.echecs == ''
         run: curl -fsS -m 10 --retry 3 "https://hc-ping.com/${{ secrets.HEALTHCHECK_ID_LAWS }}" || true
       - name: Healthcheck laws (échec)
-        if: failure()
+        if: failure() || steps.bilan.outputs.echecs != ''
         run: curl -fsS -m 10 --retry 3 "https://hc-ping.com/${{ secrets.HEALTHCHECK_ID_LAWS }}/fail" || true
+      # Le passage reste ROUGE s'il y a eu un échec (les autres étapes ont quand même tourné).
+      - name: Signaler les étapes en échec
+        if: steps.bilan.outputs.echecs != ''
+        run: |
+          echo "::error::Étapes en échec : ${{ steps.bilan.outputs.echecs }} (les autres étapes ont bien tourné)"
+          exit 1
