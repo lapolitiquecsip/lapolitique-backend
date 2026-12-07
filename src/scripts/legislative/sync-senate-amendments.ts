@@ -1,6 +1,7 @@
 import "dotenv/config";
 import readline from "node:readline";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import unzipper from "unzipper";
@@ -25,12 +26,18 @@ export async function syncSenateAmendments() {
     .eq("provider", "DATAGOUV").eq("record_type", "dataset_resource").eq("official_id", RESOURCE_ID).eq("source_hash", versionHash);
   if ((count ?? 0) > 0) { console.log("Senate AMELI resource unchanged; nothing to import."); return 0; }
 
-  const response = await fetch(resource.url, { signal: AbortSignal.timeout(180_000) });
+  // L'archive AMELI dépasse 250 Mo. Reprendre le délai du collecteur Sénat quotidien.
+  const response = await fetch(resource.url, { signal: AbortSignal.timeout(900_000) });
   if (!response.ok || !response.body) throw new Error(`AMELI archive HTTP ${response.status}`);
   const archive = Readable.fromWeb(response.body as any);
-  const sql = archive.pipe(unzipper.ParseOne(/ameli\.sql$/));
-  const lines = readline.createInterface({ input: sql, crlfDelay: Infinity });
-  const records = await parseAmeliDump(lines);
+  const records = await pipeline(archive, unzipper.ParseOne(/ameli\.sql$/), async sql => {
+    const lines = readline.createInterface({ input: Readable.from(sql), crlfDelay: Infinity });
+    try {
+      return await parseAmeliDump(lines);
+    } finally {
+      lines.close();
+    }
+  });
   const { data: dossiers, error: dossierError } = await supabase.from("legislative_dossiers").select("id,official_id,source_urls").eq("legislature", 17);
   if (dossierError) throw dossierError;
   const bySignet = new Map<string, string>();
