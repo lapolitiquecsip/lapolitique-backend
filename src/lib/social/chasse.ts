@@ -155,12 +155,13 @@ export async function abonnesInstagram(pseudo: string): Promise<number | null> {
   } catch { return null; }
 }
 
-/** Français ? La région de l'auteur quand elle est donnée, sinon les mots courants de la légende. */
-const FRANCOPHONES = new Set(["FR", "BE", "CH", "LU", "MC", "CA", "RE", "GP", "MQ", "GF", "YT", "NC", "PF", "MA", "DZ", "TN", "SN", "CI"]);
+/** Notre niche = la politique FRANÇAISE : la région de l'auteur d'abord (le Québec parle français mais pas de nos
+ *  élections : 1er passage du 08/12, une vidéo sur Charles Milliard), puis la langue, puis les mots de la légende. */
+const FRANCOPHONES = new Set(["FR", "BE", "CH", "LU", "MC", "RE", "GP", "MQ", "GF", "YT", "NC", "PF", "PM", "WF", "BL", "MF"]);
 const MOTS_FR = /\b(le|la|les|des|une|est|pas|que|qui|pour|dans|sur|avec|il|elle|on|nous|vous|du|au|aux|ce|cette|son|sa|ses|c'est|qu'il|politique|député|gouvernement|président)\b/giu;
 export function enFrancais(v: VideoTrouvee): boolean {
-  if (v.langue && /^fr/i.test(v.langue)) return true;
   if (v.region && !FRANCOPHONES.has(v.region.toUpperCase())) return false;
+  if (v.langue && /^fr/i.test(v.langue)) return true;
   const t = v.legende.replace(/#[\p{L}\p{N}_]+/gu, " ");
   if (t.trim().length < 25) return true;   // légende trop courte pour juger : la requête était en français
   return (t.match(MOTS_FR) ?? []).length >= 2;
