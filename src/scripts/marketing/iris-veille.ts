@@ -439,9 +439,12 @@ async function main() {
   if (!suivis) { console.log("Veille : aucun compte suivi (liste à valider)."); return; }
   if (FORCER || (h >= 5 && h < 13)) await releveDuMatin();
   else console.log("Veille : relevé du matin seulement (5 h-13 h).");
-  // Quota Gemini gratuit remis à zéro à 9 h (heure de Paris, l'hiver) : analyses à partir de là.
-  if (ANALYSER || (h >= 9 && h < 23)) await analyses();
-  if (LECONS || (paris().getDay() === 0 && h >= 9)) await proposerLecons();
+  // 08/12/2026 (Hippolyte : « je ne veux pas utiliser la version gratuite de Gemini pour ça ») : les analyses et les
+  // leçons du dimanche passent à Iris (Codex, iris-chasse.ts → tâches codex:iris) ; les posts exceptionnels des comptes
+  // suivis y entrent comme pépites. L'ancienne analyse Gemini ne tourne plus que si IRIS_GEMINI=1 ou à la demande.
+  const gemini = process.env.IRIS_GEMINI === "1";
+  if (ANALYSER || (gemini && h >= 9 && h < 23)) await analyses();
+  if (LECONS || (gemini && paris().getDay() === 0 && h >= 9)) await proposerLecons();
   await etatDuJour();
 }
 

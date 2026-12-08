@@ -7,8 +7,8 @@ import { supabase } from "../../config/supabase.js";
  *
  * Chaque jour, sans IA : les posts de 2 à 10 jours pas encore autopsiés sont comparés à la MÉDIANE des posts du même
  * format (score = valeur pour 100 comptes touchés, portée, partages, enregistrements, abonnements, visionnage). Ceux qui
- * sortent nettement du lot (en dessous ou au-dessus) partent en dossier chez Iris — exécutée par Claude sur le serveur
- * (`claude:redacteur`, 0 €) — qui explique POURQUOI (couverture et accroche, sujet, format, heure, légende, longueur,
+ * sortent nettement du lot (en dessous ou au-dessus) partent en dossier chez Iris — exécutée sur le serveur par
+ * Iris (`codex:iris`, Codex sur l'abonnement ChatGPT d'Hippolyte, 0 € ; avant le 08/12 : Edgar, `claude:redacteur`) — qui explique POURQUOI (couverture et accroche, sujet, format, heure, légende, longueur,
  * comparaison avec la veille des 26 comptes suivis) et écrit les LEÇONS dans ~/lpcs/lecons/contenu.md, que Rose, Edgar
  * et les reels relisent avant chaque post. Le dimanche, la tâche demande en plus 3 stratégies de croissance argumentées.
  * Les posts déjà autopsiés sont retenus dans qg_etat « autopsie_vus » (pas de modification du schéma).
@@ -16,7 +16,7 @@ import { supabase } from "../../config/supabase.js";
  *   npx tsx src/scripts/agents/autopsie-posts.ts [--sec] [--tout]
  */
 const SEC = process.argv.includes("--sec"), TOUT = process.argv.includes("--tout");
-const IRIS = "claude:redacteur";
+const IRIS = "codex:iris";   // 08/12 : Iris a son propre agent (Codex, abonnement ChatGPT) ; avant, Edgar (claude:redacteur)
 type Post = { media_id: string; format: string; publie_le: string; permalink: string; legende: string | null; miniature: string | null; fiche: any;
   portee: number | null; vues: number | null; likes: number | null; commentaires: number | null; enregistrements: number | null; partages: number | null;
   abonnements: number | null; visites_profil: number | null; visionnage_moyen_ms: number | null; score: number | null };

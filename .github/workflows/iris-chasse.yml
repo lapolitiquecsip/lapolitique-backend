@@ -1,0 +1,39 @@
+name: Iris — chasse aux formats et suivi en direct
+# Iris 3 (08/12/2026) : voir src/scripts/marketing/iris-chasse.ts.
+#   chasse : 7 h 40 et 16 h 40 à Paris — vidéos qui surperforment dans la niche, préparées pour Iris (Codex, serveur).
+#   direct : toutes les heures — nos posts Instagram et TikTok, alerte quand un post décolle ou cale.
+# Lancé par pg_cron (« iris-chasse », « iris-direct », migration 2026120801) : pas de « schedule » ici.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "chasse ou direct"
+        type: choice
+        options: [chasse, direct]
+        default: chasse
+concurrency:
+  group: iris-chasse-${{ inputs.mode }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  iris:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+      INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+      TREG_TOKEN: ${{ secrets.TREG_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-data-job
+      # Vidéos : ffmpeg (planches, coupes) et yt-dlp (secours du téléchargement), seulement pour la chasse.
+      - if: inputs.mode == 'chasse'
+        name: Outils vidéo
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >/dev/null)
+          pip install -q --user yt-dlp && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        continue-on-error: true
+      - run: npx tsx src/scripts/marketing/iris-chasse.ts --${{ inputs.mode }}
