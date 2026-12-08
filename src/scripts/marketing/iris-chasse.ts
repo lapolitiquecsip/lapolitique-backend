@@ -33,7 +33,12 @@ import { appelerTreg } from "../../lib/treg.js";
  *                 des 7 derniers jours, courbe de démarrage heure par heure dans iris_nos_posts. Un post qui DÉCOLLE
  *                 (≥ 2 × notre normale au même âge) ou qui CALE (≤ 0,4 × après 3 h) → tâche pour Iris (une fois).
  *   --dossier     : le dossier de travail d'Iris en JSON (pépites prêtes, formats, nos posts, chiffres).
- *   --enregistrer <fichier.json> : Iris range ses analyses, ses formats et le format de nos posts.
+ *   --enregistrer <fichier.json> : Iris range ses analyses, ses formats, ses hypothèses et l'étiquette de nos posts.
+ *   --formats     : recalcule les scores « chez nous » des formats et des hypothèses (aussi à chaque --direct).
+ *
+ * Iris 3.1 (08/12, cahier « Agent 01 » d'Hippolyte) : score d'anomalie = vues ÷ MÉDIANE des 20 derniers posts de
+ * l'auteur (lus d'un seul appel), bonus « débat » (partages + commentaires) ÷ vues ; 4 piliers éditoriaux ;
+ * hypothèses mesurées (iris_hypotheses, la mémoire évolutive) ; J+1/J+3/J+7 et tunnel réseaux → site dans le dossier.
  *
  * Budget : poste « veille » (2 $ par mois au plus, accord d'Hippolyte du 08/12). Environ 1,30 $ par mois prévus.
  * Neutralité : la veille sert la FORME (accroches, rythme, formats). Une vidéo d'un autre compte n'est jamais une source
@@ -60,11 +65,21 @@ const MOTS_TIKTOK = [
   "49.3", "premier ministre", "élection présidentielle", "vote assemblée", "réforme", "impôts france",
 ];
 const MOTS_INSTAGRAM = ["politique française", "présidentielle 2027", "assemblée nationale", "actu politique", "loi expliquée", "candidat 2027"];
+/** ratio = vues ÷ abonnés (signal de secours) ; outlier = vues ÷ médiane des 20 derniers posts de l'auteur (le vrai
+ *  signal d'anomalie, Iris 3.1 : un compte qui fait toujours 400 k n'a rien d'exceptionnel à 400 k). */
 const SEUILS = {
-  tiktok: { vues: 30_000, ratio: 3 },
-  instagram: { vues: 20_000, ratio: 2 },
+  tiktok: { vues: 30_000, ratio: 3, outlier: 3 },
+  instagram: { vues: 20_000, ratio: 2, outlier: 2.5 },
   ageJours: 10,
 };
+/** Les 4 piliers éditoriaux (cahier « Agent 01 » du 08/12) : chaque pépite, plan et post y est rattaché. */
+export const PILIERS = {
+  portefeuille: "Portefeuille et vie quotidienne : ce qu'une loi ou un budget change concrètement (montants, droits, dates)",
+  preuve_vote: "La preuve par le vote : une déclaration ou une actu confrontée aux votes réels (fiches députés/sénateurs du site)",
+  local: "Radar local et pouvoir citoyen : commune, budget local, pétitions qui montent, ce que chacun peut faire",
+  route_2027: "Route vers 2027 et coulisses du pouvoir : candidats, programmes, règles méconnues des institutions",
+} as const;
+const pilierDe = (x: unknown) => { const s = String(x ?? "").toLowerCase().replace(/[^a-z0-9_]/g, ""); return s in PILIERS ? s : null; };
 /** Notre propre compte (jamais une pépite) et pseudo TikTok (qg_etat « iris_nos_comptes » ou IRIS_TIKTOK). */
 const NOUS = { instagram: "lapolitiquecestsimple.fr", tiktok: process.env.IRIS_TIKTOK || "" };
 
@@ -93,16 +108,37 @@ async function motsDuJour(max = 3): Promise<string[]> {
 
 /* ─────────────────────────────── Chasse ─────────────────────────────── */
 
-type Candidate = VideoTrouvee & { requetes: string[]; origine: "recherche" | "suivi"; s?: number | null; ratio?: number | null; note?: number };
+type Candidate = VideoTrouvee & {
+  requetes: string[]; origine: "recherche" | "suivi"; s?: number | null; ratio?: number | null; note?: number;
+  outlier?: number | null; mediane_auteur?: number | null; debat?: number | null; velocite?: number | null;
+};
 
+const ageHeures = (v: { publie_le: string | null }) => (v.publie_le ? Math.max(0.5, (Date.now() - Date.parse(v.publie_le)) / 3600e3) : 120);
+
+/**
+ * Note de classement (Iris 3.1) = log10(vues) × √force × fraîcheur × bonus « débat » × bonus enregistrements.
+ *   force   : l'outlier (vues ÷ médiane de l'auteur) quand on l'a ; sinon le ratio vues ÷ abonnés, compté moitié
+ *             (moins sûr) ; pour un compte suivi, son écart S à sa normale.
+ *   débat   : (partages + commentaires) ÷ vues — en politique, ce qui fait réagir et circuler compte plus que le like.
+ *   fraîcheur (vélocité) : un post de moins de 24 h est encore en train de monter, son outlier est sous-estimé.
+ */
 function noteDe(v: Candidate): number {
   const vues = Math.max(1, v.vues ?? 1);
-  const ratio = v.ratio ?? (v.s != null ? Math.max(1, v.s * 2) : 1);
-  // Les vues comptent (log), le ratio compte davantage (racine, plafonné) : c'est le format qui a porté la vidéo.
-  const age = v.publie_le ? (Date.now() - Date.parse(v.publie_le)) / 864e5 : 5;
-  const fraicheur = age < 3 ? 1.15 : age < 7 ? 1 : 0.85;
-  const engagement = v.vues ? ((v.partages ?? 0) * 3 + (v.enregistrements ?? 0) * 3 + (v.commentaires ?? 0)) / v.vues : 0;
-  return Number((Math.log10(vues) * Math.sqrt(Math.min(ratio, 100)) * fraicheur * (1 + Math.min(engagement * 10, 0.5))).toFixed(3));
+  const force = v.outlier != null ? v.outlier
+    : v.s != null && v.origine === "suivi" ? Math.max(1, v.s * 2)
+    : v.ratio != null ? Math.max(1, v.ratio / 2) : 1.5;
+  const h = ageHeures(v);
+  const fraicheur = h < 24 ? 1.3 : h < 72 ? 1.15 : h < 168 ? 1 : 0.85;
+  const debat = v.vues ? ((v.partages ?? 0) + (v.commentaires ?? 0)) / v.vues : 0;
+  const garde = v.vues ? (v.enregistrements ?? 0) / v.vues : 0;
+  return Number((Math.log10(vues) * Math.sqrt(Math.min(force, 100)) * fraicheur * (1 + Math.min(debat * 20, 1)) * (1 + Math.min(garde * 10, 0.3))).toFixed(3));
+}
+
+/** Médiane des vues des 20 derniers posts de l'auteur, sans le post étudié (5 posts chiffrés au moins). */
+function medianeAuteur(publications: { post_id: string; vues: number | null; publie_le: string | null }[], sauf: string): number | null {
+  const v = publications.filter(p => p.post_id !== sauf && p.vues != null && p.vues > 0)
+    .sort((a, b) => String(b.publie_le ?? "").localeCompare(String(a.publie_le ?? ""))).slice(0, 20).map(p => Number(p.vues));
+  return v.length >= 5 ? mediane(v) : null;
 }
 
 async function chasse() {
@@ -139,28 +175,38 @@ async function chasse() {
     return enFrancais(v);
   }).sort((a, b) => (b.vues ?? 0) - (a.vues ?? 0));
 
-  // Abonnés manquants : lus pour les plus vues seulement (12 au plus par passage).
+  // Profil des auteurs des plus vues (14 au plus par passage) : UN appel rend les abonnés ET leurs 30 derniers posts
+  // (TikTok 0,0005 $, Instagram gratuit) → outlier = vues ÷ médiane de leurs 20 derniers posts.
   let profils = 0, usdProfils = 0;
-  const cache = new Map<string, number | null>();
+  const cache = new Map<string, { abonnes: number | null; publications: { post_id: string; vues: number | null; publie_le: string | null }[] }>();
   for (const v of prometteuses) {
-    if (v.auteur_abonnes != null || !v.auteur) continue;
+    if (!v.auteur) continue;
     const k = `${v.plateforme}:${v.auteur}`;
     if (!cache.has(k)) {
-      if (profils >= 12) continue;
+      if (profils >= 14) continue;
       profils++;
-      if (v.plateforme === "tiktok") { const r = await abonnesTikTok(v.auteur); usdProfils += r.usd; cache.set(k, r.abonnes); }
-      else cache.set(k, await abonnesInstagram(v.auteur));
+      const c = await lireCompte(v.plateforme, v.auteur);
+      usdProfils += c.usd;
+      if (c.ok) cache.set(k, { abonnes: c.abonnes, publications: c.publications });
+      else if (v.plateforme === "tiktok" && v.auteur_abonnes == null) { const r = await abonnesTikTok(v.auteur); usdProfils += r.usd; cache.set(k, { abonnes: r.abonnes, publications: [] }); }
+      else cache.set(k, { abonnes: v.plateforme === "instagram" && v.auteur_abonnes == null ? await abonnesInstagram(v.auteur) : null, publications: [] });
     }
-    v.auteur_abonnes = cache.get(k) ?? null;
+    const c = cache.get(k)!;
+    if (v.auteur_abonnes == null) v.auteur_abonnes = c.abonnes;
+    v.mediane_auteur = medianeAuteur(c.publications, v.post_id);
   }
   const retenues: Candidate[] = [];
   for (const v of prometteuses) {
+    const s = SEUILS[v.plateforme];
     v.ratio = v.auteur_abonnes ? Number(((v.vues ?? 0) / Math.max(v.auteur_abonnes, 1)).toFixed(2)) : null;
-    // Sans abonnés connus : seulement les très grosses vues (5 × le seuil), notées comme un ratio de 3.
-    if (v.ratio == null ? (v.vues ?? 0) >= SEUILS[v.plateforme].vues * 5 : v.ratio >= SEUILS[v.plateforme].ratio) {
-      v.note = noteDe({ ...v, ratio: v.ratio ?? 3 });
-      retenues.push(v);
-    }
+    v.outlier = v.mediane_auteur ? Number(((v.vues ?? 0) / Math.max(v.mediane_auteur, 1)).toFixed(2)) : null;
+    v.debat = v.vues ? Number((((v.partages ?? 0) + (v.commentaires ?? 0)) / v.vues).toFixed(4)) : null;
+    v.velocite = v.vues ? Math.round(v.vues / ageHeures(v)) : null;
+    // Outlier connu : c'est LUI qui décide. Sinon le ratio vues ÷ abonnés ; sinon seulement les très grosses vues.
+    const garde = v.outlier != null ? v.outlier >= s.outlier
+      : v.ratio != null ? v.ratio >= s.ratio
+      : (v.vues ?? 0) >= s.vues * 5;
+    if (garde) { v.note = noteDe(v); retenues.push(v); }
   }
 
   // Les posts exceptionnels des comptes suivis (déjà relevés et notés par iris-veille, gratuit).
@@ -198,6 +244,9 @@ async function chasse() {
       publie_le: v.publie_le, format: (v as any).format ?? (v.plateforme === "tiktok" ? "video" : "reel"), duree_s: v.duree_s, legende: v.legende.slice(0, 2200),
       miniature: v.miniature, vues: v.vues, likes: v.likes, commentaires: v.commentaires, partages: v.partages, enregistrements: v.enregistrements,
       ratio: v.ratio ?? null, s: v.s ?? null, note: v.note ?? null, origine: v.origine, requetes: v.requetes, vu_le: new Date().toISOString(),
+      outlier: v.outlier ?? null, mediane_auteur: v.mediane_auteur ?? null,
+      debat: v.debat ?? (v.vues ? Number((((v.partages ?? 0) + (v.commentaires ?? 0)) / v.vues).toFixed(4)) : null),
+      velocite: v.velocite ?? (v.vues ? Math.round(v.vues / ageHeures(v)) : null),
     };
     if (!deja.has(`${v.plateforme}:${v.post_id}`)) ligne.statut = "nouvelle";
     const { error } = await supabase.from("iris_pepites").upsert(ligne, { onConflict: "plateforme,post_id" });
@@ -230,7 +279,7 @@ async function chasse() {
   const echecs = recherches.filter(r => r.erreur && !r.n);
   await supabase.from("qg_etat").upsert({
     cle: "iris_chasse",
-    valeur: { le: new Date().toISOString(), dynamiques, recherches, trouvees: trouvees.size, prometteuses: prometteuses.length, retenues: retenues.length, preparees, profils, usd: Number(usd.toFixed(5)), tache, exemples_bruts: diag },
+    valeur: { le: new Date().toISOString(), dynamiques, recherches, trouvees: trouvees.size, prometteuses: prometteuses.length, retenues: retenues.length, avec_outlier: retenues.filter(v => v.outlier != null).length, preparees, profils, usd: Number(usd.toFixed(5)), tache, exemples_bruts: diag },
     maj_le: new Date().toISOString(),
   });
   console.log(`Chasse : ${recherches.length} recherches (${dynamiques.join(", ") || "aucun nom du jour"}), ${trouvees.size} vidéos vues, ${prometteuses.length} prometteuses, ${retenues.length} pépites, ${preparees} préparées, ${profils} profils lus, coût ${usd.toFixed(4)} $.`);
@@ -434,6 +483,50 @@ function aLAge(serie: Point[], age: number, cle: "vues" | "portee"): number | nu
   return meilleur ? Number(meilleur[cle]) : null;
 }
 
+/** Le point de la courbe le plus proche d'un âge (± 35 %), toutes mesures : J+1, J+3, J+7 et les hypothèses. */
+function pointA(serie: Point[], age: number): Point | null {
+  let meilleur: Point | null = null;
+  for (const p of serie) if (Math.abs(p.age_h - age) <= Math.max(0.6, age * 0.35) && (!meilleur || Math.abs(p.age_h - age) < Math.abs(meilleur.age_h - age))) meilleur = p;
+  return meilleur;
+}
+const resume = (p: Point | null) => p ? { age_h: Math.round(p.age_h), vues: p.vues, portee: p.portee ?? null, partages: p.partages, commentaires: p.commentaires, enregistrements: p.enregistrements, abonnements: p.abonnements ?? null } : null;
+
+/**
+ * Le tunnel réseaux → site → essai (liens de suivi ?via= du 02/12 et provenance Instagram/TikTok) : par réseau et
+ * par jour, visites, inscriptions, clics vers les offres, paiements. Sert à mesurer quel post AMÈNE du monde.
+ */
+async function tunnel(jours: number) {
+  const depuis = new Date(Date.now() - jours * 864e5).toISOString();
+  const lignes: any[] = [];
+  for (let page = 0; page < 20; page++) {
+    const { data, error } = await supabase.from("site_events").select("at, kind, name, via, referrer, session")
+      .gte("at", depuis).or("via.like.ig-%,via.like.tt-%,referrer.ilike.%instagram%,referrer.ilike.%tiktok%")
+      .order("at").range(page * 1000, page * 1000 + 999);
+    if (error) return { erreur: error.message.slice(0, 160) };
+    lignes.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  const reseau = (e: any) => (/^ig-/.test(e.via ?? "") || /instagram/i.test(e.referrer ?? "") ? "instagram" : "tiktok");
+  const parJour = new Map<string, any>();
+  for (const e of lignes) {
+    const k = `${String(e.at).slice(0, 10)}|${reseau(e)}`;
+    const j = parJour.get(k) ?? { jour: String(e.at).slice(0, 10), reseau: reseau(e), sessions: new Set<string>(), inscriptions: 0, clics_offres: 0, clics_paiement: 0, paiements: 0 };
+    if (e.kind === "vue" && e.session) j.sessions.add(e.session);
+    if (e.kind === "action" && e.name === "inscription") j.inscriptions++;
+    if (e.kind === "action" && e.name === "clic_offres") j.clics_offres++;
+    if (e.kind === "action" && e.name === "clic_paiement") j.clics_paiement++;
+    if (e.kind === "action" && e.name === "paiement_reussi") j.paiements++;
+    parJour.set(k, j);
+  }
+  const jours_ = [...parJour.values()].map(j => ({ ...j, sessions: j.sessions.size })).sort((a, b) => a.jour.localeCompare(b.jour));
+  // Visites venues du réseau dans les 48 h suivant une date (attribution approchée à un post).
+  const visites48 = (plateforme: string, debut: string) => {
+    const t0 = Date.parse(debut), t1 = t0 + 48 * 3600e3;
+    return new Set(lignes.filter(e => e.kind === "vue" && reseau(e) === plateforme && Date.parse(e.at) >= t0 && Date.parse(e.at) < t1).map(e => e.session)).size;
+  };
+  return { jours: jours_, visites48 };
+}
+
 async function direct() {
   const nous = await nosComptes();
   const depuis = Date.now() - 7 * 864e5;
@@ -483,6 +576,9 @@ async function direct() {
     }
   }
   const alertes = await alertesDirect();
+  // Les mesures « chez nous » (formats, hypothèses) suivent les courbes : recalculées à chaque passage, sans IA.
+  await recalculerFormats().catch(e => console.log(`Formats : ${(e as Error).message}`));
+  await recalculerHypotheses().catch(e => console.log(`Hypothèses : ${(e as Error).message}`));
   console.log(`Direct : ${ig} posts Instagram, ${tt} vidéos TikTok relevés, ${alertes} alerte(s), coût ${usd.toFixed(4)} $.`);
   await passage(AGENT, "ok", `Direct : ${ig + tt} posts suivis, ${alertes} alerte(s).`);
 }
@@ -519,10 +615,12 @@ async function alertesDirect(): Promise<number> {
 /* ─────────────────────────────── Dossier et enregistrement (pour Iris) ─────────────────────────────── */
 
 async function dossier() {
-  const { data: pretes } = await supabase.from("iris_pepites").select("id, plateforme, url, auteur, auteur_nom, auteur_abonnes, publie_le, format, duree_s, legende, vues, likes, commentaires, partages, enregistrements, ratio, s, note, origine, requetes, medias").eq("statut", "prete").order("note", { ascending: false }).limit(8);
-  const { data: analysees } = await supabase.from("iris_pepites").select("plateforme, url, auteur, ratio, format_iris, analyse_le, decomposition").eq("statut", "analysee").gte("analyse_le", new Date(Date.now() - 14 * 864e5).toISOString()).order("analyse_le", { ascending: false }).limit(20);
+  const { data: pretes } = await supabase.from("iris_pepites").select("id, plateforme, url, auteur, auteur_nom, auteur_abonnes, publie_le, format, duree_s, legende, vues, likes, commentaires, partages, enregistrements, ratio, outlier, mediane_auteur, debat, velocite, s, note, origine, requetes, medias").eq("statut", "prete").order("note", { ascending: false }).limit(8);
+  const { data: analysees } = await supabase.from("iris_pepites").select("plateforme, url, auteur, ratio, outlier, pilier, format_iris, analyse_le, decomposition").eq("statut", "analysee").gte("analyse_le", new Date(Date.now() - 14 * 864e5).toISOString()).order("analyse_le", { ascending: false }).limit(20);
   const { data: formats } = await supabase.from("iris_formats").select("slug, nom, description, recette, exemples, ratio_median, essais, score_chez_nous, statut, notes").order("exemples", { ascending: false });
-  const { data: nos } = await supabase.from("iris_nos_posts").select("plateforme, url, publie_le, format, format_iris, legende, dernier, alertes").gte("publie_le", new Date(Date.now() - 21 * 864e5).toISOString()).order("publie_le", { ascending: false });
+  const { data: hypotheses } = await supabase.from("iris_hypotheses").select("slug, enonce, pilier, variable, mesure, origine, statut, essais, effet, notes").order("maj_le", { ascending: false });
+  const { data: nos } = await supabase.from("iris_nos_posts").select("plateforme, post_id, url, publie_le, format, format_iris, pilier, cta, hypotheses, legende, dernier, serie, alertes").gte("publie_le", new Date(Date.now() - 21 * 864e5).toISOString()).order("publie_le", { ascending: false });
+  const t = await tunnel(21);
   const { data: ig } = await supabase.from("instagram_posts").select("media_id, permalink, format, publie_le, portee, vues, partages, enregistrements, abonnements, commentaires, score, legende").order("publie_le", { ascending: false }).limit(25);
   const { data: rap } = await supabase.from("iris_rapports").select("jour, texte").order("jour", { ascending: false }).limit(1).maybeSingle();
   const { data: chasse } = await supabase.from("qg_etat").select("valeur").eq("cle", "iris_chasse").maybeSingle();
@@ -530,9 +628,20 @@ async function dossier() {
   const json = JSON.stringify({
     jour: aujourdhui(),
     a_analyser: (pretes ?? []).map((p: any) => ({ ...p, legende: String(p.legende ?? "").slice(0, 800) })),
-    deja_analysees_14j: (analysees ?? []).map((a: any) => ({ plateforme: a.plateforme, url: a.url, auteur: a.auteur, ratio: a.ratio, format: a.format_iris, le: a.analyse_le, accroche: a.decomposition?.accroche ?? null })),
+    deja_analysees_14j: (analysees ?? []).map((a: any) => ({ plateforme: a.plateforme, url: a.url, auteur: a.auteur, ratio: a.ratio, outlier: a.outlier, pilier: a.pilier, format: a.format_iris, le: a.analyse_le, accroche: a.decomposition?.accroche ?? null, declencheur: a.decomposition?.declencheur ?? null })),
+    piliers: PILIERS,
     formats: formats ?? [],
-    nos_posts_21j: (nos ?? []).map((p: any) => ({ ...p, legende: String(p.legende ?? "").split("\n")[0].slice(0, 120) })),
+    hypotheses: hypotheses ?? [],
+    // Nos posts : J+1, J+3, J+7 lus sur la courbe ; visites du site venues du même réseau dans les 48 h (approché).
+    nos_posts_21j: (nos ?? []).map((p: any) => {
+      const { serie, ...reste } = p;
+      return {
+        ...reste, legende: String(p.legende ?? "").split("\n")[0].slice(0, 120),
+        j1: resume(pointA(serie ?? [], 24)), j3: resume(pointA(serie ?? [], 72)), j7: resume(pointA(serie ?? [], 168)),
+        visites_site_48h: "visites48" in t && p.publie_le ? t.visites48(p.plateforme, p.publie_le) : null,
+      };
+    }),
+    tunnel_21j: "jours" in t ? t.jours : t,
     instagram_25_derniers: (ig ?? []).map((p: any) => ({ ...p, legende: String(p.legende ?? "").split("\n")[0].slice(0, 120) })),
     rapport_veille_du_jour: rap ? { jour: rap.jour, texte: String(rap.texte ?? "").slice(0, 3000) } : null,
     derniere_chasse: { le: c.le, mots: (c.recherches ?? []).map((r: any) => `${r.plateforme}:${r.motcle}=${r.n}`), retenues: c.retenues, usd: c.usd },
@@ -549,7 +658,11 @@ const slugDe = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
  *                  "accroche": "…", "deroule": ["0-3 s : …"], "rythme": "…", "texte_ecran": "…", "voix_visage": "…", "duree_s": 45,
  *                  "cta": "…", "pourquoi": [{ "hypothese": "…", "confiance": "faible|moyenne|forte" }], "a_notre_sauce": "…" }],
  *   "formats": [{ "slug": "…", "nom": "…", "description": "…", "recette": {…}, "statut": "observe|a_tester|en_test|gagnant|abandonne", "notes": "…" }],
- *   "nos_posts": [{ "plateforme": "instagram|tiktok", "post_id" | "url": "…", "format": "<slug>" }] }
+ *   "hypotheses": [{ "slug", "enonce", "pilier", "variable", "mesure": "vues_48h|partages|commentaires|enregistrements|debat|visites",
+ *                    "origine", "statut": "a_tester|en_test|abandonnee", "notes" }],
+ *   "nos_posts": [{ "plateforme": "instagram|tiktok", "post_id" | "url": "…", "format": "<slug>", "pilier", "cta", "hypotheses": ["<slug>"] }] }
+ * Analyses (Iris 3.1) : en plus, "pilier", "declencheur" (portefeuille, indignation, surprise institutionnelle, curiosité
+ * locale, opposition, identification…), "raison_partage" (pourquoi on l'envoie / on commente), "hypotheses_test".
  */
 async function enregistrer(fichier: string) {
   const j = JSON.parse(readFileSync(fichier, "utf8"));
@@ -571,20 +684,86 @@ async function enregistrer(fichier: string) {
     if (x.ecarter) { await supabase.from("iris_pepites").update({ statut: "ecartee", decomposition: { raison_ecart: x.raison_ecart ?? null }, analyse_par: IRIS, analyse_le: new Date().toISOString() }).eq("id", x.id); e++; continue; }
     const slug = x.format ? slugDe(x.format) : null;
     const { id, format, ...decomposition } = x;
-    const { error } = await supabase.from("iris_pepites").update({ statut: "analysee", decomposition, format_iris: slug, analyse_par: IRIS, analyse_le: new Date().toISOString() }).eq("id", id);
+    const { error } = await supabase.from("iris_pepites").update({ statut: "analysee", decomposition, format_iris: slug, pilier: pilierDe(x.pilier), analyse_par: IRIS, analyse_le: new Date().toISOString() }).eq("id", id);
     if (error) throw new Error(`iris_pepites ${id} : ${error.message}`);
     a++;
   }
+  // Hypothèses : Iris les crée et peut les passer en test ou les abandonner ; « validee » / « invalidee » viennent
+  // UNIQUEMENT de la mesure (recalculerHypotheses).
+  let h = 0;
+  for (const x of (j.hypotheses ?? []) as any[]) {
+    const slug = slugDe(x.slug || x.enonce || "");
+    if (!slug || !x.enonce) continue;
+    const ligne: Record<string, unknown> = { slug, enonce: String(x.enonce).slice(0, 400), maj_le: new Date().toISOString() };
+    if (x.pilier) ligne.pilier = pilierDe(x.pilier);
+    if (x.variable) ligne.variable = String(x.variable).slice(0, 300);
+    if (["vues_48h", "partages", "commentaires", "enregistrements", "debat", "visites"].includes(x.mesure)) ligne.mesure = x.mesure;
+    if (x.origine) ligne.origine = String(x.origine).slice(0, 200);
+    if (["a_tester", "en_test", "abandonnee"].includes(x.statut)) ligne.statut = x.statut;
+    if (x.notes) ligne.notes = String(x.notes).slice(0, 2000);
+    const { error } = await supabase.from("iris_hypotheses").upsert(ligne, { onConflict: "slug" });
+    if (error) throw new Error(`iris_hypotheses ${slug} : ${error.message}`);
+    h++;
+  }
   for (const x of (j.nos_posts ?? []) as any[]) {
-    const slug = x.format ? slugDe(x.format) : null;
-    if (!slug) continue;
-    let q = supabase.from("iris_nos_posts").update({ format_iris: slug });
+    const maj: Record<string, unknown> = {};
+    if (x.format) maj.format_iris = slugDe(x.format);
+    if (x.pilier && pilierDe(x.pilier)) maj.pilier = pilierDe(x.pilier);
+    if (x.cta) maj.cta = String(x.cta).slice(0, 200);
+    if (Array.isArray(x.hypotheses)) maj.hypotheses = x.hypotheses.map((s: unknown) => slugDe(String(s))).filter(Boolean);
+    if (!Object.keys(maj).length) continue;
+    let q = supabase.from("iris_nos_posts").update(maj);
     q = x.post_id ? q.eq("post_id", String(x.post_id)) : q.eq("url", String(x.url ?? ""));
     const { data } = await q.select("id");
     n += data?.length ?? 0;
   }
   await recalculerFormats();
-  console.log(`Enregistré : ${a} analyse(s), ${e} écartée(s), ${f} format(s), ${n} de nos posts rattachés.`);
+  await recalculerHypotheses();
+  console.log(`Enregistré : ${a} analyse(s), ${e} écartée(s), ${f} format(s), ${h} hypothèse(s), ${n} de nos posts rattachés.`);
+}
+
+/**
+ * La boucle d'apprentissage MESURÉE : pour chaque hypothèse, nos posts qui la testent sont comparés à notre médiane
+ * (même plateforme, même famille vidéo/image) sur la mesure choisie, à 48 h. Effet = médiane des rapports.
+ *   validée   : 2 essais au moins et effet ≥ 1,25      invalidée : 2 essais et effet ≤ 0,75, ou 3 essais et ≤ 0,9
+ * Iris n'écrit jamais ces deux statuts : elle lit le résultat et l'applique (playbook, contenu.md).
+ */
+async function recalculerHypotheses() {
+  const { data: hyps } = await supabase.from("iris_hypotheses").select("slug, mesure, statut");
+  if (!hyps?.length) return;
+  const { data: nos } = await supabase.from("iris_nos_posts").select("plateforme, post_id, url, format, publie_le, hypotheses, serie, dernier");
+  const t = (hyps as any[]).some(x => x.mesure === "visites") ? await tunnel(60) : null;
+  const fam = (p: any) => (p.format === "reel" || p.format === "video" ? "video" : "image");
+  const valeur = (p: any, mesure: string): number | null => {
+    const pt = pointA(p.serie ?? [], 48) ?? (p.dernier?.age_h >= 48 ? p.dernier : null);
+    if (mesure === "visites") return t && "visites48" in t && p.publie_le ? t.visites48(p.plateforme, p.publie_le) : null;
+    if (!pt) return null;
+    const base = p.plateforme === "instagram" && p.format !== "reel" ? pt.portee : pt.vues;
+    if (mesure === "vues_48h") return base ?? null;
+    if (!base) return null;
+    const x = mesure === "partages" ? pt.partages : mesure === "commentaires" ? pt.commentaires : mesure === "enregistrements" ? pt.enregistrements
+      : (pt.partages ?? 0) + (pt.commentaires ?? 0);
+    return x == null ? null : x / base;   // un TAUX : on compare des posts de tailles différentes
+  };
+  for (const hy of hyps as any[]) {
+    if (hy.statut === "abandonnee") continue;
+    const medianes = new Map<string, number>();
+    for (const pl of ["instagram", "tiktok"]) for (const fa of ["video", "image"]) {
+      const v = (nos ?? []).filter((p: any) => p.plateforme === pl && fam(p) === fa).map((p: any) => valeur(p, hy.mesure)).filter((x): x is number => x != null && x > 0);
+      if (v.length >= 3) medianes.set(`${pl}:${fa}`, mediane(v));
+    }
+    const essais = (nos ?? []).filter((p: any) => (p.hypotheses ?? []).includes(hy.slug)).map((p: any) => {
+      const v = valeur(p, hy.mesure), m = medianes.get(`${p.plateforme}:${fam(p)}`);
+      return { plateforme: p.plateforme, url: p.url, publie_le: p.publie_le, valeur: v, rapport: v != null && m ? Number((v / m).toFixed(2)) : null };
+    });
+    const r = essais.map(x => x.rapport).filter((x): x is number => x != null);
+    const effet = r.length ? Number(mediane(r).toFixed(2)) : null;
+    let statut = hy.statut;
+    if (effet != null && r.length >= 2 && effet >= 1.25) statut = "validee";
+    else if (effet != null && ((r.length >= 2 && effet <= 0.75) || (r.length >= 3 && effet <= 0.9))) statut = "invalidee";
+    else if (essais.length && ["a_tester", "validee", "invalidee"].includes(statut)) statut = "en_test";
+    await supabase.from("iris_hypotheses").update({ essais, effet, statut, maj_le: new Date().toISOString() }).eq("slug", hy.slug);
+  }
 }
 
 /** Exemples et ratio médian (chez les autres) ; essais et score chez nous (vues à 48 h rapportées à notre médiane). */
@@ -621,7 +800,7 @@ async function recalculerFormats() {
 async function main() {
   if (ARG("--dossier")) return dossier();
   if (ARG("--enregistrer")) { const f = VAL("--enregistrer"); if (!f) throw new Error("--enregistrer <fichier.json>"); return enregistrer(f); }
-  if (ARG("--formats")) return recalculerFormats();
+  if (ARG("--formats")) { await recalculerFormats(); return recalculerHypotheses(); }
   if (ARG("--direct")) return direct();
   if (ARG("--chasse")) return chasse();
   console.log("Usage : iris-chasse.ts --chasse | --direct | --dossier | --enregistrer <fichier.json> | --formats");
