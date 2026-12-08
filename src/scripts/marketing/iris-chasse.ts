@@ -315,6 +315,13 @@ async function preparer(p: any, videoDirecte: string | null): Promise<Record<str
         const deroule = Array.from({ length: 12 }, (_, i) => Number((Math.min(4, d * 0.1) + (d - Math.min(4, d * 0.1)) * (i + 0.5) / 12).toFixed(1)));
         if (planche(video, accroche, 4, 2, "accroche", dossier)) medias.accroche = await envoyer(`${base}/accroche.jpg`, join(dossier, "accroche.jpg"));
         if (planche(video, deroule, 4, 3, "deroule", dossier)) medias.deroule = await envoyer(`${base}/deroule.jpg`, join(dossier, "deroule.jpg"));
+        // La miniature des CDN TikTok répond souvent 403 : la couverture est alors tirée de la vidéo (image à 1 s).
+        if (!String(medias.couverture ?? "").includes("/storage/v1/")) {
+          try {
+            execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", String(Math.min(1, d / 2)), "-i", video, "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "3", join(dossier, "couverture.jpg")], { stdio: "ignore", timeout: 60_000 });
+            medias.couverture = await envoyer(`${base}/couverture.jpg`, join(dossier, "couverture.jpg")) ?? medias.couverture;
+          } catch { /* on garde le lien d'origine */ }
+        }
         const c = coupes(video);
         if (c != null) { medias.coupes = c; medias.coupes_par_s = Number((c / Math.max(d, 1)).toFixed(2)); }
       } else medias.erreur = "vidéo non téléchargée (planches impossibles) : couverture et légende seulement";
@@ -467,6 +474,8 @@ async function direct() {
           tt++;
         }
         await supabase.from("qg_etat").upsert({ cle: "iris_direct_tiktok", valeur: { le: new Date().toISOString(), dernier_post: dernierPost, abonnes: c.abonnes, pseudo: nous.tiktok }, maj_le: new Date().toISOString() });
+      } else if (/402|insufficient|budget|réseau|pas de jeton/i.test("raison" in c ? c.raison : "")) {
+        console.log(`Direct TikTok : ${"raison" in c ? c.raison : "?"} (solde Treg ou budget : on réessaiera).`);
       } else if (!v.introuvable_signale) {
         await noter({ agent: AGENT, equipe: "marketing", genre: "attention", message: `Iris ne trouve pas notre compte TikTok « @${nous.tiktok} » (${"raison" in c ? c.raison : "?"}). Donne-moi le bon pseudo (le suivi en direct de TikTok attend).` });
         await supabase.from("qg_etat").upsert({ cle: "iris_direct_tiktok", valeur: { ...v, le: new Date().toISOString(), introuvable_signale: true, erreur: "raison" in c ? c.raison : null }, maj_le: new Date().toISOString() });
