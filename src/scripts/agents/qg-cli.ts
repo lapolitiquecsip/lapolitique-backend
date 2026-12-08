@@ -43,6 +43,21 @@ async function main() {
     const [valides, revoir] = await Promise.all([aExecuter(agent, opt("action")), aRevoir(agent)]);
     const f = (d: any) => ({ id: d.id, action: d.action, titre: d.titre, cle: d.cle, consigne: d.commentaire ?? null, apercu: d.apercu });
     console.log(JSON.stringify({ valides: valides.map(f), a_revoir: revoir.map(f) }, null, 1));
+  } else if (cmd === "retours") {
+    // 08/12/2026 (Hippolyte : « chaque agent doit apprendre de ses erreurs tout seul ») : ce qu'Hippolyte a refusé,
+    // fait modifier ou commenté sur les demandes de cet agent, et ses consignes permanentes données sur WhatsApp
+    // (mémoire du co-CEO). À lire au début de chaque tâche ; chaque retour devient une leçon dans ~/lpcs/lecons/<agent>.md.
+    const agent = opt("agent")!;
+    const depuis = new Date(Date.now() - Number(opt("jours") ?? 7) * 864e5).toISOString();
+    const { data: d } = await supabase.from("qg_demandes").select("id, action, titre, statut, commentaire, decide_le")
+      .eq("agent", agent).in("statut", ["refusee", "a_modifier", "validee", "executee"]).gte("decide_le", depuis).order("decide_le", { ascending: false }).limit(60);
+    const { data: m } = await supabase.from("qg_etat").select("valeur").eq("cle", "cerveau_memoire").maybeSingle();
+    console.log(JSON.stringify({
+      consignes_permanentes_hippolyte: (m?.valeur as any)?.notes ?? [],
+      refusees_ou_a_modifier: (d ?? []).filter(x => ["refusee", "a_modifier"].includes(x.statut)),
+      commentees: (d ?? []).filter(x => ["validee", "executee"].includes(x.statut) && x.commentaire),
+      validees_sans_commentaire: (d ?? []).filter(x => ["validee", "executee"].includes(x.statut) && !x.commentaire).length,
+    }, null, 1));
   } else if (cmd === "executee" || cmd === "echec") {
     const { data: d } = await supabase.from("qg_demandes").select("*").eq("id", args[1]).maybeSingle();
     if (!d) throw new Error(`demande ${args[1]} introuvable`);

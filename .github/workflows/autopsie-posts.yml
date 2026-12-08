@@ -1,0 +1,25 @@
+name: Autopsie des posts Instagram (Iris)
+
+# Chaque matin (08/12/2026, demande d'Hippolyte) : les posts de 2 à 10 jours qui sortent du lot (en dessous ou
+# au-dessus de la médiane de leur format) partent chez Iris (Claude, serveur) qui explique pourquoi et écrit les leçons
+# dans ~/lpcs/lecons/contenu.md ; le dimanche, 3 stratégies de croissance à valider. Ici : lecture seule, 0 €.
+on:
+  schedule:
+    - cron: "15 8 * * *"   # 9 h 15 à Paris, après le relevé des statistiques de la nuit
+  workflow_dispatch:
+
+concurrency:
+  group: autopsie-posts
+  cancel-in-progress: false
+
+jobs:
+  autopsie:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-data-job
+      - run: npx tsx src/scripts/agents/autopsie-posts.ts
