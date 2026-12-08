@@ -468,8 +468,8 @@ async function direct() {
         }
         await supabase.from("qg_etat").upsert({ cle: "iris_direct_tiktok", valeur: { le: new Date().toISOString(), dernier_post: dernierPost, abonnes: c.abonnes, pseudo: nous.tiktok }, maj_le: new Date().toISOString() });
       } else if (!v.introuvable_signale) {
-        await noter({ agent: AGENT, equipe: "marketing", genre: "attention", message: `Iris ne trouve pas notre compte TikTok « @${nous.tiktok} » (${c.raison}). Donne-moi le bon pseudo (le suivi en direct de TikTok attend).` });
-        await supabase.from("qg_etat").upsert({ cle: "iris_direct_tiktok", valeur: { ...v, le: new Date().toISOString(), introuvable_signale: true, erreur: c.raison }, maj_le: new Date().toISOString() });
+        await noter({ agent: AGENT, equipe: "marketing", genre: "attention", message: `Iris ne trouve pas notre compte TikTok « @${nous.tiktok} » (${"raison" in c ? c.raison : "?"}). Donne-moi le bon pseudo (le suivi en direct de TikTok attend).` });
+        await supabase.from("qg_etat").upsert({ cle: "iris_direct_tiktok", valeur: { ...v, le: new Date().toISOString(), introuvable_signale: true, erreur: "raison" in c ? c.raison : null }, maj_le: new Date().toISOString() });
       }
     }
   }
