@@ -23,7 +23,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 75
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -44,7 +44,7 @@ jobs:
       - id: textes_senat
         run: npm run automation:senate
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 25   # ~13 min d'habitude (mesuré du 04 au 05/12)
       # Amendements du Sénat (archive AMELI > 250 Mo, téléchargée seulement quand elle change)
       - id: amendements_senat
         run: npm run automation:senate:amendments
