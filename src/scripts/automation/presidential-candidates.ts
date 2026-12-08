@@ -385,6 +385,16 @@ export async function syncPresidentialCandidates() {
     try {
       const wiki = await wikipediaData(row.full_name);
       if (!wiki.extract) continue;
+      // 08/12/2026 : l'article est cherché par le NOM seul → risque d'homonyme (« Jean-François Legendre » = un sculpteur
+      // né en 1796, « Benoît Mathieu » = un chercheur). On n'utilise l'article que s'il parle bien de CE candidat :
+      // la présidentielle, 2027 ou son parti y figurent. Sinon la fiche attend une bio rédigée à la main (Gustave).
+      const platW = (t: string) => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+      const texteW = platW(wiki.extract), parti = platW(String((row as any).party ?? ""));
+      const lePartiCompte = parti.length > 3 && !/sans etiquette|divers|independant/.test(parti);
+      if (!/presidentielle|2027/.test(texteW) && !(lePartiCompte && texteW.includes(parti))) {
+        console.warn(`[Presidential] Article Wikipédia « ${row.full_name} » non relié au candidat (homonyme possible) : bio non générée.`);
+        continue;
+      }
       const bio = await structureBio(row.full_name, wiki.extract);
       if (!bio) continue;
       await enrichWebPositions(row.full_name, (row as any).party, bio);
