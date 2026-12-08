@@ -13,6 +13,12 @@ const series = {
   eco_dette: "010777608",
   fin_dette_md: "010777616",
 };
+const eurostatSeries = {
+  eu_dette: ["gov_10dd_edpt1", "na_item=GD&sector=S13&unit=PC_GDP"],
+  eu_depense: ["gov_10a_main", "na_item=TE&sector=S13&unit=PC_GDP"],
+  eu_prelevements: ["gov_10a_main", "na_item=TR&sector=S13&unit=PC_GDP"],
+  eu_chomage: ["une_rt_a", "unit=PC_ACT&sex=T&age=Y15-74"],
+};
 const indicatorsWorkflow = "politique-pour-tous/update-indicators.yml";
 
 type Schedule = { hour: number; minute: number; weekday?: number; day?: number };
@@ -83,14 +89,44 @@ async function officialObservations() {
     const obs = row.Obs?.[0];
     const value = Number(obs?.OBS_VALUE);
     if (obs?.TIME_PERIOD && String(obs.OBS_VALUE ?? "").trim() && Number.isFinite(value)) {
-      result.set(row.IDBANK, { period: obs.TIME_PERIOD, value });
+      result.set(row.IDBANK, { period: String(obs.TIME_PERIOD), value });
     }
   }
   if (!result.size) throw new Error("aucune observation exploitable");
   return result;
 }
 
-async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>) {
+async function eurostatObservations() {
+  const results = new Map<string, Observation>();
+  await Promise.all(Object.entries(eurostatSeries).map(async ([code, [dataset, filters]]) => {
+    try {
+      const url = `https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/${dataset}?format=JSON&geo=FR&lastTimePeriod=10&${filters}`;
+      const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const timeIndex = (data.dimension?.time?.category?.index ?? {}) as Record<string, number>;
+      // Les autres dimensions doivent être réduites à une seule modalité.
+      if (!Array.isArray(data.id) || !Array.isArray(data.size) || data.id.length !== data.size.length
+          || !data.id.includes("time") || data.id.some((id: string, index: number) => id !== "time" && data.size[index] !== 1)) {
+        throw new Error("dimensions inattendues");
+      }
+      for (const period of Object.keys(timeIndex).sort().reverse()) {
+        const value = data.value?.[timeIndex[period]];
+        if (typeof value !== "number" || !Number.isFinite(value)) continue;
+        const rounded = Number(value.toFixed(1));
+        results.set(code, { period, value: rounded });
+        console.log(`indicators.${code} — Eurostat ${dataset} : ${rounded} (${period})`);
+        return;
+      }
+      throw new Error("aucune valeur française exploitable");
+    } catch (error) {
+      warn(`indicators.${code} — Eurostat ${dataset} indisponible (${(error as Error).message})`);
+    }
+  }));
+  return results;
+}
+
+async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>, eurostat: Map<string, Observation>) {
   const { data: rows, error } = await db.from("indicators")
     .select("code,label,value,unit,period,source,updated_at")
     .order("code");
@@ -99,24 +135,25 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
     return;
   }
   const present = new Set(rows.map(row => row.code));
-  for (const code of Object.keys(series)) {
+  for (const code of [...Object.keys(series), ...Object.keys(eurostatSeries)]) {
     if (!present.has(code)) warn(`indicators.${code} — série attendue absente`);
   }
   for (const row of rows) {
     const id = Object.hasOwn(series, row.code) ? series[row.code as keyof typeof series] : undefined;
-    const source = id ? official.get(id) : undefined;
+    const provider = id ? "INSEE" : Object.hasOwn(eurostatSeries, row.code) ? "Eurostat" : null;
+    const source = id ? official.get(id) : eurostat.get(row.code);
     const label = `indicators.${row.code} (${indicatorsWorkflow})`;
     const detail = `${label} — ${row.label} : ${row.value} ${row.unit} (${row.period}), ${row.source}`;
-    if (!id) {
+    if (!provider) {
       console.log(`${detail} — comparaison automatique à couvrir`);
     } else if (!source) {
-      warn(`${detail} — observation INSEE indisponible`);
+      warn(`${detail} — observation ${provider} indisponible`);
     } else if (row.period !== source.period) {
-      warn(`${detail} — période différente de l’INSEE (${source.period}, ${source.value})`);
-    } else if (row.value == null || Math.abs(Number(row.value) - source.value) > 1e-8) {
-      warn(`${detail} — valeur INSEE : ${source.value}`);
+      warn(`${detail} — période différente de la source ${provider} (${source.period}, ${source.value})`);
+    } else if (row.value == null || !Number.isFinite(Number(row.value)) || Math.abs(Number(row.value) - source.value) > 1e-8) {
+      warn(`${detail} — valeur ${provider} : ${source.value}`);
     } else {
-      console.log(`${detail} — conforme à l’INSEE`);
+      console.log(`${detail} — conforme à la source ${provider}`);
     }
     checkFreshness(label, row.updated_at, indicatorSchedule);
   }
@@ -162,10 +199,11 @@ async function auditSocialHousing(db: SupabaseClient) {
 }
 
 async function main() {
-  const official = await officialObservations().catch((error: Error) => {
+  const insee = officialObservations().catch((error: Error) => {
     warn(`INSEE BDM — lecture indisponible (${error.message})`);
     return new Map<string, Observation>();
   });
+  const [official, eurostat] = await Promise.all([insee, eurostatObservations()]);
   for (const [code, id] of Object.entries(series)) {
     const point = official.get(id);
     console.log(`indicators.${code} — série INSEE ${id} : ${point ? `${point.value} (${point.period})` : "indisponible"}`);
@@ -180,7 +218,7 @@ async function main() {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(15_000) }) },
   });
-  await Promise.all([auditIndicators(db, official), auditSocialHousing(db), ...checks.map(check => auditTable(db, check))]);
+  await Promise.all([auditIndicators(db, official, eurostat), auditSocialHousing(db), ...checks.map(check => auditTable(db, check))]);
 }
 
 main().then(() => { if (alert) process.exitCode = 1; }).catch(() => {
