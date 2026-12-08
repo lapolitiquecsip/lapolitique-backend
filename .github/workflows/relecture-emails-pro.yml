@@ -1,0 +1,26 @@
+name: Relecture des e-mails Pro (Edgar)
+
+# Chaque matin (08/12/2026, demande d'Hippolyte) : les e-mails de contenu partis vers les membres Pro ces dernières 24 h
+# sont confiés à Edgar (rédacteur en chef, Claude) : véracité fait par fait, intérêt pour CE membre, valeur ajoutée,
+# propositions d'amélioration. Le script ne fait que lire (Resend + profils) et déposer une tâche : 0 €, aucune IA ici.
+on:
+  schedule:
+    - cron: "45 6 * * *"   # 07 h 45 à Paris, après les récapitulatifs du soir et de la nuit
+  workflow_dispatch:
+
+concurrency:
+  group: relecture-emails-pro
+  cancel-in-progress: false
+
+jobs:
+  relire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-data-job
+      - run: npx tsx src/scripts/agents/relecture-emails-pro.ts
