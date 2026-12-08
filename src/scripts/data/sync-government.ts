@@ -3,7 +3,9 @@ import { OFFICIAL_SOURCES, runIngestion, sha256, upsertInChunks } from "../../li
 import { supabase } from "../../config/supabase.js";
 
 const source = { ...OFFICIAL_SOURCES.find(item => item.slug === "budget-etat")!, slug: "dila-government", domain: "government", producer: "DILA", datasetName: "Protocole du Gouvernement", datasetUrl: "https://www.data.gouv.fr/datasets/protocole-du-gouvernement", expectedFrequency: "1 day" };
-const text = (value: any): string => typeof value === "string" ? value.trim() : value?.["#text"] ? String(value["#text"]).trim() : "";
+// Les espaces sont normalisés : le XML DILA coupe des libellés par <?Pub _newline?> (voir plus bas).
+const clean = (value: string) => value.replace(/\s+/g, " ").trim();
+const text = (value: any): string => typeof value === "string" ? clean(value) : value?.["#text"] ? clean(String(value["#text"])) : "";
 const dateFromCompact = (value: string) => `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
 
 await runIngestion({ domain: "government", jobName: "sync-government", source }, async ({ dryRun }) => {
@@ -14,7 +16,10 @@ await runIngestion({ domain: "government", jobName: "sync-government", source },
   if (!resource) throw new Error("Government XML resource is unavailable");
   const xmlResponse = await fetch(resource.url, { signal: AbortSignal.timeout(60_000) });
   if (!xmlResponse.ok) throw new Error(`Government XML failed: HTTP ${xmlResponse.status}`);
-  const parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_" }).parse(await xmlResponse.text());
+  const parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@_" }).parse(
+    // Le XML DILA coupe certains noms de ministère par l'instruction <?Pub _newline?> ; le parseur la supprimait avec
+    // l'espace voisin (« biodiversitéet », « familles,de »). On la remplace par un espace avant l'analyse.
+    (await xmlResponse.text()).replace(/<\?Pub\s+_newline\s*\?>/g, " "));
   const governments = Array.isArray(parsed.Gouvernements?.Gouvernement) ? parsed.Gouvernements.Gouvernement : [parsed.Gouvernements?.Gouvernement].filter(Boolean);
   const latest = governments.sort((a: any, b: any) => String(b["@_date"]).localeCompare(String(a["@_date"])))[0];
   if (!latest?.["@_date"] || !/^\d{8}$/.test(latest["@_date"])) throw new Error("Government XML date is invalid");
