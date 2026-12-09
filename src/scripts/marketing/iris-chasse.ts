@@ -598,10 +598,11 @@ async function direct() {
     }
   }
   const alertes = await alertesDirect();
+  const retours = await retoursPosts().catch(e => { console.log(`Retours : ${(e as Error).message}`); return 0; });
   // Les mesures « chez nous » (formats, hypothèses) suivent les courbes : recalculées à chaque passage, sans IA.
   await recalculerFormats().catch(e => console.log(`Formats : ${(e as Error).message}`));
   await recalculerHypotheses().catch(e => console.log(`Hypothèses : ${(e as Error).message}`));
-  console.log(`Direct : ${ig} posts Instagram, ${tt} vidéos TikTok relevés, ${alertes} alerte(s), coût ${usd.toFixed(4)} $.`);
+  console.log(`Direct : ${ig} posts Instagram, ${tt} vidéos TikTok relevés, ${alertes} alerte(s), ${retours} retour(s), coût ${usd.toFixed(4)} $.`);
   await passage(AGENT, "ok", `Direct : ${ig + tt} posts suivis, ${alertes} alerte(s).`);
 }
 
@@ -638,6 +639,78 @@ async function alertesDirect(): Promise<number> {
     n++;
   }
   return n;
+}
+
+/* ─────────────────────────────── Retour sur CHAQUE post (09/12) ─────────────────────────────── */
+// Hippolyte, 09/12 : « des retours en temps réel sur la stratégie : ce post n'a pas marché, quoi améliorer pour la
+// prochaine fois, et que ça auto-apprenne au fur et à mesure des posts ». À 24 h puis 48 h, chaque post est mesuré face
+// à NOS posts au même âge (même plateforme, même famille) — sans IA ; à 48 h, Iris écrit le retour (pourquoi, à
+// améliorer, à garder, leçon) avec `--retour` : WhatsApp, DAEDALUS, carnet contenu.md, playbook, leçons d'Edgar et Rose.
+const VERDICT_RETOUR = (r: number | null) => r == null ? "sans_repere" : r >= 1.3 ? "marche" : r <= 0.7 ? "ne_marche_pas" : "normal";
+
+async function retoursPosts(): Promise<number> {
+  const { data } = await supabase.from("iris_nos_posts").select("*").gte("publie_le", new Date(Date.now() - 60 * 864e5).toISOString()).order("publie_le", { ascending: false });
+  const posts = (data ?? []) as any[];
+  const famille = (x: any) => (x.format === "reel" || x.format === "video" ? "video" : "image");
+  let n = 0;
+  for (const p of posts) {
+    const d: Point | null = p.dernier;
+    if (!d) continue;
+    const retour = { ...(p.retour ?? {}) };
+    let change = false;
+    for (const age of [24, 48]) {
+      const k = `h${age}`;
+      if (retour[k] || d.age_h < age || d.age_h > age + 30) continue;
+      const cle: "vues" | "portee" = p.plateforme === "instagram" && p.format !== "reel" ? "portee" : "vues";
+      const pt = pointA(p.serie ?? [], age) ?? d;
+      const valeur = pt[cle] ?? null;
+      const refs = posts.filter(x => x.id !== p.id && x.plateforme === p.plateforme && famille(x) === famille(p) && Date.parse(x.publie_le) < Date.parse(p.publie_le))
+        .map(x => aLAge(x.serie ?? [], age, cle)).filter((v): v is number => v != null && v > 0);
+      const ref = refs.length >= 3 ? mediane(refs) : null;
+      const ratio = valeur != null && ref ? Number((valeur / ref).toFixed(2)) : null;
+      retour[k] = { le: new Date().toISOString(), age_h: Math.round(pt.age_h), mesure: cle, valeur, normale: ref, ratio, verdict: VERDICT_RETOUR(ratio), comparaisons: refs.length,
+        partages: pt.partages ?? null, enregistrements: pt.enregistrements ?? null, commentaires: pt.commentaires ?? null, abonnements: pt.abonnements ?? null };
+      change = true;
+      if (age === 48) {
+        const quoi = cle === "portee" ? "comptes touchés" : "vues";
+        const v = retour[k];
+        await supabase.from("qg_taches").insert({
+          agent: IRIS, donnee_par: "iris-retours",
+          consigne: `RETOUR 48 H (partie I de ta consigne) sur notre ${p.plateforme} ${p.format} « ${(p.legende ?? "").split("\n")[0].slice(0, 100)} » (${p.url ?? p.post_id}) : ${valeur ?? "?"} ${quoi} à 48 h, ${ratio != null ? `×${ratio} notre normale au même âge (${Math.round(ref!)} , ${refs.length} posts)` : "pas encore assez de posts comparables"} ; ${v.partages ?? "?"} partages, ${v.enregistrements ?? "?"} enregistrements, ${v.commentaires ?? "?"} commentaires. Regarde le post (accroche, couverture, sujet, format, heure, légende), compare-le à nos meilleurs et à la niche, puis \`npx tsx src/scripts/marketing/iris-chasse.ts --retour <fichier.json>\` avec { "plateforme", "post_id", "verdict", "pourquoi", "a_ameliorer": ["…la prochaine fois…"], "garder": ["…"], "lecon": "une règle ou null" }. La leçon va aussi dans ~/lpcs/lecons/contenu.md (hypothèse si un seul post) et, si elle change la stratégie, dans le playbook.`,
+          parametres: { origine: "retour-48h", plateforme: p.plateforme, post_id: p.post_id, url: p.url, retour: v },
+        });
+      }
+    }
+    if (change) { await supabase.from("iris_nos_posts").update({ retour }).eq("id", p.id); n++; }
+  }
+  return n;
+}
+
+/** Iris rend son retour sur un post : rangé, envoyé sur WhatsApp, leçon dans la mémoire partagée. */
+async function enregistrerRetour(fichier: string) {
+  const j = JSON.parse(readFileSync(fichier, "utf8"));
+  const liste = Array.isArray(j) ? j : [j];
+  for (const r of liste) {
+    if (!r.post_id || !r.plateforme) throw new Error("retour : plateforme et post_id obligatoires");
+    const { data: p } = await supabase.from("iris_nos_posts").select("id, url, legende, retour").eq("plateforme", r.plateforme).eq("post_id", String(r.post_id)).maybeSingle();
+    if (!p) throw new Error(`retour : post inconnu ${r.plateforme} ${r.post_id}`);
+    const analyse = { le: new Date().toISOString(), verdict: r.verdict ?? (p.retour as any)?.h48?.verdict ?? null, pourquoi: String(r.pourquoi ?? "").slice(0, 600),
+      a_ameliorer: (r.a_ameliorer ?? []).map((x: any) => String(x).slice(0, 300)).slice(0, 4), garder: (r.garder ?? []).map((x: any) => String(x).slice(0, 300)).slice(0, 3), lecon: r.lecon ? String(r.lecon).slice(0, 400) : null };
+    await supabase.from("iris_nos_posts").update({ retour: { ...((p.retour as any) ?? {}), analyse } }).eq("id", p.id);
+    if (analyse.lecon) await supabase.from("instagram_lecons").insert({ source: "iris", lecon: analyse.lecon, preuve: { post: p.url, plateforme: r.plateforme, verdict: analyse.verdict, le: analyse.le } });
+    const h48 = (p.retour as any)?.h48;
+    const icone = analyse.verdict === "marche" ? "✅" : analyse.verdict === "ne_marche_pas" ? "❌" : "➖";
+    await informer({ agent: AGENT, equipe: "marketing", cle: `iris-retour-${r.plateforme}-${r.post_id}`, texte: [
+      `${icone} Retour 48 h — ${RESEAU[r.plateforme] ?? r.plateforme} « ${titrePost(p.legende)} »`,
+      h48 ? `${nombre(h48.valeur)} ${h48.mesure === "portee" ? "comptes touchés" : "vues"}${h48.ratio != null ? `, ${fois(h48.ratio)} notre normale au même âge` : ""} · ${h48.partages ?? "?"} partages · ${h48.enregistrements ?? "?"} enregistrements` : "",
+      analyse.pourquoi ? `Pourquoi : ${analyse.pourquoi}` : "",
+      analyse.a_ameliorer.length ? `La prochaine fois :\n${analyse.a_ameliorer.map((x: string) => `• ${x}`).join("\n")}` : "",
+      analyse.garder.length ? `À garder : ${analyse.garder.join(" ; ")}` : "",
+      analyse.lecon ? `🧠 Leçon retenue (Edgar et Rose la liront) : ${analyse.lecon}` : "",
+      p.url ?? "",
+    ].filter(Boolean).join("\n") });
+  }
+  console.log(`${liste.length} retour(s) enregistré(s).`);
 }
 
 /* ─────────────────────────────── Comptes rendus WhatsApp et bilan du compte (09/12) ─────────────────────────────── */
@@ -1020,6 +1093,9 @@ async function dossier() {
       consignes_permanentes: (leconsH ?? []).map((l: any) => l.lecon),
     },
     bilan_du_jour: (bilans ?? []).find((b: any) => b.jour === aujourdhui()) ?? null,
+    // 09/12 : les retours 48 h de NOS posts (chiffres + ton analyse) : la stratégie (partie G) DOIT les suivre.
+    retours_21j: ((await supabase.from("iris_nos_posts").select("plateforme, url, publie_le, format, legende, retour").not("retour", "is", null).gte("publie_le", new Date(Date.now() - 21 * 864e5).toISOString()).order("publie_le", { ascending: false })).data ?? [])
+      .map((x: any) => ({ plateforme: x.plateforme, url: x.url, publie_le: x.publie_le, format: x.format, titre: String(x.legende ?? "").split("\n")[0].slice(0, 90), h24: x.retour?.h24 ?? null, h48: x.retour?.h48 ?? null, ton_retour: x.retour?.analyse ?? null })),
     bilans_14j: (bilans ?? []).filter((b: any) => b.jour !== aujourdhui()).map((b: any) => ({ jour: b.jour, texte: b.texte, ton_explication: b.lecture ?? null })),
     derniere_chasse: { le: c.le, mots: (c.recherches ?? []).map((r: any) => `${r.plateforme}:${r.motcle}=${r.n}`), retenues: c.retenues, usd: c.usd },
   }, null, 1);
@@ -1212,6 +1288,8 @@ async function main() {
   if (ARG("--dossier")) return dossier();
   if (ARG("--enregistrer")) { const f = VAL("--enregistrer"); if (!f) throw new Error("--enregistrer <fichier.json>"); return enregistrer(f); }
   if (ARG("--formats")) { await recalculerFormats(); return recalculerHypotheses(); }
+  if (ARG("--retour")) { const f = VAL("--retour"); if (!f) throw new Error("--retour <fichier.json>"); return enregistrerRetour(f); }
+  if (ARG("--retours")) { console.log(`${await retoursPosts()} post(s) mesurés.`); return; }
   if (ARG("--decisions")) { const n = await decisionsSelection(); console.log(`Choix d'Hippolyte traités : ${n}.`); return; }
   if (ARG("--direct")) { await decisionsSelection().catch(e => console.log(`Sélection : ${(e as Error).message}`)); return direct(); }
   if (ARG("--croisement")) { console.log(JSON.stringify(await croisement(), null, 1)); return; }
@@ -1223,6 +1301,6 @@ async function main() {
 main().then(() => process.exit(0)).catch(async e => {
   const m = String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 300);
   console.log(`::error::Iris : ${m}`);
-  if (!ARG("--dossier") && !ARG("--enregistrer")) await noter({ agent: AGENT, equipe: "marketing", genre: "panne", message: `Iris (chasse/direct) en panne : ${m}` }).catch(() => null);
+  if (!ARG("--dossier") && !ARG("--enregistrer") && !ARG("--retour")) await noter({ agent: AGENT, equipe: "marketing", genre: "panne", message: `Iris (chasse/direct) en panne : ${m}` }).catch(() => null);
   process.exit(1);
 });

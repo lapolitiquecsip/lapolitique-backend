@@ -30,7 +30,47 @@ async function sujetsDejaPris(): Promise<Set<string>> {
   return new Set((data ?? []).map((x: any) => String(x.sujet).toLowerCase()));
 }
 
+/**
+ * Ce qui a VRAIMENT été posté (09/12) : les posts relevés par Iris (iris_nos_posts, Instagram + TikTok, toutes les heures)
+ * sont rattachés au créneau le plus proche (± 4 h, même famille : reel/vidéo ou carrousel) → statut « publie ».
+ * Un post sans créneau reste « hors agenda » (visible dans DAEDALUS).
+ */
+async function rattacherPublications(): Promise<number> {
+  const debut = Date.now() - 14 * 864e5;
+  const [{ data: creneaux }, { data: posts }] = await Promise.all([
+    supabase.from("agenda_posts").select("creneau, format, statut, publications").gte("creneau", new Date(debut).toISOString()).lte("creneau", new Date(Date.now() + 4 * H).toISOString()).neq("statut", "annule"),
+    supabase.from("iris_nos_posts").select("plateforme, post_id, url, publie_le, format").gte("publie_le", new Date(debut - 4 * H).toISOString()),
+  ]);
+  const video = (f: string) => f === "reel" || f === "video";
+  const pris = new Set<string>();
+  for (const c of creneaux ?? []) for (const x of (c.publications ?? []) as any[]) pris.add(`${x.plateforme}:${x.post_id}`);
+  let n = 0;
+  for (const c of (creneaux ?? []).sort((a: any, b: any) => a.creneau.localeCompare(b.creneau))) {
+    const t = Date.parse(c.creneau);
+    const deja = (c.publications ?? []) as any[];
+    const ajout: any[] = [];
+    for (const plateforme of ["instagram", "tiktok"]) {
+      if (deja.some(x => x.plateforme === plateforme)) continue;
+      const candidats = (posts ?? []).filter((x: any) => x.plateforme === plateforme && !pris.has(`${x.plateforme}:${x.post_id}`)
+        && Math.abs(Date.parse(x.publie_le) - t) <= 4 * H
+        && (plateforme === "tiktok" || (c.format === "reel" ? video(x.format) : !video(x.format))))
+        .sort((a: any, b: any) => Math.abs(Date.parse(a.publie_le) - t) - Math.abs(Date.parse(b.publie_le) - t));
+      const x = candidats[0];
+      if (!x) continue;
+      pris.add(`${x.plateforme}:${x.post_id}`);
+      ajout.push({ plateforme, post_id: x.post_id, url: x.url, publie_le: x.publie_le });
+    }
+    if (!ajout.length) continue;
+    const toutes = [...deja, ...ajout];
+    const premier = toutes.map(x => x.publie_le).sort()[0];
+    await supabase.from("agenda_posts").update({ publications: toutes, publie_le: premier, statut: "publie", maj_le: new Date().toISOString() }).eq("creneau", c.creneau);
+    n++;
+  }
+  return n;
+}
+
 async function planifier() {
+  const publies = await rattacherPublications();
   const ouverts = await ouvrirCreneaux();
   const maintenant = Date.now();
   const { data: lignes } = await supabase.from("agenda_posts").select("*")
@@ -94,7 +134,7 @@ async function planifier() {
       actions++;
     }
   }
-  console.log(`Agenda : ${ouverts} créneau(x) ouverts sur 8 jours, ${actions} action(s).`);
+  console.log(`Agenda : ${ouverts} créneau(x) ouverts sur 8 jours, ${publies} créneau(x) rattaché(s) à un post publié, ${actions} action(s).`);
 }
 
 async function semaine() {
