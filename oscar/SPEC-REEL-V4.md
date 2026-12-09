@@ -7,10 +7,19 @@ et rend la vidéo avec le kit v4 (`oscar/src/kit4/kit4.tsx`, la DA obligatoire �
 npx tsx src/scripts/marketing/oscar.ts --verifier-v4 script.json            # contrôle (rien n'est envoyé)
 npx tsx src/scripts/marketing/oscar.ts --deposer-v4 script.json --tache <id> # tâche Oscar v4 + rendu lancé
 ```
-La vidéo arrive sur WhatsApp 5 à 10 min après le dépôt ; ✅ d'Hippolyte = publication (Instagram, TikTok).
+La vidéo arrive sur WhatsApp 5 à 10 min après le dépôt ; ✅ d'Hippolyte = bon pour le créneau : 15 min avant, la vidéo et
+la légende lui reviennent sur WhatsApp et il poste à la main (le reel part aussi en brouillon TikTok).
 
 ## Les règles (DA-REELS-v4, non négociables)
 - Accroche 0-2,5 s : photo réelle sous licence libre + 2-3 lignes géantes, sans sous-titres.
+- L'ACCROCHE FAIT TOUT (09/12, « l'accroche est NULLE ») : voix ≤ 95 signes, l'enjeu / le conflit / ce que ça change
+  pour le spectateur dès la 1re seconde, en reprenant la mécanique d'un hook qui a surperformé (`accroche_modele`
+  obligatoire : { hook, url, chiffres }). Refusées par --verifier-v4 : une ouverture par une date, « ce document »,
+  « aujourd'hui on… », « dans cette vidéo », « bonjour », « savez-vous ». Ex. : « Vendredi, le gouvernement Lecornu
+  peut tomber. Voilà ce qui va se passer. »
+- La voix est dite d'UNE traite (intonation continue) ; `ton` par plan facultatif = balise eleven_v3 en anglais
+  (défauts : accroche « [excited, urgent] », idées « [confident] », vote « [serious] », question « [curious] »).
+- `heure` : l'heure ISO du créneau de l'agenda donnée dans la tâche (sinon reprise de la tâche d'origine).
 - Puis UNE idée par plan (3,5 à 6 s), chacune montrée par UNE animation ; jamais deux fois de suite la même.
 - Question Pour / Contre juste avant la fin (sauf vote et amendement de 30 s), puis la fin aux couleurs du site.
 - Durées : vote et amendement 30 s, loi et thème 45 s, budget 50 s, programme et biographie 60 s (70 s au plus).
