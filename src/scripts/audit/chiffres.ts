@@ -13,11 +13,17 @@ const series = {
   eco_dette: "010777608",
   fin_dette_md: "010777616",
 };
-const eurostatSeries = {
+const eurostatSeries: Record<string, [dataset: string, filters: string, factor?: number]> = {
   eu_dette: ["gov_10dd_edpt1", "na_item=GD&sector=S13&unit=PC_GDP"],
   eu_depense: ["gov_10a_main", "na_item=TE&sector=S13&unit=PC_GDP"],
   eu_prelevements: ["gov_10a_main", "na_item=TR&sector=S13&unit=PC_GDP"],
   eu_chomage: ["une_rt_a", "unit=PC_ACT&sex=T&age=Y15-74"],
+  immi_titres: ["migr_resfirst", "citizen=TOTAL&reason=TOTAL&duration=TOTAL"],
+  immi_asile: ["migr_asyappctza", "citizen=TOTAL&applicant=TOTAL&sex=T&age=TOTAL&unit=PER"],
+  retr_dependance: ["demo_pjanind", "indic_de=OLDDEP3"],
+  retr_emploi_seniors: ["lfsi_emp_a", "sex=T&age=Y55-64&unit=PC_POP&indic_em=EMP_LFS"],
+  retr_depenses: ["gov_10a_exp", "na_item=TE&sector=S13&unit=PC_GDP&cofog99=GF1002"],
+  retr_niveau_vie: ["ilc_pnp2", "sex=T&age=Y_GE65&statinfo=R_MED_I", 100],
 };
 const indicatorsWorkflow = "politique-pour-tous/update-indicators.yml";
 
@@ -98,7 +104,7 @@ async function officialObservations() {
 
 async function eurostatObservations() {
   const results = new Map<string, Observation>();
-  await Promise.all(Object.entries(eurostatSeries).map(async ([code, [dataset, filters]]) => {
+  await Promise.all(Object.entries(eurostatSeries).map(async ([code, [dataset, filters, factor = 1]]) => {
     try {
       const url = `https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/${dataset}?format=JSON&geo=FR&lastTimePeriod=10&${filters}`;
       const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
@@ -113,7 +119,7 @@ async function eurostatObservations() {
       for (const period of Object.keys(timeIndex).sort().reverse()) {
         const value = data.value?.[timeIndex[period]];
         if (typeof value !== "number" || !Number.isFinite(value)) continue;
-        const rounded = Number(value.toFixed(1));
+        const rounded = Number((value * factor).toFixed(1));
         results.set(code, { period, value: rounded });
         console.log(`indicators.${code} — Eurostat ${dataset} : ${rounded} (${period})`);
         return;
@@ -135,6 +141,8 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
     return;
   }
   const present = new Set(rows.map(row => row.code));
+  const pending = rows.filter(row => !Object.hasOwn(series, row.code) && !Object.hasOwn(eurostatSeries, row.code)).length;
+  console.log(`indicators — ${rows.length} lignes visibles, ${pending} sans comparaison automatique`);
   for (const code of [...Object.keys(series), ...Object.keys(eurostatSeries)]) {
     if (!present.has(code)) warn(`indicators.${code} — série attendue absente`);
   }
