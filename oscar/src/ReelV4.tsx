@@ -45,7 +45,18 @@ const AUDIO_DECALAGE = 4;   // la voix démarre 4 images après le début du pla
 const src = (x: string) => (/^https?:\/\//.test(x) ? x : staticFile(x));
 
 /** Sous-titres d'un plan à partir des mots dits : 3 à 9 mots, coupés sur une respiration, jamais un mot seul. */
-export function segmentsDe(mots: MotV4[] = [], duree: number, max = 9): Segment[] {
+export function segmentsDe(brut: MotV4[] = [], duree: number, max = 9): Segment[] {
+  // La ponctuation isolée (« censure : » donne le mot « : ») est rattachée au mot d'avant : jamais un sous-titre qui
+  // commence par « : » (défaut vu sur le reel 49.3 du 09/12).
+  const mots: MotV4[] = [];
+  for (const m of brut) {
+    const w = m.mot.trim();
+    if (!w) continue;
+    if (/^[.,;:!?…»”)\]–—-]+$/.test(w) && mots.length) {
+      const p = mots[mots.length - 1];
+      mots[mots.length - 1] = {...p, mot: `${p.mot}${/^[:;!?»]/.test(w) ? ' ' : ''}${w}`, fin: Math.max(p.fin, m.fin)};
+    } else mots.push({...m, mot: w});
+  }
   const groupes: MotV4[][] = [];
   let g: MotV4[] = [];
   mots.forEach((m, i) => {
