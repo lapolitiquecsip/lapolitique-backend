@@ -35,6 +35,7 @@ import { appelerTreg } from "../../lib/treg.js";
  *   --dossier     : le dossier de travail d'Iris en JSON (pépites prêtes, formats, nos posts, chiffres).
  *   --enregistrer <fichier.json> : Iris range ses analyses, ses formats, ses hypothèses et l'étiquette de nos posts.
  *   --formats     : recalcule les scores « chez nous » des formats et des hypothèses (aussi à chaque --direct).
+ *   --croisement  : les chiffres « les autres × nous » du dossier (écart avec la niche, piliers, formats, suivi de la stratégie).
  *   --bilan       : le bilan du compte seul (rangé dans iris_bilans ; envoyé sauf --muet).
  *   --muet        : (avec --chasse / --enregistrer) écrit le compte rendu au lieu de l'envoyer sur WhatsApp.
  *
@@ -756,7 +757,7 @@ async function bilanCompte(): Promise<string | null> {
 }
 
 /** Après l'analyse d'Iris (--enregistrer) : son compte rendu sur WhatsApp, en clair. */
-async function rapporterAnalyse(j: any, n: { a: number; e: number; f: number; h: number }, bilan: string | null) {
+async function rapporterAnalyse(j: any, n: { a: number; e: number; f: number; h: number }, bilan: string | null, strategie: any = null) {
   const analyses = ((j.analyses ?? []) as any[]).filter(x => x.id && !x.ecarter);
   const ecartees = ((j.analyses ?? []) as any[]).filter(x => x.id && x.ecarter);
   const ids = [...analyses, ...ecartees].map(x => x.id);
@@ -775,16 +776,106 @@ async function rapporterAnalyse(j: any, n: { a: number; e: number; f: number; h:
     ].filter(Boolean).join("\n");
   });
   const nouvellesHyp = ((j.hypotheses ?? []) as any[]).filter(x => x.enonce).slice(0, 4).map(x => `• ${coupe(x.enonce, 160)}${x.statut ? ` (${x.statut.replace("_", " ")})` : ""}`);
-  if (!blocs.length && !ecartees.length && !bilan && !nouvellesHyp.length) return;
+  if (!blocs.length && !ecartees.length && !bilan && !nouvellesHyp.length && !strategie) return;
+  const strat = strategie ? [
+    "\n🎯 *Ce que ça change pour NOTRE compte* :",
+    strategie.texte ? coupe(strategie.texte, 600) : "",
+    ...strategie.a_faire.map((x: any) => `▶️ ${coupe(x.action, 220)}${x.pour ? ` (${x.pour})` : ""}${x.preuve_chez_nous ? `\n   Nos chiffres : ${coupe(x.preuve_chez_nous, 200)}` : ""}`),
+    ...strategie.a_continuer.map((x: string) => `✔️ On continue : ${coupe(x, 180)}`),
+    ...strategie.a_arreter.map((x: string) => `⛔ On arrête : ${coupe(x, 180)}`),
+  ].filter(Boolean).join("\n") : "";
   const texte = [
     `🧠 *Analyse d'Iris*${n.a || n.e ? ` — ${n.a} vidéo${n.a > 1 ? "s" : ""} décortiquée${n.a > 1 ? "s" : ""}${n.e ? `, ${n.e} écartée${n.e > 1 ? "s" : ""}` : ""}` : ""}`,
     blocs.length ? blocs.join("\n") : "",
     ecartees.length ? `✗ Écartées : ${ecartees.map(x => coupe(x.raison_ecart ?? "hors sujet", 80)).join(" · ")}` : "",
     nouvellesHyp.length ? `\n🧪 *Hypothèses à tester chez nous* (mesurées sur nos posts, pas sur son avis) :\n${nouvellesHyp.join("\n")}` : "",
     bilan ? `\n📊 *Ton compte, son explication :*\n${bilan}` : "",
+    strat,
   ].filter(Boolean).join("\n");
   if (ARG("--muet")) { console.log(texte); return; }
   await informer({ agent: IRIS, equipe: "marketing", texte });
+}
+
+/* ─────────────────────────────── Croisement : les autres × notre compte (09/12) ─────────────────────────────── */
+// Hippolyte, 09/12 : « il faut qu'Iris applique ce qu'elle analyse sur les publications des autres comptes de notre niche
+// qui surperforment, avec notre compte et nos stats analysées, pour bien appliquer ça à la stratégie de notre compte ».
+// Ici, SANS IA, les chiffres qui relient les deux : où nous sommes loin de la niche, ce qui a été essayé chez nous et
+// avec quel résultat, et si la stratégie précédente a vraiment été appliquée.
+
+const tauxDe = (x: number | null | undefined, base: number | null | undefined) => (x != null && base ? x / base : null);
+const med = (v: (number | null)[]) => { const m = mediane(v.filter((x): x is number => x != null && Number.isFinite(x))); return Number.isFinite(m) ? Number(m.toFixed(4)) : null; };
+
+async function croisement() {
+  const depuis = new Date(Date.now() - 30 * 864e5).toISOString();
+  const { data: peps } = await supabase.from("iris_pepites").select("plateforme, vues, partages, commentaires, enregistrements, outlier, ratio, pilier, format_iris, statut, duree_s")
+    .in("statut", ["prete", "analysee"]).gte("cree_le", depuis);
+  const { data: nos } = await supabase.from("iris_nos_posts").select("plateforme, post_id, url, publie_le, format, format_iris, pilier, hypotheses, legende, serie, dernier");
+  const { data: formats } = await supabase.from("iris_formats").select("slug, nom, exemples, ratio_median, essais, score_chez_nous, statut");
+  const { data: hyps } = await supabase.from("iris_hypotheses").select("slug, enonce, pilier, mesure, statut, essais, effet");
+  const { data: strat } = await supabase.from("qg_etat").select("valeur").eq("cle", "iris_strategie").maybeSingle();
+
+  // 1. L'écart avec la niche : nos taux (à 48 h, ou au dernier relevé) face à ceux des vidéos qui surperforment.
+  const point = (p: any) => pointA(p.serie ?? [], 48) ?? p.dernier ?? null;
+  const ecart: any[] = [];
+  for (const pl of ["instagram", "tiktok"]) {
+    const autres = (peps ?? []).filter((p: any) => p.plateforme === pl);
+    const chezNous = (nos ?? []).filter((p: any) => p.plateforme === pl && (p.format === "reel" || p.format === "video")).map(point).filter(Boolean) as Point[];
+    if (!autres.length && !chezNous.length) continue;
+    for (const [mesure, f] of [
+      ["partages / vue", (x: any) => tauxDe(x.partages, x.vues)],
+      ["commentaires / vue", (x: any) => tauxDe(x.commentaires, x.vues)],
+      ["enregistrements / vue", (x: any) => tauxDe(x.enregistrements, x.vues)],
+    ] as [string, (x: any) => number | null][]) {
+      const niche = med(autres.map(f)), nous = med(chezNous.map(f));
+      ecart.push({ plateforme: pl, mesure, niche, nous, nous_sur_niche: niche && nous != null ? Number((nous / niche).toFixed(2)) : null, n_niche: autres.length, n_nous: chezNous.length });
+    }
+    ecart.push({ plateforme: pl, mesure: "vues (vidéos)", niche: med(autres.map((x: any) => x.vues)), nous: med(chezNous.map(x => x.vues)), n_niche: autres.length, n_nous: chezNous.length });
+  }
+
+  // 2. Chaque post à nous, rapporté à notre normale (même réseau, même famille) : par pilier et par format.
+  const fam = (p: any) => (p.format === "reel" || p.format === "video" ? "video" : "image");
+  const val = (p: any) => { const pt = point(p); return pt ? (p.plateforme === "instagram" && p.format !== "reel" ? pt.portee : pt.vues) ?? null : null; };
+  const normales = new Map<string, number>();
+  for (const pl of ["instagram", "tiktok"]) for (const fa of ["video", "image"]) {
+    const v = (nos ?? []).filter((p: any) => p.plateforme === pl && fam(p) === fa).map(val).filter((x): x is number => x != null && x > 0);
+    if (v.length >= 3) normales.set(`${pl}:${fa}`, mediane(v));
+  }
+  const rapports = (nos ?? []).map((p: any) => { const v = val(p), m = normales.get(`${p.plateforme}:${fam(p)}`); return { ...p, rapport: v != null && m ? v / m : null }; });
+  const parCle = (cle: "pilier" | "format_iris") => {
+    const g = new Map<string, number[]>();
+    for (const p of rapports) if (p[cle] && p.rapport != null) g.set(p[cle], [...(g.get(p[cle]) ?? []), p.rapport]);
+    return [...g.entries()].map(([k, r]) => ({ [cle === "pilier" ? "pilier" : "format"]: k, posts: r.length, chez_nous: Number(mediane(r).toFixed(2)) }));
+  };
+  const piliers = Object.keys(PILIERS).map(k => {
+    const autres = (peps ?? []).filter((p: any) => p.pilier === k);
+    const nous: any = parCle("pilier").find((x: any) => x.pilier === k);
+    return { pilier: k, pepites_30j: autres.length, outlier_median_niche: med(autres.map((p: any) => p.outlier ?? p.ratio)), nos_posts: nous?.posts ?? 0, chez_nous_vs_normale: nous?.chez_nous ?? null };
+  });
+
+  // 3. Formats et hypothèses : ce qui marche chez les autres → essayé chez nous ? avec quel résultat ?
+  const verdict = (essais: number, score: number | null) => !essais ? "jamais_essaye_chez_nous" : score == null ? "essai_en_cours" : score >= 1.25 ? "marche_chez_nous" : score <= 0.8 ? "ne_marche_pas_chez_nous" : "neutre_chez_nous";
+  const formatsX = (formats ?? []).map((f: any) => {
+    const essais = Array.isArray(f.essais) ? f.essais.length : 0;
+    return { slug: f.slug, nom: f.nom, statut: f.statut, exemples_niche: f.exemples, ratio_niche: f.ratio_median, essais_chez_nous: essais, score_chez_nous: f.score_chez_nous, verdict: verdict(essais, f.score_chez_nous) };
+  });
+  const hypsX = (hyps ?? []).map((h: any) => ({ slug: h.slug, enonce: h.enonce, pilier: h.pilier, statut: h.statut, essais: Array.isArray(h.essais) ? h.essais.length : 0, effet: h.effet }));
+
+  // 4. La stratégie précédente a-t-elle été APPLIQUÉE ? (un post publié depuis, étiqueté avec l'hypothèse de l'action)
+  const s: any = strat?.valeur ?? null;
+  const suivi = s ? ((s.a_faire ?? []) as any[]).map(a => {
+    const posts = rapports.filter((p: any) => Date.parse(p.publie_le) > Date.parse(s.le) && a.hypothese && (p.hypotheses ?? []).includes(a.hypothese));
+    return { action: a.action, hypothese: a.hypothese ?? null, appliquee: posts.length > 0, posts: posts.map((p: any) => ({ url: p.url, rapport: p.rapport != null ? Number(p.rapport.toFixed(2)) : null })) };
+  }) : [];
+
+  return {
+    ecart_avec_la_niche: ecart,
+    piliers,
+    formats_par_pilier_chez_nous: parCle("format_iris"),
+    formats: formatsX,
+    hypotheses: hypsX,
+    tests_en_cours: hypsX.filter(h => h.statut === "en_test").length,
+    strategie_precedente: s ? { le: s.le, texte: s.texte, suivi } : null,
+  };
 }
 
 /* ─────────────────────────────── Dossier et enregistrement (pour Iris) ─────────────────────────────── */
@@ -821,6 +912,8 @@ async function dossier() {
     instagram_25_derniers: (ig ?? []).map((p: any) => ({ ...p, legende: String(p.legende ?? "").split("\n")[0].slice(0, 120) })),
     rapport_veille_du_jour: rap ? { jour: rap.jour, texte: String(rap.texte ?? "").slice(0, 3000) } : null,
     // Le bilan du compte jour après jour (09/12) : chiffres du jour + tes explications des jours d'avant.
+    // Les autres × nous (09/12) : écart avec la niche, piliers et formats chez nous, tests, suivi de ta stratégie.
+    croisement: await croisement(),
     bilan_du_jour: (bilans ?? []).find((b: any) => b.jour === aujourdhui()) ?? null,
     bilans_14j: (bilans ?? []).filter((b: any) => b.jour !== aujourdhui()).map((b: any) => ({ jour: b.jour, texte: b.texte, ton_explication: b.lecture ?? null })),
     derniere_chasse: { le: c.le, mots: (c.recherches ?? []).map((r: any) => `${r.plateforme}:${r.motcle}=${r.n}`), retenues: c.retenues, usd: c.usd },
@@ -909,9 +1002,26 @@ async function enregistrer(fichier: string) {
     if (error) throw new Error(`iris_bilans : ${error.message}`);
     bilan = [lecture.texte, lecture.lecon ? `👉 Leçon : ${lecture.lecon}` : ""].filter(Boolean).join("\n");
   }
+  // La stratégie pour NOTRE compte, tirée des autres × nos chiffres (09/12) : gardée, lue par Edgar et Rose (playbook),
+  // et contrôlée au passage suivant (croisement().strategie_precedente.suivi).
+  let strategie: any = null;
+  if (j.strategie && (j.strategie.texte || j.strategie.a_faire?.length)) {
+    const liste = (x: unknown) => (Array.isArray(x) ? x : []).slice(0, 8);
+    strategie = {
+      le: new Date().toISOString(), texte: String(j.strategie.texte ?? "").slice(0, 2500),
+      a_faire: liste(j.strategie.a_faire).map((x: any) => ({
+        action: String(x.action ?? "").slice(0, 400), inspire_de: liste(x.inspire_de).map(String).slice(0, 4), preuve_chez_nous: String(x.preuve_chez_nous ?? "").slice(0, 300),
+        hypothese: x.hypothese ? slugDe(String(x.hypothese)) : null, pilier: pilierDe(x.pilier), format: x.format ? slugDe(String(x.format)) : null, pour: String(x.pour ?? "").slice(0, 120),
+      })).filter((x: any) => x.action),
+      a_continuer: liste(j.strategie.a_continuer).map((x: any) => String(x).slice(0, 300)),
+      a_arreter: liste(j.strategie.a_arreter).map((x: any) => String(x).slice(0, 300)),
+    };
+    await supabase.from("qg_etat").upsert({ cle: "iris_strategie", valeur: strategie, maj_le: new Date().toISOString() });
+    await supabase.from("iris_bilans").upsert({ jour: aujourdhui(), strategie, maj_le: new Date().toISOString() }, { onConflict: "jour" });
+  }
   await recalculerFormats();
   await recalculerHypotheses();
-  await rapporterAnalyse(j, { a, e, f, h }, bilan).catch(err => console.log(`Compte rendu WhatsApp : ${(err as Error).message}`));
+  await rapporterAnalyse(j, { a, e, f, h }, bilan, strategie).catch(err => console.log(`Compte rendu WhatsApp : ${(err as Error).message}`));
   console.log(`Enregistré : ${a} analyse(s), ${e} écartée(s), ${f} format(s), ${h} hypothèse(s), ${n} de nos posts rattachés${bilan ? ", bilan du compte" : ""}.`);
 }
 
@@ -995,6 +1105,7 @@ async function main() {
   if (ARG("--enregistrer")) { const f = VAL("--enregistrer"); if (!f) throw new Error("--enregistrer <fichier.json>"); return enregistrer(f); }
   if (ARG("--formats")) { await recalculerFormats(); return recalculerHypotheses(); }
   if (ARG("--direct")) return direct();
+  if (ARG("--croisement")) { console.log(JSON.stringify(await croisement(), null, 1)); return; }
   if (ARG("--bilan")) { const t = await bilanCompte(); console.log(t); if (t && !ARG("--muet")) await informer({ agent: AGENT, texte: t, cle: `iris-bilan-${aujourdhui()}` }); return; }
   if (ARG("--chasse")) return chasse();
   console.log("Usage : iris-chasse.ts --chasse | --direct | --dossier | --enregistrer <fichier.json> | --formats");
