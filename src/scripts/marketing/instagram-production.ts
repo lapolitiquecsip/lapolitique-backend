@@ -317,8 +317,15 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
  * Le post part ensuite en validation sur WhatsApp, comme tous les autres : la tâche s'arrête là.
  */
 async function faireTaches() {
+  const ancien = await ancienAtelierActif();
   for (const t of await tachesAFaire([NOEMIE, AGENT, `${AGENT}#basile`])) {
     const p = (t.parametres ?? {}) as Record<string, any>;
+    // Ancien atelier coupé (09/12) : le post est confié à Rose, qui le fait au plugin carrousel v2.
+    if (!ancien) {
+      await supabase.from("qg_taches").insert({ agent: "claude:rose", consigne: `Carrousel (plugin carrousel-lpcs v2, jamais l'ancien atelier) : ${t.consigne}`, parametres: { ...p, transmis_par: t.id }, donnee_par: t.donnee_par ?? "co-ceo" });
+      await tacheFinie(t, true, "Transmis à Rose : l'ancien atelier est coupé depuis le 09/12 (plugin carrousel v2).", "marketing");
+      continue;
+    }
     try {
       const passe = [...(await historique()), ...(await enAttente())];
       const type = p.type === "programme" || p.slug ? "programme" : "actu";
@@ -459,7 +466,20 @@ async function fileActive() {
   return (data ?? []).some((d: any) => d.apercu?.sujet?.file);
 }
 
+/**
+ * 09/12/2026, Hippolyte : « le nouveau post proposé ressemble à ceux d'avant que je n'aimais pas ». L'ancien atelier
+ * (idées ★★★★★ mises en carrousel, actu du calendrier, reel « atelier » d'Oscar) est COUPÉ : les sujets viennent de la
+ * sélection d'Iris (ce qui a surperformé dans la niche, moins de 7 jours), choisis par Hippolyte sur WhatsApp ; les
+ * carrousels sont faits par Rose (plugin carrousel-lpcs v2), les reels par le kit v4 (oscar --v4). Rallumer seulement
+ * sur sa demande : qg_etat « ancien_atelier » { "actif": true }.
+ */
+async function ancienAtelierActif(): Promise<boolean> {
+  const { data } = await supabase.from("qg_etat").select("valeur").eq("cle", "ancien_atelier").maybeSingle();
+  return (data?.valeur as any)?.actif === true;
+}
+
 async function preparer() {
+  if (!ESSAI && !(await ancienAtelierActif())) { console.log("Ancien atelier coupé (09/12) : les sujets viennent de la sélection d'Iris."); return; }
   if (!ESSAI) await preparerIdees();
   const creneaux = await creneauxDuJour();
   if (!creneaux.length && !TYPE_FORCE) { console.log("Aucun créneau aujourd'hui (repos ou montée en charge)."); return; }
@@ -571,6 +591,12 @@ async function annulerAutresVersions(d: { id: string }, a: any, lien: string | n
   }
 }
 
+/** Une consigne d'Hippolyte sur un post devient une leçon durable (lue par Edgar, Rose et Iris). */
+async function instagramLecon(consigne: string, demande: string) {
+  const texte = consigne.replace(/📎\s*\S+/g, "").trim();
+  if (texte) await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texte, preuve: { demande } });
+}
+
 async function publier() {
   // ✏️ : Basile et Rose refont le post avec la consigne, qui devient une leçon durable.
   for (const d of (await aRevoir(NOEMIE)).filter(x => x.action === ACTION)) {
@@ -580,6 +606,18 @@ async function publier() {
     if (a.format === "reel") {
       await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { refait: true } }).eq("id", d.id);
       const pr = a.parametres ?? {};
+      // Reel du kit v4 (09/12) : Edgar reprend SON script JSON avec la consigne, puis le redépose à Oscar v4.
+      if (pr.tache) {
+        const { data: tv4 } = await supabase.from("qg_taches").select("parametres").eq("id", pr.tache).maybeSingle();
+        await supabase.from("qg_taches").insert({
+          agent: "claude:redacteur", donnee_par: "hippolyte",
+          consigne: `Refaire le reel v4 « ${a.sujet?.nom ?? d.titre} » avec la consigne d'Hippolyte : ${consigne.replace(/📎\s*\S+/g, "").trim().slice(0, 500)}. Le script précédent est dans parametres.spec_precedent : corrige-le (oscar/SPEC-REEL-V4.md), vérifie les faits, puis \`npx tsx src/scripts/marketing/oscar.ts --deposer-v4 <fichier> --tache <id de cette tâche>\`.`,
+          parametres: { origine: "refaire-reel-v4", demande: d.id, spec_precedent: (tv4?.parametres as any)?.spec ?? null, consigne_hippolyte: consigne, choix: pr.choix ?? null },
+        });
+        await instagramLecon(consigne, d.id);
+        await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Edgar reprend le script du reel avec ta consigne, puis Oscar le remonte (kit v4) : il revient ici pour ✅." });
+        continue;
+      }
       await supabase.from("qg_taches").insert({ agent: OSCAR, consigne: `Refaire le reel ${a.sujet.nom}, ${a.sujet.theme} : ${consigne.slice(0, 300)}`,
         parametres: { ...pr, slug: a.sujet.slug, theme: a.sujet.theme, heure: a.heure, consigne: consigne.replace(/📎\s*\S+/g, "").trim(), test: !!a.sujet.essai, version: (a.version ?? 1) + 1 }, donnee_par: "hippolyte" });
       await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Oscar refait le reel avec ta consigne (au prochain tour du co-CEO, dans l'heure)." });

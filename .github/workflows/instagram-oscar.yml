@@ -1,10 +1,18 @@
 name: Instagram — Oscar monte les reels
+# 09/12/2026 : mode « v4 » (défaut) = reels du kit v4 à partir du script JSON d'Edgar (oscar.ts --v4, composition
+# ReelV4) ; lancé par oscar.ts --deposer-v4 (gh_declencher). L'ancien gabarit « atelier » (--gabarit) reste en mode gabarit.
 # Oscar (04/12/2026) : un reel de 60 s sur le programme d'un candidat, dans le style de l'atelier (gabarit
 # Remotion dans oscar/), voix ElevenLabs « Choisie », envoyé sur WhatsApp pour validation.
 # Lancé par le co-CEO dès qu'une tâche l'attend (créneau « reel » du calendrier, ou demande d'Hippolyte).
 # 0 € d'IA : Gemini gratuit seulement (pas de clé DeepSeek) ; ElevenLabs = crédits du forfait d'Hippolyte.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "v4 (kit v4, script d'Edgar) ou gabarit (ancien atelier, refusé)"
+        type: choice
+        options: [v4, gabarit]
+        default: v4
 concurrency:
   group: instagram-oscar
   cancel-in-progress: false
@@ -32,4 +40,4 @@ jobs:
         working-directory: oscar
       - run: npx remotion browser ensure
         working-directory: oscar
-      - run: npx tsx src/scripts/marketing/oscar.ts --gabarit
+      - run: npx tsx src/scripts/marketing/oscar.ts --${{ inputs.mode || 'v4' }}

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "chasse ou direct"
+        description: "chasse, direct ou decisions (choix d'Hippolyte sur la sélection)"
         type: choice
-        options: [chasse, direct]
+        options: [chasse, direct, decisions]
         default: chasse
 concurrency:
   group: iris-chasse-${{ inputs.mode }}

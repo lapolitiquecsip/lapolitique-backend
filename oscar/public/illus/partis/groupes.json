@@ -1,0 +1,28 @@
+{
+ "_note": "Groupes parlementaires → logo PNG à donner à Vote (kit v4) : staticFile(fichier). Un groupe sans logo propre prend celui de son parti principal (décision d'Hippolyte du 09/12/2026 : « ok mais son logo en PNG »). fichier null = pas de logo sûr → sigle seul.",
+ "assemblee": {
+  "RN": {"nom": "Rassemblement national", "fichier": "illus/partis/rassemblement-national.png"},
+  "EPR": {"nom": "Ensemble pour la République", "fichier": "illus/partis/renaissance.png"},
+  "LFI-NFP": {"nom": "La France insoumise", "fichier": "illus/partis/la-france-insoumise.png"},
+  "SOC": {"nom": "Socialistes et apparentés", "fichier": "illus/partis/parti-socialiste.png"},
+  "DR": {"nom": "Droite républicaine", "fichier": "illus/partis/les-republicains.png"},
+  "EcoS": {"nom": "Écologiste et social", "fichier": "illus/partis/les-ecologistes.png"},
+  "Dem": {"nom": "Les Démocrates", "fichier": "illus/partis/les-democrates.png"},
+  "HOR": {"nom": "Horizons & indépendants", "fichier": "illus/partis/horizons.png"},
+  "LIOT": {"nom": "LIOT", "fichier": "illus/partis/liot.png"},
+  "GDR": {"nom": "Gauche démocrate et républicaine", "fichier": "illus/partis/parti-communiste-francais.png"},
+  "UDR": {"nom": "Union des droites pour la République", "fichier": "illus/partis/union-des-droites.png"},
+  "NI": {"nom": "Non-inscrits", "fichier": "illus/partis/non-inscrits.png"}
+ },
+ "senat": {
+  "LR": {"nom": "Les Républicains", "fichier": "illus/partis/les-republicains.png"},
+  "UC": {"nom": "Union centriste", "fichier": "illus/logos/groupes/senat/uc.png"},
+  "SER": {"nom": "Socialiste, écologiste et républicain", "fichier": "illus/partis/parti-socialiste.png"},
+  "RDPI": {"nom": "Rassemblement des démocrates, progressistes et indépendants", "fichier": "illus/logos/groupes/senat/rdpi.png"},
+  "CRCE-K": {"nom": "Communiste républicain citoyen et écologiste – Kanaky", "fichier": "illus/partis/parti-communiste-francais.png"},
+  "RDSE": {"nom": "Rassemblement démocratique et social européen", "fichier": "illus/partis/rdse.png"},
+  "GEST": {"nom": "Écologiste – Solidarité et territoires", "fichier": "illus/partis/les-ecologistes.png"},
+  "LIRT": {"nom": "Les Indépendants – République et territoires", "fichier": null},
+  "NI": {"nom": "Non-inscrits", "fichier": null}
+ }
+}

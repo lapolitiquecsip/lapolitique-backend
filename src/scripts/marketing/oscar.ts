@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { supabase } from "../../config/supabase.js";
 import { ecrire } from "../../lib/basile.js";
 import { dire } from "../../lib/elevenlabs.js";
-import { demander, noter, passage, tacheFinie, tachesAFaire, type Tache } from "../../lib/qg.js";
+import { demander, informer, noter, passage, tacheFinie, tachesAFaire, type Tache } from "../../lib/qg.js";
 import { OBJET_POUR, ouvrirAtelier } from "../../lib/visuels/atelier.js";
 
 /**
@@ -348,6 +348,152 @@ async function deposer(tacheId: string, ig: string, wa: string, couv: string, me
   console.log(`Déposé : ${d?.id}`);
 }
 
+/* ─────────── Reel « kit v4 » AUTOMATIQUE sur GitHub (09/12/2026, demande d'Hippolyte) ───────────
+ * « Je choisis parmi les sujets qui ont surperformé, je donne mon accord, et go, le reel se fait. » Plus besoin du PC :
+ *   1. Iris propose la sélection (iris-chasse.ts), Hippolyte choisit sur WhatsApp ;
+ *   2. Edgar (serveur) écrit le script en JSON (oscar/SPEC-REEL-V4.md), faits vérifiés, puis
+ *      `npx tsx src/scripts/marketing/oscar.ts --deposer-v4 <script.json> [--tache <id>]` : contrôle + tâche Oscar v4 +
+ *      lancement du rendu ;
+ *   3. GitHub (instagram-oscar.yml, mode v4) : voix ElevenLabs plan par plan, rendu Remotion « ReelV4 » (kit v4 intact),
+ *      couverture, demande « publier_instagram » → la vidéo arrive sur WhatsApp ; ✅ → Instagram (+ TikTok).
+ */
+const OSCAR_V4 = `${OSCAR}#v4`;
+const TYPES_V4 = ["accroche", "sommaire", "idee", "vote", "question", "fin"];
+const ILLUS_V4 = ["avant_apres", "regle", "flux", "frise", "pictos", "compteur", "barres", "jauge", "photo"];
+const ACCENTS_V4 = ["bleu", "rose", "rouge", "or", "vert", "violet"];
+const MIN_V4: Record<string, number> = { accroche: 2.6, sommaire: 3.6, idee: 3.6, vote: 4.6, question: 3.6, fin: 4.4 };
+
+/** Les erreurs d'un script v4 (vide = bon). Les règles viennent de DA-REELS-v4.md. */
+export function verifierSpecV4(sp: any): string[] {
+  const e: string[] = [];
+  if (!sp || typeof sp !== "object") return ["le fichier n'est pas un objet JSON"];
+  if (!sp.titre) e.push("titre manquant");
+  if (!sp.legende || String(sp.legende).length < 80) e.push("legende manquante ou trop courte (80 signes au moins, sources et crédits compris)");
+  if (!Array.isArray(sp.sources) || !sp.sources.length) e.push("sources manquantes (URL officielles ou fiches du site)");
+  const plans: any[] = Array.isArray(sp.plans) ? sp.plans : [];
+  if (plans.length < 4) e.push("4 plans au moins (accroche, idées, question, fin)");
+  if (plans[0]?.type !== "accroche") e.push("le premier plan doit être l'accroche");
+  if (plans[plans.length - 1]?.type !== "fin") e.push("le dernier plan doit être la fin");
+  if (plans.length >= 2 && plans[plans.length - 2]?.type !== "question" && sp.format !== "vote" && sp.format !== "amendement") e.push("la question Pour / Contre vient juste avant la fin");
+  let prec = "";
+  plans.forEach((p, i) => {
+    const ou = `plan ${i + 1} (${p?.type ?? "?"})`;
+    if (!TYPES_V4.includes(p?.type)) { e.push(`${ou} : type inconnu (${TYPES_V4.join(", ")})`); return; }
+    if (p.type !== "fin" && !String(p.voix ?? "").trim()) e.push(`${ou} : voix manquante (le texte dit)`);
+    if (p.voix && String(p.voix).length > 260) e.push(`${ou} : voix trop longue (${String(p.voix).length} signes ; 260 au plus, un plan = une idée de 3,5 à 6 s)`);
+    if (p.accent && !ACCENTS_V4.includes(p.accent)) e.push(`${ou} : accent inconnu (${ACCENTS_V4.join(", ")})`);
+    if (["accroche", "sommaire", "idee", "vote"].includes(p.type) && !(Array.isArray(p.lignes) && p.lignes.length && p.lignes.length <= 3)) e.push(`${ou} : lignes du titre (1 à 3)`);
+    if (p.type === "accroche" && (!p.photo || !p.credit)) e.push(`${ou} : photo (URL d'une image sous licence libre) et credit obligatoires`);
+    if (p.type === "idee") {
+      if (!ILLUS_V4.includes(p.illustration?.type)) e.push(`${ou} : illustration obligatoire (${ILLUS_V4.join(", ")})`);
+      else if (p.illustration.type === prec) e.push(`${ou} : jamais deux fois de suite la même animation (${prec})`);
+      if (p.illustration?.type === "photo" && !p.illustration.credit) e.push(`${ou} : credit de la photo`);
+      prec = p.illustration?.type ?? "";
+    } else prec = "";
+    if (p.type === "vote" && (typeof p.pour !== "number" || typeof p.contre !== "number" || !p.issue)) e.push(`${ou} : pour, contre et issue obligatoires (chiffres du scrutin officiel)`);
+    if (p.type === "question" && !p.question) e.push(`${ou} : question manquante`);
+    if (JSON.stringify(p).match(/"logo"\s*:/)) e.push(`${ou} : ne pas donner de logo à la main (il vient du sigle et de public/illus/partis)`);
+  });
+  const estime = plans.reduce((t, p) => t + Math.max(MIN_V4[p.type] ?? 3.6, String(p.voix ?? "").length / 15 + 0.7), 0);
+  if (estime > 70) e.push(`trop long : environ ${Math.round(estime)} s (60 s au plus ; DA : vote 30 s, loi et thème 45 s, budget 50 s, programme 60 s)`);
+  return e;
+}
+
+/** Edgar dépose son script : contrôle, puis tâche Oscar v4 et lancement immédiat du rendu sur GitHub. */
+async function deposerV4(fichier: string, tacheOrigine?: string) {
+  const sp = JSON.parse(readFileSync(fichier, "utf8"));
+  const erreurs = verifierSpecV4(sp);
+  if (erreurs.length) { console.log(`Script refusé :\n- ${erreurs.join("\n- ")}`); process.exitCode = 2; return; }
+  const { data, error } = await supabase.from("qg_taches").insert({
+    agent: OSCAR_V4, consigne: `Reel v4 : ${sp.titre}`, donnee_par: "claude:redacteur",
+    parametres: { type: "v4", spec: sp, origine: tacheOrigine ?? null, heure: sp.heure ?? null, test: !!sp.test, choix: sp.choix ?? null },
+  }).select("id").single();
+  if (error) throw new Error(`qg_taches : ${error.message}`);
+  const { error: e2 } = await supabase.rpc("gh_declencher", { fichier: "instagram-oscar.yml", entrees: { mode: "v4" } });
+  console.log(`Tâche Oscar v4 ${data.id} : ${e2 ? `lancement raté (${e2.message}), elle partira au prochain passage` : "rendu lancé sur GitHub (5 à 10 min), puis la vidéo arrive sur WhatsApp"}.`);
+}
+
+async function telechargerImage(url: string, dossier: string, nom: string, ref: string): Promise<string> {
+  const r = await fetch(url, { headers: { "user-agent": "lpcs-oscar/1.0 (outil interne)" }, redirect: "follow" });
+  if (!r.ok) throw new Error(`image illisible (${r.status}) : ${url}`);
+  const type = r.headers.get("content-type") ?? "";
+  const ext = /png/.test(type) ? "png" : /webp/.test(type) ? "webp" : "jpg";
+  writeFileSync(join(dossier, `${nom}.${ext}`), Buffer.from(await r.arrayBuffer()));
+  return `rendu/${ref}/${nom}.${ext}`;
+}
+
+async function fabriquerV4(t: Tache) {
+  const p = (t.parametres ?? {}) as Record<string, any>;
+  const sp = p.spec;
+  const erreurs = verifierSpecV4(sp);
+  if (erreurs.length) throw new Error(`script v4 invalide : ${erreurs.join(" ; ")}`);
+  const ref = `reel-${t.id.slice(0, 8)}`;
+  const dossier = join(RACINE, "public", "rendu", ref);
+  rmSync(dossier, { recursive: true, force: true });
+  mkdirSync(dossier, { recursive: true });
+  let caracteres = 0;
+  const plans: any[] = [];
+  for (const [i, pl] of (sp.plans as any[]).entries()) {
+    const q = { ...pl };
+    if (q.photo && /^https?:\/\//.test(q.photo)) q.photo = await telechargerImage(q.photo, dossier, `photo-${i}`, ref);
+    if (q.illustration?.type === "photo" && /^https?:\/\//.test(q.illustration.src)) q.illustration = { ...q.illustration, src: await telechargerImage(q.illustration.src, dossier, `illus-${i}`, ref) };
+    let dureeVoix = 0;
+    if (String(q.voix ?? "").trim()) {
+      const v = await dire(String(q.voix));
+      caracteres += v.caracteres;
+      writeFileSync(join(dossier, `voix-${i}.mp3`), v.mp3);
+      q.audio = `rendu/${ref}/voix-${i}.mp3`;
+      q.mots = v.mots;
+      dureeVoix = v.duree;
+    }
+    q.duree = Math.round(Math.max(MIN_V4[q.type] ?? 3.6, dureeVoix + 0.75) * 30);
+    plans.push(q);
+  }
+  const donnees = { plans, musique: Math.random() < 0.5 ? "musique/house_a.mp3" : "musique/afro_house_a.mp3", volumeMusique: 0.1 };
+  writeFileSync(join(dossier, "donnees.json"), JSON.stringify(donnees));
+  const props = `public/rendu/${ref}/donnees.json`;
+  const videoRel = `public/rendu/${ref}/reel.mp4`, couvRel = `public/rendu/${ref}/couverture.jpg`;
+  remotion(["render", "src/index.ts", "ReelV4", videoRel, `--props=${props}`, "--crf=20"]);
+  const videoIg = join(dossier, "reel.mp4");
+  // WhatsApp : 16 Mo au plus → une version plus compressée si besoin (Instagram garde la meilleure).
+  let videoWa = videoIg;
+  if (statSync(videoIg).size > 15.5e6) {
+    remotion(["render", "src/index.ts", "ReelV4", `public/rendu/${ref}/reel-wa.mp4`, `--props=${props}`, "--crf=30"]);
+    videoWa = join(dossier, "reel-wa.mp4");
+  }
+  remotion(["still", "src/index.ts", "ReelV4", couvRel, `--props=${props}`, "--frame=60", "--image-format=jpeg"]);
+
+  const base = `reels/${jourIso()}/${ref}-${Date.now().toString(36)}`;
+  for (const [f, nom, type] of [[videoIg, "reel.mp4", "video/mp4"], [videoWa, "reel-whatsapp.mp4", "video/mp4"], [join(dossier, "couverture.jpg"), "couverture.jpg", "image/jpeg"]] as const) {
+    const { error } = await B.upload(`${base}/${nom}`, readFileSync(f), { contentType: type, upsert: true });
+    if (error) throw new Error(`Stockage (${nom}) : ${error.message}`);
+  }
+  const duree = Math.round(plans.reduce((s, x) => s + x.duree, 0) / 30);
+  const quand = typeof p.heure === "string" && Date.parse(p.heure) > Date.now() + 10 * 60e3 ? new Date(p.heure) : new Date(Date.now() + 30 * 60e3);
+  const hp = quand.toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+  const quandTexte = quand.toLocaleString("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+  const essai = !!p.test;
+  if (!essai) await supabase.from("instagram_fiches").upsert({ ref, fiche: { gabarit: "reel", kit: "v4", format: sp.format, theme: sp.titre, accroche: sp.plans[0]?.lignes?.join(" "), prepare_le: new Date().toISOString(), heure: hp, par: "oscar-v4", choix: p.choix ?? null } });
+  const d = await demander({
+    agent: NOEMIE, equipe: "marketing", action: "publier_instagram", cle: `ig-reel-${t.id.slice(0, 8)}`,
+    titre: `Reel ${hp} : ${essai ? "🧪 TEST — " : ""}${sp.titre}`,
+    resume: `${essai ? "TEST : RIEN n'est publié · " : ""}Kit v4 · ${duree} s · ${plans.length} plans · voix ${caracteres} caractères ElevenLabs${p.choix ? " · sujet choisi dans la sélection d'Iris" : ""}`,
+    apercu: {
+      format: "reel", video: pub(`${base}/reel-whatsapp.mp4`), video_ig: pub(`${base}/reel.mp4`), image: pub(`${base}/couverture.jpg`),
+      legende: sp.legende, heure: quand.toISOString(), ref,
+      sujet: { type: "reel", nom: sp.titre, theme: sp.format, essai },
+      creneau: { heure: hp, format: "reel", contenu: `Reel v4 (${sp.format ?? "sujet"})` }, parametres: { tache: t.id, origine: p.origine ?? null, choix: p.choix ?? null },
+      texte: `LÉGENDE\n${sp.legende}\n\nSCRIPT\n${(sp.plans as any[]).filter(x => x.voix).map((x, i) => `${i + 1}. ${x.voix}`).join("\n")}\n\nSOURCES\n${(sp.sources as string[]).join("\n")}`,
+      effet: essai
+        ? "✅ = Instagram contrôle le reel, RIEN n'est publié (test)\n✏️ puis une consigne = Edgar et Oscar le refont\n❌ = reel abandonné"
+        : `✅ = publié ${quandTexte} sur Instagram (et TikTok si branché)\n✏️ puis une consigne = Edgar et Oscar le refont\n❌ = reel abandonné, rien n'est publié`,
+    },
+    risque: "faible", expire_dans_heures: essai ? 48 : Math.max(6, (quand.getTime() - Date.now()) / 3600e3 + 12),
+  });
+  await noter({ agent: OSCAR, equipe: "marketing", genre: "succes", demande: d?.id, lien: pub(`${base}/reel-whatsapp.mp4`), message: `Reel v4 prêt : ${sp.titre} (${duree} s, ${caracteres} caractères ElevenLabs).` });
+  return { demande: d?.id, resultat: `Reel v4 « ${sp.titre} » (${duree} s), prévu ${quandTexte} : il attend ta validation sur WhatsApp.` };
+}
+
 async function main() {
   const arg = process.argv.slice(2);
   if (arg[0] === "--a-faire") {
@@ -361,7 +507,24 @@ async function main() {
   }
   if (arg[0] === "--sujet") return sujetPourClaude(arg[1] ?? "C:/Users/hippo/Desktop/motion-lpcs");
   if (arg[0] === "--deposer") return deposer(arg[1], arg[2], arg[3], arg[4], arg[5]);
-  if (arg[0] !== "--gabarit") { console.log("Usage : --a-faire | --sujet <motion-lpcs> | --deposer <tâche> <ig.mp4> <wa.mp4> <couverture.jpg> <meta.json> | --gabarit (ancien rendu automatique, refusé le 04/12)"); return; }
+  if (arg[0] === "--verifier-v4") { const e = verifierSpecV4(JSON.parse(readFileSync(arg[1], "utf8"))); console.log(e.length ? `- ${e.join("\n- ")}` : "Script v4 bon."); process.exitCode = e.length ? 2 : 0; return; }
+  if (arg[0] === "--deposer-v4") { const i = arg.indexOf("--tache"); return deposerV4(arg[1], i > 0 ? arg[i + 1] : undefined); }
+  if (arg[0] === "--v4") {
+    for (const t of await tachesAFaire([OSCAR_V4])) {
+      try {
+        const r = await fabriquerV4(t);
+        await tacheFinie(t, true, r.resultat, "marketing", r.demande);
+        const origine = (t.parametres as any)?.origine;
+        if (origine) await supabase.from("qg_taches").update({ resultat: `Reel rendu par Oscar v4 : ${r.resultat}` }).eq("id", origine).in("statut", ["en_cours", "a_faire"]);
+      } catch (e) {
+        await tacheFinie(t, false, (e as Error).message, "marketing");
+        await informer({ agent: OSCAR, texte: `⚠️ Le reel « ${(t.parametres as any)?.spec?.titre ?? t.consigne} » n'a pas pu être monté : ${(e as Error).message.slice(0, 300)}` });
+      }
+    }
+    await passage(OSCAR, "ok");
+    return;
+  }
+  if (arg[0] !== "--gabarit") { console.log("Usage : --v4 | --deposer-v4 <script.json> [--tache <id>] | --verifier-v4 <script.json> | --a-faire | --sujet <motion-lpcs> | --deposer <tâche> <ig.mp4> <wa.mp4> <couverture.jpg> <meta.json> | --gabarit (ancien rendu automatique, refusé le 04/12)"); return; }
   for (const t of await tachesAFaire([OSCAR])) {
     try {
       const r = await fabriquer(t);

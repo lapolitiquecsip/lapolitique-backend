@@ -1,0 +1,12 @@
+{
+ "musique": null,
+ "plans": [
+  {"type": "accroche", "duree": 78, "photo": "illus/partis/renaissance.png", "credit": "Exemple fictif", "pastille": "● Démo", "lignes": ["Un texte", "de loi", "[[adopté ?]]"]},
+  {"type": "idee", "duree": 150, "accent": "bleu", "pastille": "Ce qui change", "lignes": ["Avant / **après**"], "illustration": {"type": "avant_apres", "avant": "La règle actuelle.", "apres": "La règle votée."},
+   "mots": [{"mot": "Aujourd'hui,", "debut": 0.1, "fin": 0.6}, {"mot": "la", "debut": 0.6, "fin": 0.7}, {"mot": "règle", "debut": 0.7, "fin": 1.0}, {"mot": "change.", "debut": 1.0, "fin": 1.5}]},
+  {"type": "vote", "duree": 150, "chambre": "assemblee", "pastille": "Le vote", "lignes": ["Texte **adopté**"], "pour": 312, "contre": 201, "abstention": 34, "issue": "Adopté",
+   "groupes": [{"sigle": "RN", "pour": 120, "contre": 2}, {"sigle": "EPR", "pour": 90, "contre": 0}, {"sigle": "LFI-NFP", "pour": 4, "contre": 70}, {"sigle": "SOC", "pour": 60, "contre": 4}]},
+  {"type": "question", "duree": 108, "question": "Ce texte, tu es :"},
+  {"type": "fin", "duree": 132}
+ ]
+}

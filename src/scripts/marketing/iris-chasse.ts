@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { supabase } from "../../config/supabase.js";
 import { igGet } from "../../lib/instagram.js";
 import { mediaBanni } from "../../lib/medias-bannis.js";
-import { demander, informer, noter, passage } from "../../lib/qg.js";
+import { aExecuter, aRevoir, demander, executee, informer, noter, passage } from "../../lib/qg.js";
 import { abonnesInstagram, abonnesTikTok, chercherInstagram, chercherTikTok, enFrancais, type Recherche, type VideoTrouvee } from "../../lib/social/chasse.js";
 import { lireCompte, urlCompte } from "../../lib/social/lecteurs.js";
 import { appelerTreg } from "../../lib/treg.js";
@@ -36,6 +36,8 @@ import { appelerTreg } from "../../lib/treg.js";
  *   --enregistrer <fichier.json> : Iris range ses analyses, ses formats, ses hypothèses et l'étiquette de nos posts.
  *   --formats     : recalcule les scores « chez nous » des formats et des hypothèses (aussi à chaque --direct).
  *   --croisement  : les chiffres « les autres × nous » du dossier (écart avec la niche, piliers, formats, suivi de la stratégie).
+ *   --decisions   : les choix d'Hippolyte sur la sélection (demande « choisir_sujet ») → tâche Edgar (reel kit v4) ; aussi à
+ *                   chaque --direct, et lancé par le co-CEO dès qu'il choisit.
  *   --bilan       : le bilan du compte seul (rangé dans iris_bilans ; envoyé sauf --muet).
  *   --muet        : (avec --chasse / --enregistrer) écrit le compte rendu au lieu de l'envoyer sur WhatsApp.
  *
@@ -78,7 +80,7 @@ const MOTS_INSTAGRAM = ["politique française", "présidentielle 2027", "assembl
 const SEUILS = {
   tiktok: { vues: 30_000, ratio: 3, outlier: 3 },
   instagram: { vues: 20_000, ratio: 2, outlier: 2.5 },
-  ageJours: 10,
+  ageJours: 7,   // 09/12 : « moins d'une semaine max »
 };
 /** Les 4 piliers éditoriaux (cahier « Agent 01 » du 08/12) : chaque pépite, plan et post y est rattaché. */
 export const PILIERS = {
@@ -191,7 +193,7 @@ async function chasse() {
     if (!v.auteur) continue;
     const k = `${v.plateforme}:${v.auteur}`;
     if (!cache.has(k)) {
-      if (profils >= 14) continue;
+      if (profils >= 22) continue;   // 09/12 : « ça doit en analyser plus »
       profils++;
       const c = await lireCompte(v.plateforme, v.auteur);
       usdProfils += c.usd;
@@ -268,7 +270,7 @@ async function chasse() {
   const { data: dejaVus } = await supabase.from("iris_pepites").select("auteur").in("statut", ["prete", "analysee"]).gte("cree_le", new Date(Date.now() - 7 * 864e5).toISOString());
   for (const a of dejaVus ?? []) if ((a as any).auteur) auteurs.add((a as any).auteur);
   for (const p of (nouvelles ?? []) as any[]) {
-    if (choix.length >= (soir ? 2 : 3)) break;
+    if (choix.length >= (soir ? 4 : 5)) break;   // 09/12 : plus de vidéos préparées pour Iris
     if (p.auteur && auteurs.has(p.auteur)) continue;
     if (p.origine === "suivi" && choix.some(c => c.origine === "suivi")) continue;
     choix.push(p); if (p.auteur) auteurs.add(p.auteur);
@@ -446,7 +448,7 @@ async function proposerCreateurs() {
 
 /* ─────────────────────────────── Tâche pour Iris ─────────────────────────────── */
 
-const CONSIGNE_ANALYSE = `Analyse des vidéos qui SURPERFORMENT dans notre niche (partie A de ta consigne ~/lpcs/consignes/iris.md). Dossier : \`npx tsx src/scripts/marketing/iris-chasse.ts --dossier --sortie ~/lpcs/iris/dossier.json\` (dans ~/lpcs/travail/lapolitique-backend). Télécharge chaque planche (accroche, déroulé, couverture) avec curl et REGARDE-les ; lis légende, chiffres, sous-titres, coupes par seconde. Décompose chaque vidéo, range-la dans la bibliothèque de formats, puis \`--enregistrer\` ton fichier JSON. Ensuite mets à jour ~/lpcs/iris/playbook.md et, si un format le justifie, UNE demande \`plan_reel\` à Hippolyte (à notre sauce, neutre, sourcé). OBLIGATOIRE pour finir (partie G) : croise ce que tu as appris avec NOS chiffres (\`croisement\` du dossier) et écris la stratégie pour notre compte (\`strategie\` : à faire, à continuer, à arrêter, chacun justifié par un chiffre de notre compte), en tête du playbook ; garde au moins 2 hypothèses en test ; étiquette nos posts publiés.`;
+const CONSIGNE_ANALYSE = `Analyse des vidéos qui SURPERFORMENT dans notre niche (partie A de ta consigne ~/lpcs/consignes/iris.md). Dossier : \`npx tsx src/scripts/marketing/iris-chasse.ts --dossier --sortie ~/lpcs/iris/dossier.json\` (dans ~/lpcs/travail/lapolitique-backend). Télécharge chaque planche (accroche, déroulé, couverture) avec curl et REGARDE-les ; lis légende, chiffres, sous-titres, coupes par seconde. Décompose chaque vidéo, range-la dans la bibliothèque de formats, puis \`--enregistrer\` ton fichier JSON. Ensuite mets à jour ~/lpcs/iris/playbook.md et, si un format le justifie, UNE demande \`plan_reel\` à Hippolyte (à notre sauce, neutre, sourcé). OBLIGATOIRE pour finir (partie G) : croise ce que tu as appris avec NOS chiffres (\`croisement\` du dossier) et écris la stratégie pour notre compte (\`strategie\` : à faire, à continuer, à arrêter, chacun justifié par un chiffre de notre compte), en tête du playbook ; garde au moins 2 hypothèses en test ; étiquette nos posts publiés. ENFIN, OBLIGATOIRE (partie H) : la SÉLECTION, 3 à 5 sujets repris des vidéos qui ont surperformé il y a moins de 7 jours, refaisables à notre sauce avec nos sources officielles (champ \`selection\` du fichier) : Hippolyte en choisit un sur WhatsApp et le reel se fait.`;
 
 const CONSIGNE_BILAN = `BILAN DU COMPTE (partie F de ta consigne) : le bilan chiffré du jour est dans le dossier (\`bilan_du_jour\`, les jours d'avant et TES explications d'avant dans \`bilans_14j\`). Pour CHAQUE post des 7 derniers jours, dis en une phrase pourquoi il marche ou ne marche pas (sujet, accroche, couverture, format, heure, pilier), en t'appuyant sur les chiffres ; compare avec tes bilans précédents (ce qui se confirme, ce qui change) et tire UNE leçon au plus. Écris-le dans "bilan" de ton fichier \`--enregistrer\` : il part tel quel sur WhatsApp à Hippolyte, en français clair, sans jargon.`;
 
@@ -878,6 +880,98 @@ async function croisement() {
   };
 }
 
+/* ─────────────────────────────── La sélection : reprendre ce qui a surperformé (09/12) ─────────────────────────────── */
+// Hippolyte, 09/12 : « on doit reprendre les idées de post qui ont surperformé ! Je dois choisir parmi une sélection de
+// posts qui ont surperformé (moins d'une semaine max) le sujet qu'on peut reprendre. Je donne mon accord, et go, le
+// reel se fait. » Iris propose 3 à 5 sujets (champ « selection » de --enregistrer) → UNE demande WhatsApp ; son choix
+// → tâche pour Edgar (script JSON du kit v4) → Oscar v4 rend le reel sur GitHub → la vidéo revient en validation.
+
+const ACTION_CHOIX = "choisir_sujet";
+const EDGAR = "claude:redacteur";
+const CHOIX_NUMERO = /^\s*(?:sujet\s*|n°\s*|le\s*)?([1-5])\s*\.?\s*$/i;
+
+async function proposerSelection(sel: any[]): Promise<string | null> {
+  const items = (Array.isArray(sel) ? sel : []).filter(x => x?.titre && x?.angle).slice(0, 5);
+  if (!items.length) return null;
+  const refs = [...new Set(items.flatMap(x => (Array.isArray(x.pepites) ? x.pepites : []).map(String)))];
+  const uuids = refs.filter(r => /^[0-9a-f-]{36}$/i.test(r)), urls = refs.filter(r => /^https?:/.test(r));
+  const lus: any[] = [];
+  if (uuids.length) lus.push(...((await supabase.from("iris_pepites").select("id, url, plateforme, auteur, vues, outlier, ratio, publie_le, medias").in("id", uuids)).data ?? []));
+  if (urls.length) lus.push(...((await supabase.from("iris_pepites").select("id, url, plateforme, auteur, vues, outlier, ratio, publie_le, medias").in("url", urls)).data ?? []));
+  const pepite = (r: string) => lus.find(p => p.id === r || p.url === r);
+  const ilYa = (iso: string | null) => (iso ? `il y a ${Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 864e5))} j` : "");
+  const sujets = items.map((x, i) => {
+    const ps = (x.pepites ?? []).map((r: unknown) => pepite(String(r))).filter(Boolean);
+    return {
+      n: i + 1, titre: String(x.titre).slice(0, 140), angle: String(x.angle).slice(0, 400), format: String(x.format ?? "theme"), pilier: pilierDe(x.pilier),
+      pourquoi: String(x.pourquoi ?? "").slice(0, 300), accroche: x.accroche ? String(x.accroche).slice(0, 160) : null,
+      sources_site: (Array.isArray(x.sources_site) ? x.sources_site : []).map(String).slice(0, 4), pepites: ps.map((p: any) => p.id),
+      vu_chez: ps.map((p: any) => `${RESEAU[p.plateforme] ?? p.plateforme} @${p.auteur ?? "?"} (${nombre(p.vues)} vues${p.outlier ? `, ${fois(Number(p.outlier))} sa normale` : p.ratio ? `, ${fois(Number(p.ratio))} ses abonnés` : ""}, ${ilYa(p.publie_le)}) ${p.url ?? ""}`),
+      couverture: ps.find((p: any) => p.medias?.couverture)?.medias?.couverture ?? null,
+    };
+  });
+  const texte = sujets.map(x => [
+    `*${x.n}. ${x.titre}*`,
+    `À notre sauce : ${x.angle}`,
+    `Reel ${x.format}${x.pilier ? ` · pilier ${x.pilier}` : ""}${x.accroche ? ` · accroche : « ${x.accroche} »` : ""}`,
+    x.pourquoi ? `Pourquoi : ${x.pourquoi}` : "",
+    ...x.vu_chez.map((v: string) => `Vu chez ${v}`),
+    x.sources_site.length ? `Nos sources : ${x.sources_site.join(" · ")}` : "",
+  ].filter(Boolean).join("\n")).join("\n\n");
+  const moment = paris().getHours() < 12 ? "matin" : "soir";
+  const d = await demander({
+    agent: AGENT, equipe: "marketing", action: ACTION_CHOIX, cle: `iris-selection-${aujourdhui()}-${moment}`,
+    titre: `Iris : ${sujets.length} sujets qui ont surperformé cette semaine, lequel en reel ?`,
+    resume: "Repris de vidéos de la niche qui ont fait bien plus que d'habitude (moins de 7 jours), refaits à notre sauce avec nos sources officielles. Ton choix part à Edgar (script) puis Oscar (kit v4) ; le reel revient ici pour ✅.",
+    apercu: {
+      texte, sujets,
+      galerie: sujets.filter(x => x.couverture).map(x => ({ url: x.couverture, legende: `${x.n} : ${x.titre}` })),
+      effet: `✅ = le sujet 1 en reel\n✏️ puis « 2 »${sujets.length > 2 ? ` (jusqu'à ${sujets.length})` : ""} = ce sujet ; ✏️ puis un texte = ta consigne\n❌ = aucun cette fois`,
+    },
+    risque: "faible", expire_dans_heures: 30,
+  });
+  return d?.id ?? null;
+}
+
+/** Les choix d'Hippolyte sur la sélection : le sujet part à Edgar (script v4), qui dépose ensuite à Oscar v4. */
+async function decisionsSelection(): Promise<number> {
+  let n = 0;
+  const confier = async (d: any, sujet: any | null, consigneLibre: string | null) => {
+    const a = d.apercu ?? {};
+    const titre = sujet?.titre ?? consigneLibre ?? "sujet libre";
+    const consigne = `Reel kit v4 sur « ${titre} » — choisi par Hippolyte dans la sélection d'Iris (demande ${d.id}). ${consigneLibre ? `Sa consigne : ${consigneLibre}. ` : ""}`
+      + "Écris le script au format JSON du kit v4 (~/lpcs/travail/lapolitique-backend/oscar/SPEC-REEL-V4.md, trame du format, une idée par plan avec SA animation, accroche « à notre sauce », question Pour / Contre, fin), "
+      + "chaque fait vérifié sur la source officielle ou la fiche du site (jamais la vidéo d'origine, qui ne sert qu'à la forme), photo d'accroche sous licence libre avec crédit, neutralité, "
+      + "puis `npx tsx src/scripts/marketing/oscar.ts --verifier-v4 <fichier>` et `--deposer-v4 <fichier> --tache <id de cette tâche>`. Le reel revient à Hippolyte sur WhatsApp.";
+    const { data, error } = await supabase.from("qg_taches").insert({
+      agent: EDGAR, consigne: consigne.slice(0, 1800), donnee_par: "hippolyte",
+      parametres: { origine: "selection-iris", demande: d.id, sujet: sujet ?? null, consigne_hippolyte: consigneLibre, choix: sujet?.n ?? null, tous: a.sujets ?? [] },
+    }).select("id").single();
+    if (error) throw new Error(`qg_taches : ${error.message}`);
+    await executee(d, { tache_edgar: data.id, choix: sujet?.n ?? null });
+    await informer({ agent: AGENT, cle: `choix-${d.id}`, texte: `🎬 C'est parti : « ${titre} ». Edgar écrit le script (faits vérifiés), Oscar monte le reel au kit v4, et la vidéo t'arrive ici pour ✅ (compte 20 à 40 min).` });
+    n++;
+  };
+  for (const d of await aExecuter(AGENT, ACTION_CHOIX)) {
+    const sujets: any[] = (d.apercu as any)?.sujets ?? [];
+    const choix = Number((d.apercu as any)?.choix) || 1;
+    await confier(d, sujets.find(x => x.n === choix) ?? sujets[0] ?? null, null);
+  }
+  for (const d of (await aRevoir(AGENT)).filter(x => x.action === ACTION_CHOIX)) {
+    const com = String(d.commentaire ?? "").replace(/📎\s*\S+/g, "").trim();
+    if (!com) continue;
+    const sujets: any[] = (d.apercu as any)?.sujets ?? [];
+    const m = CHOIX_NUMERO.exec(com);
+    if (m) {
+      const s = sujets.find(x => x.n === Number(m[1]));
+      if (!s) { await informer({ agent: AGENT, cle: `choix-inconnu-${d.id}-${m[1]}`, texte: `Il n'y a pas de sujet ${m[1]} dans la sélection (1 à ${sujets.length}).` }); continue; }
+      await supabase.from("qg_demandes").update({ statut: "validee", apercu: { ...(d.apercu as any), choix: s.n } }).eq("id", d.id);
+      await confier({ ...d, statut: "validee" }, s, null);
+    } else await confier(d, null, com);
+  }
+  return n;
+}
+
 /* ─────────────────────────────── Dossier et enregistrement (pour Iris) ─────────────────────────────── */
 
 async function dossier() {
@@ -1019,6 +1113,9 @@ async function enregistrer(fichier: string) {
     await supabase.from("qg_etat").upsert({ cle: "iris_strategie", valeur: strategie, maj_le: new Date().toISOString() });
     await supabase.from("iris_bilans").upsert({ jour: aujourdhui(), strategie, maj_le: new Date().toISOString() }, { onConflict: "jour" });
   }
+  // La sélection de sujets à reprendre (09/12) : une demande WhatsApp, Hippolyte choisit, le reel se fait.
+  const selection = Array.isArray(j.selection) && j.selection.length ? await proposerSelection(j.selection) : null;
+  if (selection) console.log(`Sélection proposée à Hippolyte : demande ${selection}.`);
   await recalculerFormats();
   await recalculerHypotheses();
   await rapporterAnalyse(j, { a, e, f, h }, bilan, strategie).catch(err => console.log(`Compte rendu WhatsApp : ${(err as Error).message}`));
@@ -1104,7 +1201,8 @@ async function main() {
   if (ARG("--dossier")) return dossier();
   if (ARG("--enregistrer")) { const f = VAL("--enregistrer"); if (!f) throw new Error("--enregistrer <fichier.json>"); return enregistrer(f); }
   if (ARG("--formats")) { await recalculerFormats(); return recalculerHypotheses(); }
-  if (ARG("--direct")) return direct();
+  if (ARG("--decisions")) { const n = await decisionsSelection(); console.log(`Choix d'Hippolyte traités : ${n}.`); return; }
+  if (ARG("--direct")) { await decisionsSelection().catch(e => console.log(`Sélection : ${(e as Error).message}`)); return direct(); }
   if (ARG("--croisement")) { console.log(JSON.stringify(await croisement(), null, 1)); return; }
   if (ARG("--bilan")) { const t = await bilanCompte(); console.log(t); if (t && !ARG("--muet")) await informer({ agent: AGENT, texte: t, cle: `iris-bilan-${aujourdhui()}` }); return; }
   if (ARG("--chasse")) return chasse();

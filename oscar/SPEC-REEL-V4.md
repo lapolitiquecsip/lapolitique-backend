@@ -1,0 +1,68 @@
+# Script d'un reel « kit v4 » (JSON) — pour Edgar
+
+Depuis le 09/12/2026, un reel se fait SANS le PC d'Hippolyte : Edgar écrit ce fichier, Oscar (GitHub) ajoute la voix
+et rend la vidéo avec le kit v4 (`oscar/src/kit4/kit4.tsx`, la DA obligatoire « La DA du site, en mouvement »).
+
+```
+npx tsx src/scripts/marketing/oscar.ts --verifier-v4 script.json            # contrôle (rien n'est envoyé)
+npx tsx src/scripts/marketing/oscar.ts --deposer-v4 script.json --tache <id> # tâche Oscar v4 + rendu lancé
+```
+La vidéo arrive sur WhatsApp 5 à 10 min après le dépôt ; ✅ d'Hippolyte = publication (Instagram, TikTok).
+
+## Les règles (DA-REELS-v4, non négociables)
+- Accroche 0-2,5 s : photo réelle sous licence libre + 2-3 lignes géantes, sans sous-titres.
+- Puis UNE idée par plan (3,5 à 6 s), chacune montrée par UNE animation ; jamais deux fois de suite la même.
+- Question Pour / Contre juste avant la fin (sauf vote et amendement de 30 s), puis la fin aux couleurs du site.
+- Durées : vote et amendement 30 s, loi et thème 45 s, budget 50 s, programme et biographie 60 s (70 s au plus).
+- La voix d'un plan = ce qui est dit pendant ce plan (260 signes au plus ; ~15 signes par seconde). Les sous-titres
+  et la durée du plan viennent de la voix : pas de minutage à écrire.
+- Titres : `**mot**` = mot en couleur d'accent, `[[mot]]` = mot surligné (accroche, question).
+- Un parti ou un groupe nommé : son logo officiel PNG arrive SEUL à partir du sigle (plan vote) ; ne jamais écrire
+  de champ `logo`. Même traitement pour tous (neutralité).
+- Chaque chiffre vient de la source officielle ou de la fiche du site ; la vidéo d'un autre compte ne sert qu'à la forme.
+- Photos : Wikimedia Commons (ou autre licence libre), crédit court dans `credit`, détail dans la légende. Jamais
+  d'image générée, jamais d'extrait télé.
+
+## Le fichier
+```json
+{
+  "titre": "49.3 sur la Sécu : ce qui se passe maintenant",
+  "format": "loi",                       // vote | amendement | loi | theme | budget | programme | biographie
+  "legende": "Texte du post Instagram (accroche, 3-5 lignes, question, « lien en bio », sources, crédits photo, hashtags).",
+  "sources": ["https://www.assemblee-nationale.fr/…", "https://lapolitiquecestsimple.fr/lois/…"],
+  "heure": "2026-12-10T17:00:00.000Z",   // facultatif (sinon 30 min après le rendu)
+  "test": false,                           // true = Instagram contrôle sans publier
+  "choix": 2,                              // facultatif : le numéro du sujet choisi dans la sélection d'Iris
+  "plans": [
+    { "type": "accroche", "voix": "…", "photo": "https://upload.wikimedia.org/…jpg", "credit": "Photo : X · CC BY-SA 4.0",
+      "pastille": "● Assemblée nationale", "lignes": ["Le budget", "de la Sécu", "[[passé en force ?]]"] },
+    { "type": "sommaire", "voix": "…", "pastille": "…", "lignes": ["…"],
+      "items": [{ "icone": "scale", "accent": "bleu", "titre": "…", "sous": "…" }] },
+    { "type": "idee", "voix": "…", "accent": "bleu", "pastille": "1/3 · …", "lignes": ["…", "**…**"], "motFantome": "49.3",
+      "illustration": { "type": "flux", "etapes": [{ "icone": "landmark", "label": "Engagement" }, { "icone": "file-warning", "label": "Motion de censure" }] } },
+    { "type": "vote", "voix": "…", "chambre": "assemblee", "pastille": "Le vote", "lignes": ["Texte **adopté**"],
+      "pour": 312, "contre": 201, "abstention": 34, "issue": "Adopté",
+      "groupes": [{ "sigle": "RN", "pour": 120, "contre": 2, "abstention": 1 }] },
+    { "type": "question", "voix": "Et toi, tu es pour ou contre ? Dis-le en commentaire.", "question": "Le 49.3, tu es :" },
+    { "type": "fin", "voix": "Les votes de tes députés sont sur La politique, c'est simple. Le lien est dans la bio." }
+  ]
+}
+```
+
+### Les illustrations (`plans[].illustration`, une par plan « idee »)
+| type | sert pour | champs |
+|---|---|---|
+| `avant_apres` | une règle qui change | `avant`, `apres`, `titreAvant` (« Aujourd'hui »), `titreApres` (« Il propose » / « Le texte prévoit ») |
+| `regle` | un seuil, un âge | `min`, `max`, `aujourdhui`, `propose`, `pas`, `labelAvant`, `labelApres` |
+| `flux` | une procédure, un parcours | `etapes` [{ `icone`, `label`, `accent` }] (2 à 4) |
+| `frise` | des dates | `etapes` [{ `date`, `label`, `ton`: actif / passe / futur }] |
+| `pictos` | une quantité (×2, 8 → 16) | `avant`, `apres`, `icone`, `badge` |
+| `compteur` | un montant, un effectif | `a`, `de`, `decimales`, `unite`, `legende` |
+| `barres` | des montants comparés | `items` [{ `label`, `valeur` }], `unite`, `decimales` |
+| `jauge` | une part | `pourcentage`, `legende` |
+| `photo` | une personne au cœur du sujet | `src`, `credit` |
+
+Icônes : noms Lucide (https://lucide.dev/icons), ex. `scale`, `gavel`, `landmark`, `users`, `euro`, `calendar`, `vote`.
+Accents : `bleu`, `rose`, `rouge`, `or`, `vert`, `violet` (rotation automatique si absent).
+Groupes (plan vote) : sigles de `oscar/public/illus/partis/groupes.json` — Assemblée : RN, EPR, LFI-NFP, SOC, DR, EcoS,
+Dem, HOR, LIOT, GDR, UDR, NI ; Sénat (`"chambre": "senat"`) : LR, UC, SER, RDPI, CRCE-K, RDSE, GEST, LIRT, NI. 6 au plus.
