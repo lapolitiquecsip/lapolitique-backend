@@ -10,7 +10,8 @@ import { publierCarrousel, publierReel, publierStory, verifierPublication, verif
 import { historique, jugerIdees, postsDuCandidat, resumePost, themeCite, type PostPasse } from "../../lib/instagram-historique.js";
 import { leconsVeilleValidees } from "../../lib/iris-analyse.js";
 import { dernierRapport, inspirationForme, porteur, type RapportIris } from "../../lib/iris-rapport.js";
-import { aExecuter, aRevoir, demander, echec, encoreValidee, executee, noter, passage, tacheFinie, tachesAFaire } from "../../lib/qg.js";
+import { aExecuter, aRevoir, demander, echec, encoreValidee, executee, informer, noter, passage, tacheFinie, tachesAFaire } from "../../lib/qg.js";
+import { publierTikTok } from "../../lib/tiktok.js";
 import { couleursAtelier, rendreActuAjuste, rendreActuAtelier, rendreProgrammeAjuste, rendreProgrammeAtelier, type CouleurAtelier } from "../../lib/visuels/atelier.js";
 import { plancheCouleurs } from "../../lib/visuels/charte.js";
 import { couleursPubliees, proposerCouleurs, type Rvb } from "../../lib/visuels/couleurs.js";
@@ -582,13 +583,25 @@ async function publier() {
       try {
         if (a.sujet?.essai) {
           const v = await verifierReel(a.video_ig ?? a.video, a.legende ?? "", a.image);
-          await executee(d, { test: true, ...v });
-          await noter({ agent: NOEMIE, equipe: "marketing", genre: "succes", demande: d.id, message: "Test réussi : Instagram a reçu et traité le reel (vidéo, couverture, légende), prêt à partir. Rien n'a été publié." });
+          const tt: any = await publierTikTok(a.video_ig ?? a.video, a.legende ?? "", { essai: true }).catch(e => ({ erreur: (e as Error).message }));
+          await executee(d, { test: true, ...v, tiktok: tt });
+          await noter({ agent: NOEMIE, equipe: "marketing", genre: "succes", demande: d.id, message: `Test réussi : Instagram a reçu et traité le reel (vidéo, couverture, légende), prêt à partir. ${tt?.essai ? `TikTok connecté (${tt.compte ?? "?"}, droits ${tt.scopes}).` : tt?.erreur ? `TikTok : ${tt.erreur}` : "TikTok pas encore connecté."} Rien n'a été publié.` });
         } else {
           const { id, permalink } = await publierReel(a.video_ig ?? a.video, a.legende ?? "", a.image);
           const { data: f } = await supabase.from("instagram_fiches").select("fiche").eq("ref", a.ref).maybeSingle();
           await supabase.from("instagram_posts").upsert({ media_id: id, format: "reel", publie_le: new Date().toISOString(), permalink, ref: a.ref, fiche: { ...(f?.fiche ?? {}), via: "qg" } });
-          await executee(d, { lien: permalink });
+          // TikTok (09/12) : le même reel, avec la même légende, si le compte est connecté (lib/tiktok.ts).
+          const tt: any = await publierTikTok(a.video_ig ?? a.video, a.legende ?? "").catch(e => ({ erreur: (e as Error).message }));
+          await executee(d, { lien: permalink, ...(tt ? { tiktok: tt } : {}) });
+          if (tt?.erreur) {
+            await noter({ agent: NOEMIE, equipe: "marketing", genre: "attention", demande: d.id, message: `Reel publié sur Instagram, mais pas sur TikTok : ${tt.erreur}` });
+            await informer({ agent: NOEMIE, texte: `⚠️ Le reel « ${d.titre} » est sur Instagram (${permalink}) mais TikTok l'a refusé : ${tt.erreur}` });
+          } else if (tt?.mode === "direct") {
+            await informer({ agent: NOEMIE, texte: `🎵 Reel publié sur Instagram ET TikTok${tt.prive ? ` (TikTok : ${tt.note})` : ""}.\nInstagram : ${permalink}${tt.lien ? `\nTikTok : ${tt.lien}` : ""}` });
+          } else if (tt?.mode === "brouillon") {
+            await informer({ agent: NOEMIE, texte: `🎵 Reel publié sur Instagram (${permalink}). Sur TikTok, il t'attend en brouillon : ouvre TikTok → notification « vidéo prête » (ou Boîte de réception), colle la légende du message suivant et appuie sur Publier.` });
+            await informer({ agent: NOEMIE, texte: a.legende ?? "" });
+          }
         }
       } catch (e) {
         await echec(d, (e as Error).message);

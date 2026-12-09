@@ -118,3 +118,21 @@ export async function tacheFinie(t: Pick<Tache, "id" | "agent" | "consigne">, ok
   await supabase.from("qg_taches").update({ statut: ok ? "faite" : "echec", resultat: resultat.slice(0, 2000), demande: demande ?? null, maj_le: new Date().toISOString() }).eq("id", t.id);
   await noter({ agent: t.agent, equipe, genre: ok ? "succes" : "panne", message: `${ok ? "Tâche faite" : "Tâche échouée"} : ${t.consigne.slice(0, 200)} — ${resultat.slice(0, 300)}`, demande });
 }
+
+/* ───────────── Messages d'information sur WhatsApp (09/12/2026, table qg_messages) ───────────── */
+
+/**
+ * Un message « pour que tu saches », SANS bouton (résultats de la chasse d'Iris, bilan du compte…) : le co-CEO
+ * l'envoie au passage suivant (chaque minute), les images d'abord puis le texte. Fenêtre de 24 h fermée : il prévient
+ * par le modèle approuvé, et tout part dès qu'Hippolyte répond. `cle` = un seul message par clé.
+ */
+export async function informer(m: {
+  agent: string; equipe?: Equipe | string; texte: string; images?: { url: string; legende?: string }[]; cle?: string; societe?: Societe;
+}): Promise<boolean> {
+  const { error } = await supabase.from("qg_messages").insert({
+    agent: m.agent, equipe: m.equipe ?? "marketing", societe: m.societe ?? "lpcs", texte: m.texte.slice(0, 8000),
+    images: (m.images ?? []).filter(i => /^https?:\/\//.test(i.url)).slice(0, 6), cle: m.cle ?? null,
+  });
+  if (error && !/duplicate key/.test(error.message)) { console.warn(`[QG] message non déposé : ${error.message}`); return false; }
+  return !error;
+}
