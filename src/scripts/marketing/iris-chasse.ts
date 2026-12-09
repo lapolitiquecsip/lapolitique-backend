@@ -986,6 +986,10 @@ async function dossier() {
   const { data: chasse } = await supabase.from("qg_etat").select("valeur").eq("cle", "iris_chasse").maybeSingle();
   const c: any = chasse?.valeur ?? {};
   const { data: bilans } = await supabase.from("iris_bilans").select("jour, chiffres, texte, lecture").order("jour", { ascending: false }).limit(14);
+  // Ce qu'Hippolyte a choisi, refusé ou fait corriger (09/12) : Iris apprend SES préférences, pas seulement les chiffres.
+  const { data: choix } = await supabase.from("qg_demandes").select("cree_le, statut, apercu, commentaire").eq("action", ACTION_CHOIX).gte("cree_le", new Date(Date.now() - 21 * 864e5).toISOString()).order("cree_le", { ascending: false }).limit(20);
+  const { data: posts } = await supabase.from("qg_demandes").select("cree_le, titre, statut, commentaire").eq("action", "publier_instagram").in("statut", ["refusee", "annulee", "a_modifier", "executee"]).gte("cree_le", new Date(Date.now() - 14 * 864e5).toISOString()).order("cree_le", { ascending: false }).limit(40);
+  const { data: leconsH } = await supabase.from("instagram_lecons").select("lecon, cree_le").eq("source", "consigne").order("cree_le", { ascending: false }).limit(25);
   const json = JSON.stringify({
     jour: aujourdhui(),
     a_analyser: (pretes ?? []).map((p: any) => ({ ...p, legende: String(p.legende ?? "").slice(0, 800) })),
@@ -1008,6 +1012,11 @@ async function dossier() {
     // Le bilan du compte jour après jour (09/12) : chiffres du jour + tes explications des jours d'avant.
     // Les autres × nous (09/12) : écart avec la niche, piliers et formats chez nous, tests, suivi de ta stratégie.
     croisement: await croisement(),
+    preferences_hippolyte: {
+      selections_21j: (choix ?? []).map((d: any) => ({ le: d.cree_le, statut: d.statut, choisi: d.apercu?.choix ?? (d.statut === "executee" ? 1 : null), consigne: d.commentaire ?? null, sujets: (d.apercu?.sujets ?? []).map((x: any) => `${x.n}. ${x.titre} (${x.format}, ${x.pilier ?? "?"})`) })),
+      posts_14j: (posts ?? []).map((d: any) => ({ le: d.cree_le, titre: d.titre, statut: d.statut, consigne: d.commentaire ?? null })),
+      consignes_permanentes: (leconsH ?? []).map((l: any) => l.lecon),
+    },
     bilan_du_jour: (bilans ?? []).find((b: any) => b.jour === aujourdhui()) ?? null,
     bilans_14j: (bilans ?? []).filter((b: any) => b.jour !== aujourdhui()).map((b: any) => ({ jour: b.jour, texte: b.texte, ton_explication: b.lecture ?? null })),
     derniere_chasse: { le: c.le, mots: (c.recherches ?? []).map((r: any) => `${r.plateforme}:${r.motcle}=${r.n}`), retenues: c.retenues, usd: c.usd },
