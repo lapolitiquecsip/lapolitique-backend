@@ -597,7 +597,38 @@ async function instagramLecon(consigne: string, demande: string) {
   if (texte) await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texte, preuve: { demande } });
 }
 
+/**
+ * Mode de publication (09/12/2026, décision d'Hippolyte : « mets-les en brouillon, je gère après pour les poster ») :
+ * qg_etat « publication_mode » { instagram: "manuel" | "auto" } — défaut MANUEL. En manuel, rien n'est publié sur
+ * Instagram : à l'heure du créneau (15 min avant), la vidéo ou les images et la légende repartent sur WhatsApp, prêtes à
+ * poster, et le reel part en BROUILLON sur TikTok (boîte de réception de l'appli).
+ */
+async function modeInstagram(): Promise<"manuel" | "auto"> {
+  const { data } = await supabase.from("qg_etat").select("valeur").eq("cle", "publication_mode").maybeSingle();
+  return (data?.valeur as any)?.instagram === "auto" ? "auto" : "manuel";
+}
+
+async function remettrePret(d: { id: string; titre: string }, a: any) {
+  const hp = new Date(a.heure).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+  let tiktok = "";
+  if (a.format === "reel") {
+    const tt: any = await publierTikTok(a.video_ig ?? a.video, a.legende ?? "", { brouillon: true }).catch(e => ({ erreur: (e as Error).message }));
+    tiktok = !tt ? "\nTikTok pas encore branché : poste-le aussi à la main sur TikTok."
+      : tt.erreur ? `\nTikTok : ${tt.erreur} → poste-le à la main.`
+      : "\n🎵 TikTok : il t'attend en BROUILLON (notification « vidéo prête » dans l'appli) ; colle la même légende.";
+    await informer({ agent: NOEMIE, texte: `⏰ ${hp} : à poster maintenant sur Instagram (reel) — « ${d.titre.replace(/^Reel [0-9:]+ : /, "")} »\nVidéo (qualité Instagram) : ${a.video_ig ?? a.video}${a.image ? `\nCouverture : ${a.image}` : ""}${tiktok}\nLa légende est dans le message suivant.`, cle: `pret-${d.id}` });
+  } else {
+    const choisie = retenue(a);
+    await informer({ agent: NOEMIE, texte: `⏰ ${hp} : à poster maintenant sur Instagram (carrousel, ${choisie.images.length} images dans l'ordre ci-dessus) — « ${d.titre} »${choisie.story ? `\nStory : ${choisie.story}` : ""}\nLa légende est dans le message suivant.`, images: choisie.images.slice(0, 6).map((url: string, i: number) => ({ url, legende: `${i + 1}/${choisie.images.length}` })), cle: `pret-${d.id}` });
+    if (choisie.images.length > 6) await informer({ agent: NOEMIE, texte: `Images suivantes du carrousel :\n${choisie.images.slice(6).map((u: string, i: number) => `${i + 7}. ${u}`).join("\n")}`, cle: `pret-suite-${d.id}` });
+  }
+  await informer({ agent: NOEMIE, texte: a.legende ?? "", cle: `pret-legende-${d.id}` });
+  await executee(d as any, { manuel: true, remis_le: new Date().toISOString() });
+  console.log(`Prêt à poster (manuel) : ${d.titre}`);
+}
+
 async function publier() {
+  const mode = await modeInstagram();
   // ✏️ : Basile et Rose refont le post avec la consigne, qui devient une leçon durable.
   for (const d of (await aRevoir(NOEMIE)).filter(x => x.action === ACTION)) {
     const a = d.apercu as any;
@@ -662,7 +693,7 @@ async function publier() {
     const a = d.apercu as any;
     // Anciennes demandes d'image (avant le 02/12) : plus de suite, l'atelier fournit les images.
     if (a.etape === "image") { await executee(d, { abandonnee: "images de l'atelier depuis le 02/12" }); continue; }
-    if (Date.parse(a.heure) > Date.now()) continue;
+    if (Date.parse(a.heure) > Date.now() + (mode === "manuel" ? 15 * 60e3 : 0)) continue;
     if (a.sujet?.file && !a.sujet?.essai && a.format !== "reel" && !(await creneauOuvert())) {
       const h = await prochainCreneau();
       await supabase.from("qg_demandes").update({ apercu: { ...a, heure: h } }).eq("id", d.id);
@@ -680,6 +711,10 @@ async function publier() {
         console.log(`Doublon évité : ${d.titre} → ${doublon}`);
         continue;
       }
+    }
+    if (mode === "manuel" && !a.sujet?.essai) {
+      try { await remettrePret(d, a); } catch (e) { await echec(d, (e as Error).message); }
+      continue;
     }
     if (a.format === "reel") {
       try {

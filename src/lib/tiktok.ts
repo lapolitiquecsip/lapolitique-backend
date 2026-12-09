@@ -84,7 +84,7 @@ async function attendre(jeton: string, publishId: string, fini: string[]): Promi
 /**
  * Publie une vidéo (URL publique, MP4 H.264) avec sa légende. `essai` : vérifie seulement la connexion et les droits.
  */
-export async function publierTikTok(videoUrl: string, legende: string, opts: { essai?: boolean } = {}): Promise<ResultatTikTok | { essai: true; compte: string | null; scopes: string; confidentialites: string[] } | null> {
+export async function publierTikTok(videoUrl: string, legende: string, opts: { essai?: boolean; brouillon?: boolean } = {}): Promise<ResultatTikTok | { essai: true; compte: string | null; scopes: string; confidentialites: string[] } | null> {
   const { data: reglage } = await supabase.from("qg_etat").select("valeur").eq("cle", "tiktok_publication").maybeSingle();
   const mode = ((reglage?.valeur as any)?.mode ?? "auto") as "auto" | "brouillon" | "off";
   if (mode === "off") return null;
@@ -102,7 +102,7 @@ export async function publierTikTok(videoUrl: string, legende: string, opts: { e
   // Légende : 2 200 signes au plus (TikTok compte en UTF-16).
   const titre = legende.length > 2200 ? legende.slice(0, 2199) : legende;
 
-  if (mode === "auto" && peutPublier && createur) {
+  if (mode === "auto" && !opts.brouillon && peutPublier && createur) {
     const options = createur.privacy_level_options ?? [];
     const confidentialite = options.includes("PUBLIC_TO_EVERYONE") ? "PUBLIC_TO_EVERYONE" : options[0] ?? "SELF_ONLY";
     try {

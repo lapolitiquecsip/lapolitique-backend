@@ -505,7 +505,7 @@ async function fabriquerV4(t: Tache) {
       texte: `LÉGENDE\n${sp.legende}\n\nSCRIPT\n${(sp.plans as any[]).filter(x => x.voix).map((x, i) => `${i + 1}. ${x.voix}`).join("\n")}\n\nSOURCES\n${(sp.sources as string[]).join("\n")}`,
       effet: essai
         ? "✅ = Instagram contrôle le reel, RIEN n'est publié (test)\n✏️ puis une consigne = Edgar et Oscar le refont\n❌ = reel abandonné"
-        : `✅ = publié ${quandTexte} sur Instagram (et TikTok si branché)\n✏️ puis une consigne = Edgar et Oscar le refont\n❌ = reel abandonné, rien n'est publié`,
+        : `✅ = bon pour ${quandTexte} : 15 min avant, je te renvoie ici la vidéo et la légende à poster sur Instagram, et il part en brouillon sur TikTok\n✏️ puis une consigne = Edgar et Oscar le refont\n❌ = reel abandonné, rien n'est publié`,
     },
     risque: "faible", expire_dans_heures: essai ? 48 : Math.max(6, (quand.getTime() - Date.now()) / 3600e3 + 12),
   });
