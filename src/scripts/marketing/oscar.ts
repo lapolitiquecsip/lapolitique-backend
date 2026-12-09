@@ -405,6 +405,12 @@ export function verifierSpecV4(sp: any): string[] {
     if (p.type === "question" && !p.question) e.push(`${ou} : question manquante`);
     if (JSON.stringify(p).match(/"logo"\s*:/)) e.push(`${ou} : ne pas donner de logo à la main (il vient du sigle et de public/illus/partis)`);
   });
+  if (sp.miniature) {
+    const m = sp.miniature;
+    if (!Array.isArray(m.lignes) || !m.lignes.length || m.lignes.length > 3) e.push("miniature.lignes : 1 à 3 lignes (titre de la couverture, « [[mot]] » surligné)");
+    if (m.choc && /[0-9]/.test(String(m.choc))) e.push("miniature.choc : pas de chiffre (le « 1 » de Staatliches se lit « I ») — « Ce vendredi », « Dès janvier »…");
+    if (m.chiffres && (!Array.isArray(m.chiffres) || m.chiffres.length > 2 || m.chiffres.some((c: any) => !c.valeur || !c.legende || !c.icone))) e.push("miniature.chiffres : 0 à 2 { valeur, legende, icone Lucide }");
+  } else e.push("miniature manquante : { choc, pastille, lignes, chiffres } (couverture au design du reel, cf. SPEC-REEL-V4.md)");
   if (!sp.accroche_modele || !String(sp.accroche_modele.hook ?? "").trim()) e.push("accroche_modele manquant : { hook, url, chiffres } = l'accroche d'une vidéo qui a surperformé (sélection d'Iris, ~/lpcs/iris/playbook.md) dont la tienne reprend la mécanique");
   const estime = plans.reduce((t, p) => t + Math.max(MIN_V4[p.type] ?? 3.6, String(p.voix ?? "").length / 15 + 0.7), 0);
   if (estime > 70) e.push(`trop long : environ ${Math.round(estime)} s (60 s au plus ; DA : vote 30 s, loi et thème 45 s, budget 50 s, programme 60 s)`);
@@ -486,7 +492,17 @@ async function fabriquerV4(t: Tache) {
     remotion(["render", "src/index.ts", "ReelV4", `public/rendu/${ref}/reel-wa.mp4`, `--props=${props}`, "--crf=30"]);
     videoWa = join(dossier, "reel-wa.mp4");
   }
-  remotion(["still", "src/index.ts", "ReelV4", couvRel, `--props=${props}`, "--frame=60", "--image-format=jpeg"]);
+  // Miniature (09/12) : une vraie couverture au design du reel (composition MiniatureV4) si le script la décrit,
+  // sinon l'image 2 s de l'accroche.
+  const acc = plans.find((x) => x.type === "accroche");
+  if (sp.miniature && acc?.photo) {
+    const m = sp.miniature;
+    writeFileSync(join(dossier, "miniature.json"), JSON.stringify({ photo: acc.photo, credit: acc.credit ?? "", accent: m.accent ?? "rouge", motFantome: m.motFantome ?? acc.motFantome,
+      pastille: m.pastille ?? acc.pastille, choc: m.choc, lignes: m.lignes ?? acc.lignes ?? [sp.titre], chiffres: (m.chiffres ?? []).slice(0, 2) }));
+    remotion(["still", "src/index.ts", "MiniatureV4", couvRel, `--props=public/rendu/${ref}/miniature.json`, "--frame=50", "--image-format=jpeg", "--jpeg-quality=92"]);
+  } else {
+    remotion(["still", "src/index.ts", "ReelV4", couvRel, `--props=${props}`, "--frame=60", "--image-format=jpeg"]);
+  }
 
   const base = `reels/${jourIso()}/${ref}-${Date.now().toString(36)}`;
   for (const [f, nom, type] of [[videoIg, "reel.mp4", "video/mp4"], [videoWa, "reel-whatsapp.mp4", "video/mp4"], [join(dossier, "couverture.jpg"), "couverture.jpg", "image/jpeg"]] as const) {

@@ -19,6 +19,12 @@ la légende lui reviennent sur WhatsApp et il poste à la main (le reel part aus
   peut tomber. Voilà ce qui va se passer. »
 - La voix est dite d'UNE traite (intonation continue) ; `ton` par plan facultatif = balise eleven_v3 en anglais
   (défauts : accroche « [excited, urgent] », idées « [confident] », vote « [serious] », question « [curious] »).
+- `miniature` (OBLIGATOIRE, 09/12) : la couverture au design du reel, rendue par la composition `MiniatureV4` avec la
+  photo de l'accroche : `{ "choc": "Ce vendredi", "pastille": "● Motion de censure", "lignes": ["Le gouvernement",
+  "Lecornu", "[[peut tomber]]"], "chiffres": [{ "valeur": "288 voix", "legende": "pour le renverser", "icone": "vote" },
+  { "valeur": "2 motions", "legende": "de censure déposées", "icone": "file-warning" }], "accent": "rouge",
+  "motFantome": "49.3" }`. `choc` = l'étiquette jaune (l'urgence, SANS chiffre : le « 1 » se lit « I ») ; titre ≤ 3
+  lignes, un seul mot surligné ; 2 chiffres vérifiés au plus. Hippolyte la reçoit avec la vidéo.
 - `heure` : l'heure ISO du créneau de l'agenda donnée dans la tâche (sinon reprise de la tâche d'origine).
 - Puis UNE idée par plan (3,5 à 6 s), chacune montrée par UNE animation ; jamais deux fois de suite la même.
 - Question Pour / Contre juste avant la fin (sauf vote et amendement de 30 s), puis la fin aux couleurs du site.
