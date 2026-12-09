@@ -69,7 +69,94 @@ async function rattacherPublications(): Promise<number> {
   return n;
 }
 
+/**
+ * L'agenda qui s'améliore tout seul (09/12, Hippolyte : « si sur une semaine certains trucs marchent mieux que
+ * d'autres, on les met en priorité la semaine d'après »). Chaque dimanche soir (planificateur, dès 20 h Paris) :
+ *  1. chaque post des 14 derniers jours reçoit sa note = son retour à 48 h (sinon 24 h) face à notre normale au même âge ;
+ *  2. notes regroupées par PILIER (celui du créneau, sinon l'étiquette d'Iris) et par HEURE (midi / soir) ;
+ *  3. le pilier le plus fort (≥ ×1,3, 2 posts mesurés au moins) prend UN créneau du pilier le plus faible (≤ ×0,8,
+ *     2 posts au moins), même format conservé — un seul échange par semaine, pour mesurer l'effet ;
+ *  4. nouvelle version d'instagram_strategie (les créneaux « prévu » à venir sont refaits), bilan rangé dans qg_etat
+ *     « agenda_revision » (affiché dans DAEDALUS) et envoyé sur WhatsApp. Pas assez de données → rien ne bouge, on le dit.
+ */
+const NOTE_MIN = 2;
+type Note = { pilier: string; ratio: number; heure: number; format: string; titre: string };
+
+async function notesDesPosts(jours = 14): Promise<Note[]> {
+  const depuis = new Date(Date.now() - jours * 864e5).toISOString();
+  const [{ data: posts }, { data: creneaux }] = await Promise.all([
+    supabase.from("iris_nos_posts").select("plateforme, post_id, publie_le, format, legende, pilier, retour").gte("publie_le", depuis).not("retour", "is", null),
+    supabase.from("agenda_posts").select("pilier, publications").gte("creneau", depuis).not("pilier", "is", null),
+  ]);
+  const pilierDuCreneau = new Map<string, string>();
+  for (const c of creneaux ?? []) for (const x of (c.publications ?? []) as any[]) pilierDuCreneau.set(`${x.plateforme}:${x.post_id}`, c.pilier);
+  const notes: Note[] = [];
+  for (const x of posts ?? []) {
+    const r: any = x.retour ?? {};
+    const ratio = r.h48?.ratio ?? r.h24?.ratio;
+    const pilier = pilierDuCreneau.get(`${x.plateforme}:${x.post_id}`) ?? x.pilier;
+    if (ratio == null || !pilier) continue;
+    notes.push({ pilier, ratio: Number(ratio), heure: Number(new Date(x.publie_le).toLocaleString("en-GB", { timeZone: "Europe/Paris", hour: "2-digit", hour12: false })), format: x.format, titre: String(x.legende ?? "").split("\n")[0].slice(0, 60) });
+  }
+  return notes;
+}
+const med = (v: number[]) => { const t = [...v].sort((a, b) => a - b); const n = t.length; return n ? (n % 2 ? t[(n - 1) / 2] : (t[n / 2 - 1] + t[n / 2]) / 2) : NaN; };
+const fx = (r: number) => `×${r.toFixed(1).replace(".", ",")}`;
+
+async function reviser(forcer = false) {
+  const semaine = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+  const { data: etat } = await supabase.from("qg_etat").select("valeur").eq("cle", "agenda_revision").maybeSingle();
+  if (!forcer && (etat?.valeur as any)?.le && Date.now() - Date.parse((etat!.valeur as any).le) < 5 * 864e5) return console.log("Révision déjà faite cette semaine.");
+  const { data: strat } = await supabase.from("instagram_strategie").select("*").eq("statut", "active").maybeSingle();
+  if (!strat) return console.log("Pas de stratégie active.");
+  const cal = JSON.parse(JSON.stringify(strat.calendrier ?? {})) as Record<string, any[]>;
+  const notes = await notesDesPosts();
+  const parPilier = new Map<string, number[]>();
+  for (const n of notes) parPilier.set(n.pilier, [...(parPilier.get(n.pilier) ?? []), n.ratio]);
+  const piliers = [...parPilier].map(([pilier, v]) => ({ pilier, n: v.length, mediane: Number(med(v).toFixed(2)) })).sort((a, b) => b.mediane - a.mediane);
+  const heures = ["midi", "soir"].map(h => { const v = notes.filter(n => (h === "midi" ? n.heure < 15 : n.heure >= 15)).map(n => n.ratio); return { creneau: h, n: v.length, mediane: v.length ? Number(med(v).toFixed(2)) : null }; });
+  const creneaux = Object.entries(cal).flatMap(([jour, l]) => (l ?? []).map((c: any, i: number) => ({ jour, i, ...c })));
+  const fort = piliers.find(p => p.n >= NOTE_MIN && p.mediane >= 1.3);
+  const faible = [...piliers].reverse().find(p => p.n >= NOTE_MIN && p.mediane <= 0.8 && p.pilier !== fort?.pilier && creneaux.some(c => c.pilier === p.pilier));
+  const changements: string[] = [];
+  if (fort && faible) {
+    const cible = creneaux.filter(c => c.pilier === faible.pilier).sort((a, b) => (a.format === "reel" ? -1 : 1) - (b.format === "reel" ? -1 : 1))[0];
+    const modele = creneaux.find(c => c.pilier === fort.pilier && c.format === cible.format) ?? creneaux.find(c => c.pilier === fort.pilier);
+    const contenu = modele?.contenu ?? `${fort.pilier} (ce qui a le mieux marché)`;
+    cal[cible.jour][cible.i] = { ...cal[cible.jour][cible.i], pilier: fort.pilier, contenu: modele && modele.format !== cible.format ? `${contenu} (en ${cible.format})` : contenu, ajoute_le: semaine, remplace: cible.contenu };
+    changements.push(`${cible.jour} ${cible.heure} (${cible.format}) : « ${cible.contenu} » (${faible.pilier}, ${fx(faible.mediane)} sur ${faible.n} posts) → « ${cal[cible.jour][cible.i].contenu} » (${fort.pilier}, ${fx(fort.mediane)} sur ${fort.n} posts)`);
+  }
+  const mesures = notes.length;
+  const texte = [
+    `📅 *Agenda : bilan de la semaine et semaine prochaine*`,
+    mesures ? `${mesures} post(s) mesurés (14 jours), note = résultat à 48 h face à notre normale au même âge.` : "Aucun post mesuré à 48 h sur 14 jours.",
+    piliers.length ? `Par thème : ${piliers.map(p => `${p.pilier} ${fx(p.mediane)} (${p.n})`).join(" · ")}` : "",
+    heures.some(h => h.n) ? `Par moment : ${heures.filter(h => h.n).map(h => `${h.creneau} ${fx(h.mediane!)} (${h.n})`).join(" · ")}` : "",
+    changements.length ? `✅ Changement pour la semaine prochaine :\n• ${changements.join("\n• ")}` : `Agenda inchangé : ${fort ? "aucun thème assez faible à remplacer" : `pas encore de thème nettement au-dessus (×1,3 sur ${NOTE_MIN} posts mesurés au moins)`}. On continue de mesurer.`,
+  ].filter(Boolean).join("\n");
+  const revision = { le: new Date().toISOString(), semaine, mesures, piliers, heures, changements, version: strat.version };
+  if (process.argv.includes("--essai")) return console.log(`(essai, rien n'est enregistré)
+${texte}`);
+  if (changements.length) {
+    const raisons = typeof strat.raisons === "string" ? (() => { try { return JSON.parse(strat.raisons); } catch { return { note: strat.raisons }; } })() : (strat.raisons ?? {});
+    raisons[`ajustement du ${semaine}`] = changements.join(" ; ");
+    await supabase.from("instagram_strategie").update({ statut: "remplacee" }).eq("version", strat.version);
+    const { error } = await supabase.from("instagram_strategie").insert({ version: strat.version + 1, statut: "active", active_depuis: new Date().toISOString(), calendrier: cal, regles: strat.regles, raisons: typeof strat.raisons === "string" ? JSON.stringify(raisons) : raisons });
+    if (error) throw new Error(`instagram_strategie : ${error.message}`);
+    // Les créneaux pas encore lancés suivent le nouveau calendrier.
+    await supabase.from("agenda_posts").delete().eq("statut", "prevu").gt("creneau", new Date(Date.now() + 6 * H).toISOString());
+    await ouvrirCreneaux();
+    revision.version = strat.version + 1;
+  }
+  await supabase.from("qg_etat").upsert({ cle: "agenda_revision", valeur: { ...revision, texte }, maj_le: new Date().toISOString() });
+  await informer({ agent: NOEMIE, cle: `agenda-revision-${semaine}`, texte });
+  console.log(texte);
+}
+
 async function planifier() {
+  // Dimanche dès 20 h (Paris) : l'agenda de la semaine suivante se corrige sur les résultats.
+  const paris = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));
+  if (paris.getDay() === 0 && paris.getHours() >= 20) await reviser().catch(e => console.log(`Révision : ${(e as Error).message}`));
   const publies = await rattacherPublications();
   const ouverts = await ouvrirCreneaux();
   const maintenant = Date.now();
@@ -119,7 +206,11 @@ async function planifier() {
     }
     if (reste <= 3.5 * H) {
       const pris = await sujetsDejaPris();
-      const s = (sel?.sujets ?? []).find((x: any) => !pris.has(String(x.titre).toLowerCase()));
+      // Sans choix d'Hippolyte : le sujet libre du pilier qui marche le mieux chez nous (bilan de la semaine), sinon le n° 1.
+      const { data: rev } = await supabase.from("qg_etat").select("valeur").eq("cle", "agenda_revision").maybeSingle();
+      const force = new Map((((rev?.valeur as any)?.piliers ?? []) as any[]).filter(p => p.n >= 2).map(p => [p.pilier, p.mediane]));
+      const s = (sel?.sujets ?? []).filter((x: any) => !pris.has(String(x.titre).toLowerCase()))
+        .sort((a: any, b: any) => ((force.get(b.pilier) ?? 1) - (force.get(a.pilier) ?? 1)) || (a.n - b.n))[0];
       const titre = s?.titre ?? l.contenu;
       const iso = new Date(t).toISOString();
       const { data: tache, error } = await supabase.from("qg_taches").insert({
@@ -144,6 +235,6 @@ async function semaine() {
 }
 
 const arg = process.argv[2];
-(arg === "--planifier" ? planifier() : arg === "--semaine" ? semaine() : Promise.resolve(console.log("Usage : agenda.ts --planifier | --semaine")))
+(arg === "--planifier" ? planifier() : arg === "--semaine" ? semaine() : arg === "--reviser" ? reviser(process.argv.includes("--forcer")) : Promise.resolve(console.log("Usage : agenda.ts --planifier | --semaine | --reviser [--forcer]")))
   .then(() => process.exit(0))
   .catch(e => { console.log(`::error::Agenda : ${(e as Error).message}`); process.exit(1); });
