@@ -78,7 +78,7 @@ export async function lireFicheSenat(url: string): Promise<FicheSenat | null> {
   let groupe: string | null = null, groupeLibelle: string | null = null, lien: FicheSenat["lien"] = null;
   if (/ne figurant sur la liste d.aucun groupe/i.test(fonctions)) { groupe = "NI"; groupeLibelle = "Non inscrit"; }
   else {
-    const m = fonctions.match(/(Membre|Pr[ée]sidente? |Vice-pr[ée]sidente? |Apparent[ée]e?|Rattach[ée]e?)\s*(?:du|au|de)\s+groupe\s+(.+?)(?=\s+(?:Membre|Pr[ée]sident|Vice-pr[ée]sident|Secr[ée]taire|Questeur)\b|$)/i);
+    const m = fonctions.match(/(Membre|Pr[ée]sidente? |Vice-pr[ée]sidente? |Apparent[ée]e?|Rattach[ée]e?)\s*(?:du|au|de)\s+groupe\s+(.+?)(?=\s+(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Questeur|Apparent[ée]e?|Rattach[ée]e?)(?![a-zà-ÿ])|$)/i);
     if (m) {
       // « Membre du groupe du Rassemblement… », suivi parfois d'une autre fonction.
       groupeLibelle = m[2].replace(/^(?:du|de la|des|de l['’])\s*/i, "").replace(/\s+Charg[ée]e? d['’]une mission.*$/i, "").trim();
@@ -86,7 +86,7 @@ export async function lireFicheSenat(url: string): Promise<FicheSenat | null> {
       lien = /^apparent/i.test(m[1]) ? "apparente" : /^rattach/i.test(m[1]) ? "rattache" : "membre";
     }
   }
-  const c = fonctions.match(/(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?(?: g[ée]n[ée]rale?)?)\s+de la (commission (?:des|de la|de l'|du)\s.+?)(?=\s+(?:Membre|Pr[ée]sident|Vice-pr[ée]sident|Secr[ée]taire|Rapporteur)\b|$)/i);
+  const c = fonctions.match(/(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?(?: g[ée]n[ée]rale?)?)\s+de la (commission (?:des|de la|de l'|du)\s.+?)(?=\s+(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?|Questeur|Apparent[ée]e?|Rattach[ée]e?)(?![a-zà-ÿ])|$)/i);
   const commission = c ? c[1].replace(/^c/, "C").trim() : null;
 
   // Corps de la fiche : de l'en-tête « Sénateur/Sénatrice de … » à « Page mise à jour ».
