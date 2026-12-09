@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { supabase } from "../../config/supabase.js";
 import { redigerActuAtelier, redigerProgramme, type ActuAtelier, type Consignes } from "../../lib/basile.js";
-import { publierCarrousel, publierReel, publierStory, verifierPublication, verifierReel } from "../../lib/instagram.js";
+import { igGet, publierCarrousel, publierReel, publierStory, verifierPublication, verifierReel } from "../../lib/instagram.js";
 import { historique, jugerIdees, postsDuCandidat, resumePost, themeCite, type PostPasse } from "../../lib/instagram-historique.js";
 import { leconsVeilleValidees } from "../../lib/iris-analyse.js";
 import { dernierRapport, inspirationForme, porteur, type RapportIris } from "../../lib/iris-rapport.js";
@@ -518,6 +518,59 @@ async function preparerTest() {
   }
 }
 
+/* ─────────────────────────────── Jamais deux fois le même post (09/12) ─────────────────────────────── */
+// Incident du 09/12 : deux versions du même carrousel (« Privatiser l'audiovisuel public ? », v4 publiée le 08/12 à 18 h 27,
+// v3 validée ensuite) → la v3 est partie le lendemain à 13 h. Avant CHAQUE publication, on regarde ce qui est déjà en
+// ligne sur le compte (API Instagram : posts faits à la main compris) et ce que le QG a déjà publié ; un post publié
+// annule ses autres versions encore en attente.
+
+const motsDe = (t: string) => new Set(t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/#[\w-]+/g, " ").split(/[^a-z0-9]+/).filter(m => m.length > 3));
+const debutDe = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 110);
+const sujetDe = (n: unknown) => String(n ?? "").replace(/\((v\d+|refait[^)]*|[^)]*plugin[^)]*|[^)]*sans logo[^)]*)\)/gi, "").replace(/\s+/g, " ").trim().toLowerCase();
+function proches(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (debutDe(a) && debutDe(a) === debutDe(b)) return true;
+  const x = motsDe(a.slice(0, 600)), y = motsDe(b.slice(0, 600));
+  if (x.size < 8 || y.size < 8) return false;
+  let commun = 0;
+  for (const m of x) if (y.has(m)) commun++;
+  return commun / Math.min(x.size, y.size) >= 0.6;
+}
+
+/** Le lien du post déjà en ligne qui fait doublon avec cette demande (21 derniers jours), sinon null. */
+async function dejaEnLigne(d: { id: string }, a: any): Promise<string | null> {
+  const legende = String(a.legende ?? "");
+  const sujet = sujetDe(a.sujet?.nom);
+  // 1. Le compte lui-même (les posts faits à la main y sont aussi).
+  try {
+    const r: any = await igGet(`${process.env.INSTAGRAM_USER_ID || "17841472097024685"}/media`, { fields: "caption,permalink,timestamp", limit: 30 });
+    for (const m of (r.data ?? []) as any[]) {
+      if (Date.now() - Date.parse(m.timestamp) > 21 * 864e5) continue;
+      if (proches(legende, String(m.caption ?? ""))) return m.permalink;
+    }
+  } catch (e) { console.log(`Doublons (Instagram) : ${(e as Error).message.slice(0, 120)}`); }
+  // 2. Ce que le QG a déjà publié : même sujet (versions v2, v3…) ou même légende.
+  const { data } = await supabase.from("qg_demandes").select("id, apercu, resultat").eq("action", ACTION).eq("statut", "executee")
+    .gte("execute_le", new Date(Date.now() - 21 * 864e5).toISOString()).neq("id", d.id);
+  for (const x of (data ?? []) as any[]) {
+    if ((x.resultat as any)?.test) continue;
+    const ax = x.apercu ?? {};
+    if ((sujet && sujet === sujetDe(ax.sujet?.nom)) || proches(legende, String(ax.legende ?? ""))) return (x.resultat as any)?.lien ?? "(déjà publié)";
+  }
+  return null;
+}
+
+/** Un post est parti : ses autres versions (même sujet) en attente ou validées sont annulées. */
+async function annulerAutresVersions(d: { id: string }, a: any, lien: string | null) {
+  const sujet = sujetDe(a.sujet?.nom);
+  if (!sujet) return;
+  const { data } = await supabase.from("qg_demandes").select("id, apercu").eq("action", ACTION).in("statut", ["a_valider", "validee", "a_modifier"]).neq("id", d.id);
+  for (const x of (data ?? []) as any[]) {
+    if (sujetDe(x.apercu?.sujet?.nom) !== sujet || x.apercu?.sujet?.essai) continue;
+    await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { autre_version_publiee: lien, par: d.id } }).eq("id", x.id);
+  }
+}
+
 async function publier() {
   // ✏️ : Basile et Rose refont le post avec la consigne, qui devient une leçon durable.
   for (const d of (await aRevoir(NOEMIE)).filter(x => x.action === ACTION)) {
@@ -579,6 +632,17 @@ async function publier() {
       continue;
     }
     if (!(await encoreValidee(d.id))) continue;
+    // Déjà en ligne (autre version validée, ou post fait à la main) : on ne publie pas, Hippolyte est prévenu.
+    if (!a.sujet?.essai) {
+      const doublon = await dejaEnLigne(d, a);
+      if (doublon) {
+        await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { doublon } }).eq("id", d.id);
+        await noter({ agent: NOEMIE, equipe: "marketing", genre: "attention", demande: d.id, message: `Pas publié : « ${d.titre} » est déjà en ligne (${doublon}).` });
+        await informer({ agent: NOEMIE, texte: `🛑 Je n'ai PAS publié « ${d.titre} » : le même post est déjà en ligne (${doublon}). Rien à faire.`, cle: `doublon-${d.id}` });
+        console.log(`Doublon évité : ${d.titre} → ${doublon}`);
+        continue;
+      }
+    }
     if (a.format === "reel") {
       try {
         if (a.sujet?.essai) {
@@ -593,6 +657,7 @@ async function publier() {
           // TikTok (09/12) : le même reel, avec la même légende, si le compte est connecté (lib/tiktok.ts).
           const tt: any = await publierTikTok(a.video_ig ?? a.video, a.legende ?? "").catch(e => ({ erreur: (e as Error).message }));
           await executee(d, { lien: permalink, ...(tt ? { tiktok: tt } : {}) });
+          await annulerAutresVersions(d, a, permalink);
           if (tt?.erreur) {
             await noter({ agent: NOEMIE, equipe: "marketing", genre: "attention", demande: d.id, message: `Reel publié sur Instagram, mais pas sur TikTok : ${tt.erreur}` });
             await informer({ agent: NOEMIE, texte: `⚠️ Le reel « ${d.titre} » est sur Instagram (${permalink}) mais TikTok l'a refusé : ${tt.erreur}` });
@@ -630,6 +695,7 @@ async function publier() {
       const couleur = ficheCouleur(a.sujet?.type, choisie.couleur, choisie.rvb);
       await supabase.from("instagram_posts").upsert({ media_id: id, format: "carrousel", publie_le: new Date().toISOString(), permalink, ref: a.ref, fiche: { ...(f?.fiche ?? {}), ...couleur, via: "qg" } });
       await executee(d, { lien: permalink, story });
+      await annulerAutresVersions(d, a, permalink);
       console.log(`Publié : ${d.titre} → ${permalink}`);
     } catch (e) {
       await echec(d, (e as Error).message);
