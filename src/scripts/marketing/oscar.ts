@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import { supabase } from "../../config/supabase.js";
 import { ecrire } from "../../lib/basile.js";
-import { dire } from "../../lib/elevenlabs.js";
+import { dire, direPlans } from "../../lib/elevenlabs.js";
 import { demander, informer, noter, passage, tacheFinie, tachesAFaire, type Tache } from "../../lib/qg.js";
 import { OBJET_POUR, ouvrirAtelier } from "../../lib/visuels/atelier.js";
 
@@ -362,6 +362,11 @@ const TYPES_V4 = ["accroche", "sommaire", "idee", "vote", "question", "fin"];
 const ILLUS_V4 = ["avant_apres", "regle", "flux", "frise", "pictos", "compteur", "barres", "jauge", "photo"];
 const ACCENTS_V4 = ["bleu", "rose", "rouge", "or", "vert", "violet"];
 const MIN_V4: Record<string, number> = { accroche: 2.6, sommaire: 3.6, idee: 3.6, vote: 4.6, question: 3.6, fin: 4.4 };
+// Le ton de chaque plan (balise eleven_v3, en anglais : c'est ce que le modèle comprend le mieux). Le script peut le
+// choisir (« ton ») ; sinon celui-ci. Accroche : jamais neutre (retour d'Hippolyte, 09/12 : « mauvais ton, robotique »).
+const TON_V4: Record<string, string> = { accroche: "[excited, urgent]", sommaire: "[confident]", idee: "[confident]", vote: "[serious]", question: "[curious]", fin: "[warmly, inviting]" };
+// Accroches interdites (09/12 : « l'accroche est NULLE ») : une ouverture plate, une date, une présentation.
+const ACCROCHE_PLATE = /^(ce document|ce texte|le \d+ \w+|aujourd'hui,? (on|nous|je)|dans cette vid[ée]o|bonjour|salut|savez-vous|vous (le )?savie[sz]|on (va|vous) (parler|expliquer)|petit rappel|voici)/i;
 
 /** Les erreurs d'un script v4 (vide = bon). Les règles viennent de DA-REELS-v4.md. */
 export function verifierSpecV4(sp: any): string[] {
@@ -384,6 +389,12 @@ export function verifierSpecV4(sp: any): string[] {
     if (p.accent && !ACCENTS_V4.includes(p.accent)) e.push(`${ou} : accent inconnu (${ACCENTS_V4.join(", ")})`);
     if (["accroche", "sommaire", "idee", "vote"].includes(p.type) && !(Array.isArray(p.lignes) && p.lignes.length && p.lignes.length <= 3)) e.push(`${ou} : lignes du titre (1 à 3)`);
     if (p.type === "accroche" && (!p.photo || !p.credit)) e.push(`${ou} : photo (URL d'une image sous licence libre) et credit obligatoires`);
+    if (p.type === "accroche") {
+      const v = String(p.voix ?? "").trim();
+      if (v.length > 95) e.push(`${ou} : accroche trop longue (${v.length} signes ; 95 au plus = 3 s : l'enjeu tout de suite)`);
+      if (ACCROCHE_PLATE.test(v)) e.push(`${ou} : accroche plate (« ${v.slice(0, 30)}… ») : commence par l'enjeu, le conflit ou ce que ça change pour le spectateur, jamais par une date, « ce document » ou une présentation`);
+    }
+    if (p.ton && !/^\[[a-z ,'-]{3,40}\]$/.test(String(p.ton))) e.push(`${ou} : ton = une balise eleven_v3 en anglais entre crochets, ex. « [excited] », « [confident] », « [serious] »`);
     if (p.type === "idee") {
       if (!ILLUS_V4.includes(p.illustration?.type)) e.push(`${ou} : illustration obligatoire (${ILLUS_V4.join(", ")})`);
       else if (p.illustration.type === prec) e.push(`${ou} : jamais deux fois de suite la même animation (${prec})`);
@@ -394,6 +405,7 @@ export function verifierSpecV4(sp: any): string[] {
     if (p.type === "question" && !p.question) e.push(`${ou} : question manquante`);
     if (JSON.stringify(p).match(/"logo"\s*:/)) e.push(`${ou} : ne pas donner de logo à la main (il vient du sigle et de public/illus/partis)`);
   });
+  if (!sp.accroche_modele || !String(sp.accroche_modele.hook ?? "").trim()) e.push("accroche_modele manquant : { hook, url, chiffres } = l'accroche d'une vidéo qui a surperformé (sélection d'Iris, ~/lpcs/iris/playbook.md) dont la tienne reprend la mécanique");
   const estime = plans.reduce((t, p) => t + Math.max(MIN_V4[p.type] ?? 3.6, String(p.voix ?? "").length / 15 + 0.7), 0);
   if (estime > 70) e.push(`trop long : environ ${Math.round(estime)} s (60 s au plus ; DA : vote 30 s, loi et thème 45 s, budget 50 s, programme 60 s)`);
   return e;
@@ -431,22 +443,29 @@ async function fabriquerV4(t: Tache) {
   const dossier = join(RACINE, "public", "rendu", ref);
   rmSync(dossier, { recursive: true, force: true });
   mkdirSync(dossier, { recursive: true });
-  let caracteres = 0;
+  // La voix : UNE prise pour tout le reel (intonation continue), coupée ensuite plan par plan au milieu des respirations.
+  const textes = (sp.plans as any[]).map((x) => String(x.voix ?? ""));
+  const voix = await direPlans(textes, (sp.plans as any[]).map((x) => x.ton ?? TON_V4[x.type] ?? ""));
+  const caracteres = voix.caracteres;
+  writeFileSync(join(dossier, "voix.mp3"), voix.mp3);
+  const dits = voix.plans;
   const plans: any[] = [];
   for (const [i, pl] of (sp.plans as any[]).entries()) {
     const q = { ...pl };
     if (q.photo && /^https?:\/\//.test(q.photo)) q.photo = await telechargerImage(q.photo, dossier, `photo-${i}`, ref);
     if (q.illustration?.type === "photo" && /^https?:\/\//.test(q.illustration.src)) q.illustration = { ...q.illustration, src: await telechargerImage(q.illustration.src, dossier, `illus-${i}`, ref) };
     let dureeVoix = 0;
-    if (String(q.voix ?? "").trim()) {
-      const v = await dire(String(q.voix));
-      caracteres += v.caracteres;
-      writeFileSync(join(dossier, `voix-${i}.mp3`), v.mp3);
-      q.audio = `rendu/${ref}/voix-${i}.mp3`;
-      q.mots = v.mots;
-      dureeVoix = v.duree;
+    const dit = dits[i];
+    if (dit) {
+      const avant = dits.slice(0, i).reverse().find(Boolean), apres = dits.slice(i + 1).find(Boolean);
+      const de = avant ? (avant.fin + dit.debut) / 2 : Math.max(0, dit.debut - 0.08);
+      const a = apres ? (dit.fin + apres.debut) / 2 : Math.min(voix.duree, dit.fin + 0.3);
+      q.audio = `rendu/${ref}/voix.mp3`;
+      q.audioDe = de; q.audioA = a;
+      q.mots = dit.mots.map((m) => ({ ...m, debut: m.debut - de, fin: m.fin - de }));
+      dureeVoix = a - de;
     }
-    q.duree = Math.round(Math.max(MIN_V4[q.type] ?? 3.6, dureeVoix + 0.75) * 30);
+    q.duree = Math.round(Math.max(MIN_V4[q.type] ?? 3.6, dureeVoix + 0.4) * 30);
     plans.push(q);
   }
   const donnees = { plans, musique: Math.random() < 0.5 ? "musique/house_a.mp3" : "musique/afro_house_a.mp3", volumeMusique: 0.1 };

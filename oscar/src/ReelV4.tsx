@@ -30,6 +30,8 @@ export type Illustration =
 export type PlanV4 = {
   type: 'accroche' | 'sommaire' | 'idee' | 'vote' | 'question' | 'fin';
   voix?: string; audio?: string | null; mots?: MotV4[]; duree?: number;   // ajoutés par oscar.ts (duree en images)
+  audioDe?: number; audioA?: number;                                        // morceau de la prise unique (secondes)
+  ton?: string;                                                             // balise de jeu eleven_v3
   accent?: Accent; pastille?: string; lignes?: string[]; motFantome?: string;
   photo?: string; credit?: string;                                          // accroche
   items?: {icone: string; accent: Accent; titre: string; sous: string}[];   // sommaire
@@ -136,12 +138,18 @@ export const ReelV4: React.FC<DonneesV4> = (d) => {
   const nIdees = d.plans.filter((p) => p.type === 'idee').length;
   const plans = d.plans.map((p, k) => rendre(p, k, nIdees));
   let t = 0;
-  const voix = d.plans.map((p) => { const from = t; t += p.duree ?? 150; return {from, audio: p.audio}; });
+  const voix = d.plans.map((p) => { const from = t; t += p.duree ?? 150; return {from, audio: p.audio, de: p.audioDe, a: p.audioA}; });
   return (
     <AbsoluteFill>
       <Reel plans={plans} />
       {d.musique ? <Audio src={src(d.musique)} loop volume={d.volumeMusique ?? 0.12} /> : null}
-      {voix.map((v, k) => (v.audio ? <Sequence key={k} from={v.from + AUDIO_DECALAGE}><Audio src={src(v.audio)} /></Sequence> : null))}
+      {voix.map((v, k) => (v.audio ? (
+        <Sequence key={k} from={v.from + AUDIO_DECALAGE}>
+          {typeof v.de === 'number' && typeof v.a === 'number'
+            ? <Audio src={src(v.audio)} trimBefore={Math.round(v.de * 30)} trimAfter={Math.round(v.a * 30)} />
+            : <Audio src={src(v.audio)} />}
+        </Sequence>
+      ) : null))}
     </AbsoluteFill>
   );
 };
