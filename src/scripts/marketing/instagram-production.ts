@@ -611,7 +611,7 @@ async function publier() {
         const { data: tv4 } = await supabase.from("qg_taches").select("parametres").eq("id", pr.tache).maybeSingle();
         await supabase.from("qg_taches").insert({
           agent: "claude:redacteur", donnee_par: "hippolyte",
-          consigne: `Refaire le reel v4 « ${a.sujet?.nom ?? d.titre} » avec la consigne d'Hippolyte : ${consigne.replace(/📎\s*\S+/g, "").trim().slice(0, 500)}. Le script précédent est dans parametres.spec_precedent : corrige-le (oscar/SPEC-REEL-V4.md), vérifie les faits, puis \`npx tsx src/scripts/marketing/oscar.ts --deposer-v4 <fichier> --tache <id de cette tâche>\`.`,
+          consigne: `Refaire le reel v4 « ${a.sujet?.nom ?? d.titre} » avec la consigne d'Hippolyte : ${consigne.replace(/📎\s*\S+/g, "").trim().slice(0, 500)}. Le script précédent est dans parametres.spec_precedent : corrige-le (dans ~/lpcs/travail/reels mis sur origin/main, oscar/SPEC-REEL-V4.md), vérifie les faits, puis \`npx tsx src/scripts/marketing/oscar.ts --deposer-v4 <fichier> --tache <id de cette tâche>\`.`,
           parametres: { origine: "refaire-reel-v4", demande: d.id, spec_precedent: (tv4?.parametres as any)?.spec ?? null, consigne_hippolyte: consigne, choix: pr.choix ?? null },
         });
         await instagramLecon(consigne, d.id);

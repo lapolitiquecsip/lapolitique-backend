@@ -940,7 +940,7 @@ async function decisionsSelection(): Promise<number> {
     const a = d.apercu ?? {};
     const titre = sujet?.titre ?? consigneLibre ?? "sujet libre";
     const consigne = `Reel kit v4 sur « ${titre} » — choisi par Hippolyte dans la sélection d'Iris (demande ${d.id}). ${consigneLibre ? `Sa consigne : ${consigneLibre}. ` : ""}`
-      + "Écris le script au format JSON du kit v4 (~/lpcs/travail/lapolitique-backend/oscar/SPEC-REEL-V4.md, trame du format, une idée par plan avec SA animation, accroche « à notre sauce », question Pour / Contre, fin), "
+      + "Travaille dans ~/lpcs/travail/reels (d'abord : git fetch -q origin && git checkout -q --detach origin/main). Écris le script au format JSON du kit v4 (oscar/SPEC-REEL-V4.md, trame du format, une idée par plan avec SA animation, accroche « à notre sauce », question Pour / Contre, fin), "
       + "chaque fait vérifié sur la source officielle ou la fiche du site (jamais la vidéo d'origine, qui ne sert qu'à la forme), photo d'accroche sous licence libre avec crédit, neutralité, "
       + "puis `npx tsx src/scripts/marketing/oscar.ts --verifier-v4 <fichier>` et `--deposer-v4 <fichier> --tache <id de cette tâche>`. Le reel revient à Hippolyte sur WhatsApp.";
     const { data, error } = await supabase.from("qg_taches").insert({
