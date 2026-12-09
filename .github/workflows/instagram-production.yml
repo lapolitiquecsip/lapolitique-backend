@@ -56,3 +56,6 @@ jobs:
       - if: fromJSON(steps.besoin.outputs.refaire || '0') > 0
         run: npx playwright install --with-deps chromium
       - run: npx tsx src/scripts/marketing/instagram-production.ts --publier
+      # Agenda des posts (09/12) : ouvre les créneaux, lance Rose / Edgar à temps, rappels et suivi (src/scripts/marketing/agenda.ts).
+      - if: always()
+        run: npx tsx src/scripts/marketing/agenda.ts --planifier

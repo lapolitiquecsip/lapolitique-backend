@@ -416,6 +416,12 @@ async function deposerV4(fichier: string, tacheOrigine?: string) {
   const sp = JSON.parse(readFileSync(fichier, "utf8"));
   const erreurs = verifierSpecV4(sp);
   if (erreurs.length) { console.log(`Script refusé :\n- ${erreurs.join("\n- ")}`); process.exitCode = 2; return; }
+  // Le créneau de l'agenda (09/12) : si le script n'a pas d'heure, celle de la tâche d'Edgar (sélection d'Iris ou agenda).
+  if (!sp.heure && tacheOrigine) {
+    const { data: o } = await supabase.from("qg_taches").select("parametres").eq("id", tacheOrigine).maybeSingle();
+    const h = (o?.parametres as any)?.heure;
+    if (h && Date.parse(h) > Date.now()) sp.heure = h;
+  }
   const { data, error } = await supabase.from("qg_taches").insert({
     agent: OSCAR_V4, consigne: `Reel v4 : ${sp.titre}`, donnee_par: "claude:redacteur",
     parametres: { type: "v4", spec: sp, origine: tacheOrigine ?? null, heure: sp.heure ?? null, test: !!sp.test, choix: sp.choix ?? null },

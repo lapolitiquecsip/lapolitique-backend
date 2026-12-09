@@ -10,6 +10,7 @@ import { aExecuter, aRevoir, demander, executee, informer, noter, passage } from
 import { abonnesInstagram, abonnesTikTok, chercherInstagram, chercherTikTok, enFrancais, type Recherche, type VideoTrouvee } from "../../lib/social/chasse.js";
 import { lireCompte, urlCompte } from "../../lib/social/lecteurs.js";
 import { appelerTreg } from "../../lib/treg.js";
+import { attacherTache, consigneReelV4, quandParis, reserverCreneauReel } from "../../lib/agenda.js";
 
 /**
  * Iris 3 — la chasseuse de formats (08/12/2026, demande d'Hippolyte : « il est essentiel que l'agent de veille soit
@@ -939,17 +940,18 @@ async function decisionsSelection(): Promise<number> {
   const confier = async (d: any, sujet: any | null, consigneLibre: string | null) => {
     const a = d.apercu ?? {};
     const titre = sujet?.titre ?? consigneLibre ?? "sujet libre";
-    const consigne = `Reel kit v4 sur « ${titre} » — choisi par Hippolyte dans la sélection d'Iris (demande ${d.id}). ${consigneLibre ? `Sa consigne : ${consigneLibre}. ` : ""}`
-      + "Travaille dans ~/lpcs/travail/reels (d'abord : git fetch -q origin && git checkout -q --detach origin/main). Écris le script au format JSON du kit v4 (oscar/SPEC-REEL-V4.md, trame du format, une idée par plan avec SA animation, accroche « à notre sauce », question Pour / Contre, fin), "
-      + "chaque fait vérifié sur la source officielle ou la fiche du site (jamais la vidéo d'origine, qui ne sert qu'à la forme), photo d'accroche sous licence libre avec crédit, neutralité, "
-      + "puis `npx tsx src/scripts/marketing/oscar.ts --verifier-v4 <fichier>` et `--deposer-v4 <fichier> --tache <id de cette tâche>`. Le reel revient à Hippolyte sur WhatsApp.";
+    // 09/12 : le sujet choisi prend le prochain créneau REEL libre de l'agenda (prêt sur WhatsApp à l'heure).
+    const heure = await reserverCreneauReel(titre) ?? new Date(Date.now() + 2 * 3600e3).toISOString();
+    const consigne = consigneReelV4(titre, `choisi par Hippolyte dans la sélection d'Iris, demande ${d.id}`, heure,
+      `${sujet ? `Angle : ${sujet.angle ?? ""} Vu chez : ${(sujet.vu_chez ?? []).join(" ; ")} Sources : ${(sujet.sources_site ?? []).join(" ")}. ` : ""}${consigneLibre ? `Sa consigne : ${consigneLibre}. ` : ""}`);
     const { data, error } = await supabase.from("qg_taches").insert({
       agent: EDGAR, consigne: consigne.slice(0, 1800), donnee_par: "hippolyte",
-      parametres: { origine: "selection-iris", demande: d.id, sujet: sujet ?? null, consigne_hippolyte: consigneLibre, choix: sujet?.n ?? null, tous: a.sujets ?? [] },
+      parametres: { origine: "selection-iris", demande: d.id, sujet: sujet ?? null, consigne_hippolyte: consigneLibre, choix: sujet?.n ?? null, tous: a.sujets ?? [], heure, creneau: heure },
     }).select("id").single();
     if (error) throw new Error(`qg_taches : ${error.message}`);
+    await attacherTache(heure, data.id);
     await executee(d, { tache_edgar: data.id, choix: sujet?.n ?? null });
-    await informer({ agent: AGENT, cle: `choix-${d.id}`, texte: `🎬 C'est parti : « ${titre} ». Edgar écrit le script (faits vérifiés), Oscar monte le reel au kit v4, et la vidéo t'arrive ici pour ✅ (compte 20 à 40 min).` });
+    await informer({ agent: AGENT, cle: `choix-${d.id}`, texte: `🎬 C'est parti : « ${titre} », pour le reel de ${quandParis(heure)}. Edgar écrit le script (faits vérifiés), Oscar monte le reel au kit v4, et la vidéo t'arrive ici pour ✅ (compte 30 à 60 min).` });
     n++;
   };
   for (const d of await aExecuter(AGENT, ACTION_CHOIX)) {
