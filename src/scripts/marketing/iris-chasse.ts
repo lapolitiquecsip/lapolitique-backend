@@ -666,9 +666,14 @@ async function retoursPosts(): Promise<number> {
       const valeur = pt[cle] ?? null;
       const refs = posts.filter(x => x.id !== p.id && x.plateforme === p.plateforme && famille(x) === famille(p) && Date.parse(x.publie_le) < Date.parse(p.publie_le))
         .map(x => aLAge(x.serie ?? [], age, cle)).filter((v): v is number => v != null && v > 0);
-      const ref = refs.length >= 3 ? mediane(refs) : null;
+      // Courbes trop récentes (suivi depuis le 08/12) : repli sur la valeur la plus récente de nos posts plus vieux que cet
+      // âge (repère « final », un peu exigeant : un post continue de monter après 48 h).
+      const finals = refs.length >= 3 ? [] : posts.filter(x => x.id !== p.id && x.plateforme === p.plateforme && famille(x) === famille(p) && Date.parse(x.publie_le) < Date.parse(p.publie_le) && (x.dernier?.age_h ?? 0) >= age)
+        .map(x => Number(x.dernier?.[cle])).filter(v => Number.isFinite(v) && v > 0);
+      const ref = refs.length >= 3 ? mediane(refs) : finals.length >= 3 ? mediane(finals) : null;
+      const repere = refs.length >= 3 ? "meme_age" : finals.length >= 3 ? "final" : null;
       const ratio = valeur != null && ref ? Number((valeur / ref).toFixed(2)) : null;
-      retour[k] = { le: new Date().toISOString(), age_h: Math.round(pt.age_h), mesure: cle, valeur, normale: ref, ratio, verdict: VERDICT_RETOUR(ratio), comparaisons: refs.length,
+      retour[k] = { le: new Date().toISOString(), age_h: Math.round(pt.age_h), mesure: cle, valeur, normale: ref, ratio, verdict: VERDICT_RETOUR(ratio), repere, comparaisons: refs.length >= 3 ? refs.length : finals.length,
         partages: pt.partages ?? null, enregistrements: pt.enregistrements ?? null, commentaires: pt.commentaires ?? null, abonnements: pt.abonnements ?? null };
       change = true;
       if (age === 48) {
@@ -676,7 +681,7 @@ async function retoursPosts(): Promise<number> {
         const v = retour[k];
         await supabase.from("qg_taches").insert({
           agent: IRIS, donnee_par: "iris-retours",
-          consigne: `RETOUR 48 H (partie I de ta consigne) sur notre ${p.plateforme} ${p.format} « ${(p.legende ?? "").split("\n")[0].slice(0, 100)} » (${p.url ?? p.post_id}) : ${valeur ?? "?"} ${quoi} à 48 h, ${ratio != null ? `×${ratio} notre normale au même âge (${Math.round(ref!)} , ${refs.length} posts)` : "pas encore assez de posts comparables"} ; ${v.partages ?? "?"} partages, ${v.enregistrements ?? "?"} enregistrements, ${v.commentaires ?? "?"} commentaires. Regarde le post (accroche, couverture, sujet, format, heure, légende), compare-le à nos meilleurs et à la niche, puis \`npx tsx src/scripts/marketing/iris-chasse.ts --retour <fichier.json>\` avec { "plateforme", "post_id", "verdict", "pourquoi", "a_ameliorer": ["…la prochaine fois…"], "garder": ["…"], "lecon": "une règle ou null" }. La leçon va aussi dans ~/lpcs/lecons/contenu.md (hypothèse si un seul post) et, si elle change la stratégie, dans le playbook.`,
+          consigne: `RETOUR 48 H (partie I de ta consigne) sur notre ${p.plateforme} ${p.format} « ${(p.legende ?? "").split("\n")[0].slice(0, 100)} » (${p.url ?? p.post_id}) : ${valeur ?? "?"} ${quoi} à 48 h, ${ratio != null ? `×${ratio} notre normale (${repere === "final" ? "valeur finale de nos posts précédents" : "au même âge"} : ${Math.round(ref!)})` : "pas encore assez de posts comparables"} ; ${v.partages ?? "?"} partages, ${v.enregistrements ?? "?"} enregistrements, ${v.commentaires ?? "?"} commentaires. Regarde le post (accroche, couverture, sujet, format, heure, légende), compare-le à nos meilleurs et à la niche, puis \`npx tsx src/scripts/marketing/iris-chasse.ts --retour <fichier.json>\` avec { "plateforme", "post_id", "verdict", "pourquoi", "a_ameliorer": ["…la prochaine fois…"], "garder": ["…"], "lecon": "une règle ou null" }. La leçon va aussi dans ~/lpcs/lecons/contenu.md (hypothèse si un seul post) et, si elle change la stratégie, dans le playbook.`,
           parametres: { origine: "retour-48h", plateforme: p.plateforme, post_id: p.post_id, url: p.url, retour: v },
         });
       }
