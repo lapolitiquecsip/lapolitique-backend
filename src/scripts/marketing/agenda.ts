@@ -188,7 +188,7 @@ async function planifier() {
     if (l.format === "carrousel" && l.statut === "prevu" && reste <= 6 * H) {
       const { data: tache, error } = await supabase.from("qg_taches").insert({
         agent: ROSE, donnee_par: "agenda",
-        consigne: `Carrousel de l'agenda pour ${quandParis(l.creneau)} : « ${l.contenu} ». Choisis le sujet du moment qui colle (actu des fiches du site, playbook d'Iris ~/lpcs/iris/playbook.md, ce qui a surperformé cette semaine), écris-le avec Edgar si besoin, monte-le au plugin carrousel v2 (jamais l'ancien atelier), faits vérifiés, neutralité. La demande publier_instagram doit porter l'heure du créneau : apercu.heure = ${new Date(t).toISOString()}. Hippolyte le postera à la main sur Instagram et TikTok (mode photo).`,
+        consigne: `Carrousel de l'agenda pour ${quandParis(l.creneau)} : « ${l.contenu} ». Choisis le sujet du moment qui colle (actu des fiches du site, playbook d'Iris ~/lpcs/iris/playbook.md, ce qui a surperformé cette semaine), écris-le avec Edgar si besoin, monte-le au plugin carrousel v2 (jamais l'ancien atelier), faits vérifiés, neutralité. La demande publier_instagram doit porter l'heure du créneau : apercu.heure = ${new Date(t).toISOString()}. Hippolyte le postera à la main sur ${(l.plateformes ?? ["instagram", "tiktok"]).map((x: string) => x === "tiktok" ? "TikTok (mode photo)" : "Instagram").join(" et ")}.`,
         parametres: { agenda: true, creneau: new Date(t).toISOString(), heure: new Date(t).toISOString(), contenu: l.contenu, pilier: l.pilier },
       }).select("id").single();
       if (error) throw new Error(`qg_taches : ${error.message}`);

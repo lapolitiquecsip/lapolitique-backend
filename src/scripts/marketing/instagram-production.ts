@@ -610,16 +610,20 @@ async function modeInstagram(): Promise<"manuel" | "auto"> {
 
 async function remettrePret(d: { id: string; titre: string }, a: any) {
   const hp = new Date(a.heure).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+  // Le créneau de l'agenda dit où poster (10/12 : 2 posts par jour sur TikTok, certains créneaux TikTok seulement).
+  const { data: cr } = await supabase.from("agenda_posts").select("plateformes").eq("creneau", new Date(a.heure).toISOString()).maybeSingle();
+  const plateformes: string[] = (cr?.plateformes as string[] | undefined) ?? ["instagram", "tiktok"];
+  const ou = plateformes.includes("instagram") && plateformes.includes("tiktok") ? "sur Instagram et TikTok" : plateformes.includes("tiktok") ? "sur TikTok SEULEMENT" : "sur Instagram SEULEMENT";
   let tiktok = "";
   if (a.format === "reel") {
-    const tt: any = await publierTikTok(a.video_ig ?? a.video, a.legende ?? "", { brouillon: true }).catch(e => ({ erreur: (e as Error).message }));
-    tiktok = !tt ? "\nTikTok pas encore branché : poste-le aussi à la main sur TikTok."
+    const tt: any = plateformes.includes("tiktok") ? await publierTikTok(a.video_ig ?? a.video, a.legende ?? "", { brouillon: true }).catch(e => ({ erreur: (e as Error).message })) : null;
+    tiktok = !plateformes.includes("tiktok") ? "" : !tt ? "\nTikTok pas encore branché : poste-le à la main sur TikTok."
       : tt.erreur ? `\nTikTok : ${tt.erreur} → poste-le à la main.`
       : "\n🎵 TikTok : il t'attend en BROUILLON (notification « vidéo prête » dans l'appli) ; colle la même légende.";
-    await informer({ agent: NOEMIE, texte: `⏰ ${hp} : à poster maintenant sur Instagram (reel) — « ${d.titre.replace(/^Reel [0-9:]+ : /, "")} »\nVidéo (qualité Instagram) : ${a.video_ig ?? a.video}${a.image ? `\nCouverture : ${a.image}` : ""}${tiktok}\nLa légende est dans le message suivant.`, cle: `pret-${d.id}` });
+    await informer({ agent: NOEMIE, texte: `⏰ ${hp} : à poster maintenant ${ou} (reel) — « ${d.titre.replace(/^Reel [0-9:]+ : /, "")} »\nVidéo (qualité Instagram) : ${a.video_ig ?? a.video}${a.image ? `\nCouverture : ${a.image}` : ""}${tiktok}\nLa légende est dans le message suivant.`, cle: `pret-${d.id}` });
   } else {
     const choisie = retenue(a);
-    await informer({ agent: NOEMIE, texte: `⏰ ${hp} : à poster maintenant sur Instagram (carrousel, ${choisie.images.length} images dans l'ordre ci-dessus) — « ${d.titre} »${choisie.story ? `\nStory : ${choisie.story}` : ""}\nLa légende est dans le message suivant.`, images: choisie.images.slice(0, 6).map((url: string, i: number) => ({ url, legende: `${i + 1}/${choisie.images.length}` })), cle: `pret-${d.id}` });
+    await informer({ agent: NOEMIE, texte: `⏰ ${hp} : à poster maintenant ${ou} (carrousel${plateformes.includes("tiktok") ? ", en mode photo sur TikTok" : ""}, ${choisie.images.length} images dans l'ordre ci-dessus) — « ${d.titre} »${choisie.story ? `\nStory : ${choisie.story}` : ""}\nLa légende est dans le message suivant.`, images: choisie.images.slice(0, 6).map((url: string, i: number) => ({ url, legende: `${i + 1}/${choisie.images.length}` })), cle: `pret-${d.id}` });
     if (choisie.images.length > 6) await informer({ agent: NOEMIE, texte: `Images suivantes du carrousel :\n${choisie.images.slice(6).map((u: string, i: number) => `${i + 7}. ${u}`).join("\n")}`, cle: `pret-suite-${d.id}` });
   }
   await informer({ agent: NOEMIE, texte: a.legende ?? "", cle: `pret-legende-${d.id}` });
