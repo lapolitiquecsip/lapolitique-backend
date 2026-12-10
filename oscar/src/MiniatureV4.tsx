@@ -54,7 +54,8 @@ export const MiniatureV4: React.FC<DonneesMiniature> = ({photo, credit, accent =
               <Icone nom={c.icone} taille={48} trace={false} />
             </div>
             <div>
-              <div style={{font: `400 74px/0.9 ${POLICE_TITRE}`, color: ACCENTS[k ? 'or' : accent].mot, letterSpacing: -1}}>{c.valeur}</div>
+              {/* Chiffres en DM Sans très gras : en Staatliches, « 18 » se lit « I8 » (10/12/2026). */}
+              <div style={{font: `900 64px/0.95 ${POLICE_TEXTE}`, color: ACCENTS[k ? 'or' : accent].mot, letterSpacing: -2, textTransform: 'uppercase'}}>{c.valeur}</div>
               <div style={{font: `700 26px/1.15 ${POLICE_TEXTE}`, color: SITE.doux, marginTop: 6}}>{c.legende}</div>
             </div>
           </div>
