@@ -404,6 +404,9 @@ export function verifierSpecV4(sp: any): string[] {
       if (!ILLUS_V4.includes(p.illustration?.type)) e.push(`${ou} : illustration obligatoire (${ILLUS_V4.join(", ")})`);
       else if (p.illustration.type === prec) e.push(`${ou} : jamais deux fois de suite la même animation (${prec})`);
       if (p.illustration?.type === "photo" && !p.illustration.credit) e.push(`${ou} : credit de la photo`);
+      // 10/12 : à 4 éléments ou plus, les légendes d'une frise ou d'un flux se chevauchent au-delà de ~16 signes.
+      const etapes: any[] = ["frise", "flux"].includes(p.illustration?.type) ? p.illustration.etapes ?? [] : [];
+      if (etapes.length >= 4 && etapes.some((x: any) => String(x.label ?? "").length > 16)) e.push(`${ou} : légendes trop longues pour ${etapes.length} étapes (16 signes au plus chacune, sinon elles se chevauchent)`);
       prec = p.illustration?.type ?? "";
     } else prec = "";
     if (p.type === "vote" && (typeof p.pour !== "number" || typeof p.contre !== "number" || !p.issue)) e.push(`${ou} : pour, contre et issue obligatoires (chiffres du scrutin officiel)`);

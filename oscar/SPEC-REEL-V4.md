@@ -48,6 +48,10 @@ un nouvel élément à l'écran toutes les 0,4 à 1,2 s ; nous ~150 mots/min et 
   apporte une condition, un seuil ou une preuve qui change la lecture (« Mais il y a un détail : … »). Léger zoom auto.
 - La voix est plus rapide (~175 mots/min) et les silences entre plans réduits à 0,16 s ; sous-titres de 3 à 5 mots.
 - Durées totales : vote et amendement 30 s, loi et thème 45 s, budget 50 s, programme et biographie 60 s.
+- Les éléments d'une animation (étapes, dates, barres, colonnes avant/après) apparaissent **quand la voix les prononce** :
+  écris la voix dans l'ordre des éléments et reprends leurs mots (« En 2017… puis en 2018… »). À 4 étapes ou plus, légendes
+  de 16 signes au plus.
+- Musique ralentie à 112 BPM, deux « whoosh » discrets (après l'accroche, à la relance) : automatiques.
 - Couleurs, polices, textes et briques du kit : INCHANGÉS.
 
 ## Le fichier
