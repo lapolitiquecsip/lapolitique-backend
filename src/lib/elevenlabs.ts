@@ -66,11 +66,13 @@ export async function dire(texte: string, voix = VOIX_CHOISIE, stabilite = 0.5):
  * à la main), et l'alignement donne où commence et finit chaque plan dans la prise.
  */
 export type PlanDit = { debut: number; fin: number; mots: MotVoix[] };
-export async function direPlans(textes: string[], tons: string[], voix = VOIX_CHOISIE, stabilite = 0.5): Promise<{ mp3: Buffer; plans: (PlanDit | null)[]; duree: number; caracteres: number; cache: boolean }> {
+// Débit (10/12/2026, plan de rythme d'Iris validé par Hippolyte) : 175 mots/min visés (165-185) contre ~150 avant.
+export const VITESSE_VOIX = 1.12;
+export async function direPlans(textes: string[], tons: string[], voix = VOIX_CHOISIE, stabilite = 0.5, vitesse = VITESSE_VOIX): Promise<{ mp3: Buffer; plans: (PlanDit | null)[]; duree: number; caracteres: number; cache: boolean }> {
   const morceaux = textes.map((t, i) => (t.trim() ? `${tons[i] ? `${tons[i]} ` : ""}${t.trim()}` : "")).filter(Boolean);
   const texte = morceaux.join(" ");
   const cle = process.env.ELEVENLABS_API_KEY;
-  const empreinte = createHash("sha1").update(`tout|${voix}|${MODELE}|${stabilite}|${texte}`).digest("hex").slice(0, 20);
+  const empreinte = createHash("sha1").update(`tout|${voix}|${MODELE}|${stabilite}|${vitesse}|${texte}`).digest("hex").slice(0, 20);
   const chemin = `oscar/voix/${empreinte}`;
   let mp3: Buffer, al: any, cache = false;
   const [audio, meta] = await Promise.all([B.download(`${chemin}.mp3`), B.download(`${chemin}.json`)]);
@@ -81,7 +83,7 @@ export async function direPlans(textes: string[], tons: string[], voix = VOIX_CH
     const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voix}/with-timestamps?output_format=mp3_44100_128`, {
       method: "POST",
       headers: { "xi-api-key": cle, "Content-Type": "application/json" },
-      body: JSON.stringify({ text: texte, model_id: MODELE, language_code: "fr", voice_settings: { stability: stabilite } }),
+      body: JSON.stringify({ text: texte, model_id: MODELE, language_code: "fr", voice_settings: { stability: stabilite, speed: vitesse } }),
       signal: AbortSignal.timeout(300_000),
     });
     if (!r.ok) throw new Error(`ElevenLabs ${r.status} : ${(await r.text()).slice(0, 300)}`);

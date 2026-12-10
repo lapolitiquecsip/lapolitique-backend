@@ -38,6 +38,18 @@ la légende lui reviennent sur WhatsApp et il poste à la main (le reel part aus
 - Photos : Wikimedia Commons (ou autre licence libre), crédit court dans `credit`, détail dans la légende. Jamais
   d'image générée, jamais d'extrait télé.
 
+## LE RYTHME (10/12/2026 — plan d'Iris validé par Hippolyte : `~/lpcs/iris/rythme-reels.md`)
+Mesuré sur des comptes TikTok qui cartonnent (@pointcardinal_, @games_leaks, @alexanderkunvideo) : eux 190-240 mots/min et
+un nouvel élément à l'écran toutes les 0,4 à 1,2 s ; nous ~150 mots/min et un changement toutes les 6 à 9 s. Donc :
+- **Plans courts** : une idée par plan, voix de 70 à 100 signes (~4,5 s), **120 au plus** (sinon coupe en deux plans).
+  Plans « idée » visés : vote/amendement 5, loi/thème 8, budget 9, programme/biographie 11.
+- **Accroche ≤ 70 signes (≤ 2,5 s)** : l'enjeu, puis le premier fait au plan suivant.
+- **Relance au milieu** (loi, thème, budget, programme, biographie) : `"relance": true` sur le plan idée du milieu, qui
+  apporte une condition, un seuil ou une preuve qui change la lecture (« Mais il y a un détail : … »). Léger zoom auto.
+- La voix est plus rapide (~175 mots/min) et les silences entre plans réduits à 0,16 s ; sous-titres de 3 à 5 mots.
+- Durées totales : vote et amendement 30 s, loi et thème 45 s, budget 50 s, programme et biographie 60 s.
+- Couleurs, polices, textes et briques du kit : INCHANGÉS.
+
 ## Le fichier
 ```json
 {

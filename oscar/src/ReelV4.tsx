@@ -8,7 +8,7 @@
  * Logos : un groupe ou un parti nommé = son logo officiel PNG (public/illus/partis/groupes.json), sinon son sigle.
  */
 import React from 'react';
-import {AbsoluteFill, Audio, Sequence, staticFile} from 'remotion';
+import {AbsoluteFill, Audio, Easing, interpolate, Sequence, staticFile, useCurrentFrame} from 'remotion';
 import {
   AvantApres, Barres, BlocTitre, Compteur, Flux, Frise, GrillePictos, Jauge, PhotoCarte, Plan, PlanAccroche, PlanFin,
   PlanIdee, PlanQuestion, PlanSommaire, Regle, Reel, ROTATION, Vote, type Accent, type Groupe, type PlanDuReel, type Segment,
@@ -32,6 +32,7 @@ export type PlanV4 = {
   voix?: string; audio?: string | null; mots?: MotV4[]; duree?: number;   // ajoutés par oscar.ts (duree en images)
   audioDe?: number; audioA?: number;                                        // morceau de la prise unique (secondes)
   ton?: string;                                                             // balise de jeu eleven_v3
+  relance?: boolean;                                                        // plan de relance (milieu) : léger zoom
   accent?: Accent; pastille?: string; lignes?: string[]; motFantome?: string;
   photo?: string; credit?: string;                                          // accroche
   items?: {icone: string; accent: Accent; titre: string; sous: string}[];   // sommaire
@@ -43,11 +44,12 @@ export type PlanV4 = {
 };
 export type DonneesV4 = {plans: PlanV4[]; musique?: string | null; volumeMusique?: number};
 
-const AUDIO_DECALAGE = 4;   // la voix démarre 4 images après le début du plan (le plan s'installe)
+const AUDIO_DECALAGE = 2;   // la voix démarre 2 images après le début du plan (10/12 : 4 avant, rythme resserré)
 const src = (x: string) => (/^https?:\/\//.test(x) ? x : staticFile(x));
 
 /** Sous-titres d'un plan à partir des mots dits : 3 à 9 mots, coupés sur une respiration, jamais un mot seul. */
-export function segmentsDe(brut: MotV4[] = [], duree: number, max = 9): Segment[] {
+// 10/12 (plan de rythme d'Iris) : 3 à 5 mots par sous-titre, contre 9 avant.
+export function segmentsDe(brut: MotV4[] = [], duree: number, max = 5): Segment[] {
   // La ponctuation isolée (« censure : » donne le mot « : ») est rattachée au mot d'avant : jamais un sous-titre qui
   // commence par « : » (défaut vu sur le reel 49.3 du 09/12).
   const mots: MotV4[] = [];
@@ -69,7 +71,7 @@ export function segmentsDe(brut: MotV4[] = [], duree: number, max = 9): Segment[
   });
   for (let i = 0; i < groupes.length; i++) {
     if (groupes[i].length >= 3 || groupes.length === 1) continue;
-    if (i > 0 && groupes[i - 1].length + groupes[i].length <= max + 2) { groupes[i - 1].push(...groupes[i]); groupes.splice(i, 1); i--; }
+    if (i > 0 && groupes[i - 1].length + groupes[i].length <= max + 1) { groupes[i - 1].push(...groupes[i]); groupes.splice(i, 1); i--; }
     else if (i + 1 < groupes.length) { groupes[i + 1].unshift(...groupes[i]); groupes.splice(i, 1); i--; }
   }
   const img = (sec: number) => Math.round(sec * 30) + AUDIO_DECALAGE;
@@ -101,6 +103,16 @@ function logoDe(chambre: 'assemblee' | 'senat' = 'assemblee', sigle: string): st
   return f ? staticFile(f) : undefined;
 }
 
+/**
+ * « Punch » (10/12, plan de rythme d'Iris) : zoom de 4 % en 0,2 s, deux fois par reel au plus (photo de l'accroche,
+ * plan de relance). Enveloppe le plan du kit sans le modifier : couleurs, polices et textes restent ceux de la DA.
+ */
+const Punch: React.FC<{a: number; children: React.ReactNode}> = ({a, children}) => {
+  const f = useCurrentFrame();
+  const s = interpolate(f, [a, a + 6], [1, 1.04], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic)});
+  return <AbsoluteFill style={{transform: `scale(${s})`}}>{children}</AbsoluteFill>;
+};
+
 function rendre(p: PlanV4, k: number, nIdees: number): PlanDuReel {
   const duree = p.duree ?? 150;
   const accent: Accent = p.accent ?? ROTATION[k % ROTATION.length];
@@ -108,14 +120,17 @@ function rendre(p: PlanV4, k: number, nIdees: number): PlanDuReel {
   const lignes = p.lignes ?? [];
   switch (p.type) {
     case 'accroche':
-      return {duree, rendu: (d) => <PlanAccroche duree={d} photo={src(p.photo ?? '')} credit={p.credit ?? ''} lignes={lignes} pastille={p.pastille} accent={p.accent ?? 'rose'} motFantome={p.motFantome} />};
+      return {duree, rendu: (d) => <Punch a={Math.min(40, Math.max(12, d - 14))}><PlanAccroche duree={d} photo={src(p.photo ?? '')} credit={p.credit ?? ''} lignes={lignes} pastille={p.pastille} accent={p.accent ?? 'rose'} motFantome={p.motFantome} /></Punch>};
     case 'sommaire':
       return {duree, rendu: (d) => <PlanSommaire duree={d} lignes={lignes} pastille={p.pastille} items={p.items ?? []} accent={p.accent ?? 'bleu'} motFantome={p.motFantome} sousTitres={sousTitres} />};
     case 'idee':
-      return {duree, rendu: (d) => (
-        <PlanIdee duree={d} accent={accent} pastille={p.pastille} lignes={lignes} motFantome={p.motFantome} etape={p.etape} total={p.total ?? nIdees}
-          illustration={p.illustration ? illustrer(p.illustration, accent) : null} sousTitres={sousTitres} />
-      )};
+      return {duree, rendu: (d) => {
+        const plan = (
+          <PlanIdee duree={d} accent={accent} pastille={p.pastille} lignes={lignes} motFantome={p.motFantome} etape={p.etape} total={p.total ?? nIdees}
+            illustration={p.illustration ? illustrer(p.illustration, accent) : null} sousTitres={sousTitres} />
+        );
+        return p.relance ? <Punch a={4}>{plan}</Punch> : plan;
+      }};
     case 'vote': {
       const groupes: Groupe[] = (p.groupes ?? []).slice(0, 6).map((g) => ({nom: g.nom ?? g.sigle, sigle: g.sigle, logo: logoDe(p.chambre, g.sigle), pour: g.pour, contre: g.contre, abstention: g.abstention}));
       return {duree, rendu: (d) => (
