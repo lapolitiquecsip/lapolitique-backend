@@ -102,33 +102,63 @@ async function officialObservations() {
   return result;
 }
 
+async function eurostatHistory(dataset: string, filters: string): Promise<Observation[]> {
+  const url = `https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/${dataset}?format=JSON&geo=FR&lastTimePeriod=10&${filters}`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json();
+  const timeIndex = (data.dimension?.time?.category?.index ?? {}) as Record<string, number>;
+  // Les autres dimensions doivent être réduites à une seule modalité.
+  if (!Array.isArray(data.id) || !Array.isArray(data.size) || data.id.length !== data.size.length
+      || !data.id.includes("time") || data.id.some((id: string, index: number) => id !== "time" && data.size[index] !== 1)) {
+    throw new Error("dimensions inattendues");
+  }
+  return Object.keys(timeIndex).sort().reverse().flatMap(period => {
+    const value = data.value?.[timeIndex[period]];
+    return typeof value === "number" && Number.isFinite(value) ? [{ period, value }] : [];
+  });
+}
+
+const foreignBornCode = "immi_nes_etranger";
+
+async function foreignBornShare(): Promise<Observation> {
+  const dataset = "migr_pop3ctb";
+  const filters = "sex=T&age=TOTAL&unit=NR";
+  const [foreignBorn, population] = await Promise.all([
+    eurostatHistory(dataset, `${filters}&c_birth=FOR`),
+    eurostatHistory(dataset, `${filters}&c_birth=TOTAL`),
+  ]);
+  const totals = new Map(population.map(({ period, value }) => [period, value]));
+  for (const { period, value } of foreignBorn) {
+    const total = totals.get(period);
+    if (total !== undefined && total > 0) {
+      return { period, value: Number((100 * value / total).toFixed(1)) };
+    }
+  }
+  throw new Error("aucune période commune avec une population totale positive");
+}
+
 async function eurostatObservations() {
   const results = new Map<string, Observation>();
   await Promise.all(Object.entries(eurostatSeries).map(async ([code, [dataset, filters, factor = 1]]) => {
     try {
-      const url = `https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/${dataset}?format=JSON&geo=FR&lastTimePeriod=10&${filters}`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
-      const timeIndex = (data.dimension?.time?.category?.index ?? {}) as Record<string, number>;
-      // Les autres dimensions doivent être réduites à une seule modalité.
-      if (!Array.isArray(data.id) || !Array.isArray(data.size) || data.id.length !== data.size.length
-          || !data.id.includes("time") || data.id.some((id: string, index: number) => id !== "time" && data.size[index] !== 1)) {
-        throw new Error("dimensions inattendues");
-      }
-      for (const period of Object.keys(timeIndex).sort().reverse()) {
-        const value = data.value?.[timeIndex[period]];
-        if (typeof value !== "number" || !Number.isFinite(value)) continue;
-        const rounded = Number((value * factor).toFixed(1));
-        results.set(code, { period, value: rounded });
-        console.log(`indicators.${code} — Eurostat ${dataset} : ${rounded} (${period})`);
+      const [latest] = await eurostatHistory(dataset, filters);
+      if (latest) {
+        const rounded = Number((latest.value * factor).toFixed(1));
+        results.set(code, { period: latest.period, value: rounded });
+        console.log(`indicators.${code} — Eurostat ${dataset} : ${rounded} (${latest.period})`);
         return;
       }
       throw new Error("aucune valeur française exploitable");
     } catch (error) {
       warn(`indicators.${code} — Eurostat ${dataset} indisponible (${(error as Error).message})`);
     }
-  }));
+  }).concat(foreignBornShare().then(observation => {
+    results.set(foreignBornCode, observation);
+    console.log(`indicators.${foreignBornCode} — Eurostat migr_pop3ctb : ${observation.value} % (${observation.period})`);
+  }).catch((error: Error) => {
+    warn(`indicators.${foreignBornCode} — Eurostat migr_pop3ctb indisponible (${error.message})`);
+  })));
   return results;
 }
 
@@ -141,14 +171,15 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
     return;
   }
   const present = new Set(rows.map(row => row.code));
-  const pending = rows.filter(row => !Object.hasOwn(series, row.code) && !Object.hasOwn(eurostatSeries, row.code)).length;
+  const eurostatCodes = new Set([...Object.keys(eurostatSeries), foreignBornCode]);
+  const pending = rows.filter(row => !Object.hasOwn(series, row.code) && !eurostatCodes.has(row.code)).length;
   console.log(`indicators — ${rows.length} lignes visibles, ${pending} sans comparaison automatique`);
-  for (const code of [...Object.keys(series), ...Object.keys(eurostatSeries)]) {
+  for (const code of [...Object.keys(series), ...eurostatCodes]) {
     if (!present.has(code)) warn(`indicators.${code} — série attendue absente`);
   }
   for (const row of rows) {
     const id = Object.hasOwn(series, row.code) ? series[row.code as keyof typeof series] : undefined;
-    const provider = id ? "INSEE" : Object.hasOwn(eurostatSeries, row.code) ? "Eurostat" : null;
+    const provider = id ? "INSEE" : eurostatCodes.has(row.code) ? "Eurostat" : null;
     const source = id ? official.get(id) : eurostat.get(row.code);
     const label = `indicators.${row.code} (${indicatorsWorkflow})`;
     const detail = `${label} — ${row.label} : ${row.value} ${row.unit} (${row.period}), ${row.source}`;
