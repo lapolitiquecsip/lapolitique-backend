@@ -8,9 +8,9 @@
  * Logos : un groupe ou un parti nommé = son logo officiel PNG (public/illus/partis/groupes.json), sinon son sigle.
  */
 import React from 'react';
-import {AbsoluteFill, Audio, Easing, Freeze, interpolate, Sequence, staticFile, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Audio, Easing, Freeze, interpolate, OffthreadVideo, Sequence, staticFile, useCurrentFrame} from 'remotion';
 import {
-  AvantApres, Barres, BlocTitre, Compteur, Flux, Frise, GrillePictos, Jauge, PhotoCarte, Plan, PlanAccroche, PlanFin,
+  ACCENTS, AvantApres, Barres, BlocTitre, Compteur, Flux, Frise, GrillePictos, Jauge, Pastille, PhotoCarte, Plan, PlanAccroche, PlanFin, POLICE_TEXTE, POLICE_TITRE, SITE,
   PlanIdee, PlanQuestion, PlanSommaire, Regle, Reel, ROTATION, Vote, type Accent, type Groupe, type PlanDuReel, type Segment,
 } from './kit4/kit4';
 import groupesLogos from '../public/illus/partis/groupes.json';
@@ -28,7 +28,10 @@ export type Illustration =
   | {type: 'photo'; src: string; credit: string};
 
 export type PlanV4 = {
-  type: 'accroche' | 'sommaire' | 'idee' | 'vote' | 'question' | 'fin';
+  type: 'accroche' | 'sommaire' | 'idee' | 'vote' | 'question' | 'fin' | 'extrait' | 'image';
+  // 10/12/2026 — « extrait » : un vrai extrait de discours d'une source officielle sous licence (Sénat, Parlement européen,
+  // Wikimedia Commons), dans une carte au design du site, sans recadrage ; « image » : une vraie photo en plein écran.
+  video?: string; orateur?: string; citation?: string;
   voix?: string; audio?: string | null; mots?: MotV4[]; duree?: number;   // ajoutés par oscar.ts (duree en images)
   audioDe?: number; audioA?: number;                                        // morceau de la prise unique (secondes)
   ton?: string;                                                             // balise de jeu eleven_v3
@@ -176,6 +179,36 @@ const Punch: React.FC<{a: number; children: React.ReactNode}> = ({a, children}) 
   return <AbsoluteFill style={{transform: `scale(${s})`}}>{children}</AbsoluteFill>;
 };
 
+/**
+ * Un vrai extrait (10/12/2026, Hippolyte : « ces comptes mettent de vrais extraits de discours, on a l'impression d'un vrai
+ * montage ») : la vidéo officielle, ENTIÈRE dans le cadre (aucun recadrage ni retouche : conditions du Sénat), dans une carte
+ * au liseré du site ; l'orateur en bandeau, la citation exacte en sous-titres, la source toujours à l'écran.
+ */
+const PlanExtrait: React.FC<{p: PlanV4; d: number; accent: Accent}> = ({p, d, accent}) => {
+  const f = useCurrentFrame();
+  const entree = interpolate(f, [0, 7], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.out(Easing.cubic)});
+  const mots = String(p.citation ?? '').split(/\s+/).filter(Boolean);
+  const paquets: string[] = [];
+  for (let i = 0; i < mots.length; i += 4) paquets.push(mots.slice(i, i + 4).join(' '));
+  const pas = Math.max(6, Math.floor((d - 10) / Math.max(1, paquets.length)));
+  const sousTitres: Segment[] = paquets.map((t, i) => ({de: 4 + i * pas, a: Math.min(d - 6, 4 + (i + 1) * pas), texte: t}));
+  return (
+    <Plan accent={accent} duree={d} motFantome={p.motFantome ?? 'EXTRAIT'} sousTitres={sousTitres}>
+      <div style={{position: 'absolute', left: 64, top: 250}}><Pastille accent={accent === 'or' || accent === 'vert' || accent === 'bleu' ? accent : 'rose'}>{p.pastille ?? '● Extrait officiel'}</Pastille></div>
+      <div style={{position: 'absolute', left: 40, right: 40, top: 360, height: 560, borderRadius: 40, padding: 8,
+        background: `linear-gradient(135deg, ${ACCENTS[accent].a}, ${ACCENTS[accent].b})`, transform: `scale(${0.9 + 0.1 * entree})`, opacity: entree}}>
+        <div style={{width: '100%', height: '100%', borderRadius: 34, overflow: 'hidden', background: '#000'}}>
+          {p.video ? <OffthreadVideo src={src(p.video)} style={{width: '100%', height: '100%', objectFit: 'contain'}} /> : null}
+        </div>
+      </div>
+      <div style={{position: 'absolute', left: 64, right: 64, top: 950, display: 'flex', flexDirection: 'column', gap: 10, opacity: entree}}>
+        <div style={{font: `400 64px/1 ${POLICE_TITRE}`, textTransform: 'uppercase', color: SITE.texte, letterSpacing: -1}}>{p.orateur ?? ''}</div>
+        <div style={{font: `600 26px/1.3 ${POLICE_TEXTE}`, color: SITE.gris}}>{p.credit ?? ''}</div>
+      </div>
+    </Plan>
+  );
+};
+
 function rendre(p: PlanV4, k: number, nIdees: number): PlanDuReel {
   const duree = p.duree ?? 150;
   const accent: Accent = p.accent ?? ROTATION[k % ROTATION.length];
@@ -206,6 +239,15 @@ function rendre(p: PlanV4, k: number, nIdees: number): PlanDuReel {
         </Plan>
       )};
     }
+    case 'extrait':
+      return {duree, rendu: (d) => <PlanExtrait p={p} d={d} accent={accent} />};
+    case 'image':
+      return {duree, rendu: (d) => (
+        <Plan accent={accent} duree={d} motFantome={p.motFantome} sousTitres={sousTitres} photoFond={src(p.photo ?? '')} creditFond={p.credit}>
+          <Punch a={6}><AbsoluteFill /></Punch>
+          <BlocTitre pastille={p.pastille} lignes={lignes} accent={accent} taille={120} />
+        </Plan>
+      )};
     case 'question':
       return {duree, rendu: (d) => <PlanQuestion duree={d} question={p.question ?? ''} accent={p.accent ?? 'rose'} motFantome={p.motFantome} />};
     case 'fin':

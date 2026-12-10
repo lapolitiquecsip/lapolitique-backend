@@ -54,6 +54,28 @@ un nouvel élément à l'écran toutes les 0,4 à 1,2 s ; nous ~150 mots/min et 
 - Musique ralentie à 112 BPM, deux « whoosh » discrets (après l'accroche, à la relance) : automatiques.
 - Couleurs, polices, textes et briques du kit : INCHANGÉS.
 
+## UN VRAI MONTAGE (10/12/2026, Hippolyte : « ces comptes mettent de vrais extraits de discours, on a l'impression d'un vrai
+montage ; notre vidéo fait fade ») — DA inchangée (couleurs, polices, design)
+- **Alterner les compositions** : jamais 3 plans « idée » d'affilée sans une VRAIE image (refusé par --verifier-v4). Les
+  vraies images : plan `image` (photo en plein écran, titre par-dessus), illustration `photo` (carte photo), plan `extrait`.
+- **Plan `extrait` = un vrai extrait de discours** (2 à 12 s, 3 au plus) quand le sujet a une prise de parole officielle :
+  `{ "type": "extrait", "source": "<URL https>", "debut_s": 912, "fin_s": 919, "orateur": "Nom, fonction",
+  "citation": "<les mots EXACTS dits>", "credit": "<voir ci-dessous>", "pastille": "● Extrait · Sénat, 9 déc." }` — pas de voix
+  off (on entend l'orateur). SOURCES AUTORISÉES SEULEMENT (vérifiées le 10/12) :
+  - **Sénat** : la page de la vidéo `https://videos.senat.fr/video.…` (le fichier MP4 est trouvé seul ; séances publiques,
+    auditions, commissions) ; credit « Images fournies par le Sénat français » ; la vidéo est montrée entière (aucun recadrage).
+  - **Parlement européen** (multimedia.europarl.europa.eu, lien direct du fichier) ; credit « © Union européenne, <année> –
+    Source : Parlement européen ».
+  - **Wikimedia Commons** (lien direct `upload.wikimedia.org/…webm|mp4` d'une vidéo sous licence libre) ; credit « <auteur> ·
+    <licence> ».
+  - JAMAIS la télévision (LCP, Public Sénat, BFM…), YouTube d'un média, un réseau social, ni l'Assemblée nationale et
+    l'Élysée tant que leurs conditions ne sont pas confirmées. Les minutages : écoute la vidéo (ou le compte rendu officiel)
+    et donne debut_s / fin_s à la seconde ; la citation doit être mot pour mot.
+- **Plan `image`** : `{ "type": "image", "photo": "<URL licence libre>", "credit": "…", "lignes": [...], "voix": "…" }` —
+  lieux (hémicycle, ministère, ville), archives, documents publics photographiés (JO, texte de loi, décision).
+- **Chiffres** : affichés à leur valeur définitive (plus de défilement) ; seules les barres s'animent.
+- **Question** finale précise (une seule mesure, un seul choix) ; **fin** courte (3,2 s).
+
 ## Le fichier
 ```json
 {

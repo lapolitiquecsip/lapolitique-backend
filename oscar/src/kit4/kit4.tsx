@@ -410,9 +410,12 @@ export const Compteur: React.FC<{a: number; de?: number; decimales?: number; uni
   a, de = 0, decimales = 0, unite, legende, accent, taille = 300, debut = 15, duree = 36,
 }) => {
   const f = useCurrentFrame();
-  const v = de + (a - de) * prog(f, debut, duree, Easing.out(Easing.cubic));
+  // 10/12/2026 : la valeur définitive tout de suite (avant : défilement de « de » à « a », valeur intermédiaire lisible).
+  void duree; void de;
+  const v = a;
+  const pop = usePop(debut);
   return (
-    <div style={{...monte(f, debut)}}>
+    <div style={{...monte(f, debut), ...pop, transformOrigin: 'left center'}}>
       <div style={{font: `400 ${taille}px/.92 ${POLICE_TITRE}`, color: ACCENTS[accent].mot, letterSpacing: -4, whiteSpace: 'nowrap', textShadow: `0 10px 60px ${ACCENTS[accent].lueur}66`}}>{nombreFr(v, decimales)}</div>
       {unite && <div style={{font: `400 92px/1 ${POLICE_TITRE}`, textTransform: 'uppercase', marginTop: 8}}>{unite}</div>}
       {legende && <div style={{font: `600 38px/1.3 ${POLICE_TEXTE}`, color: SITE.doux, marginTop: 20, maxWidth: 900}}>{legende}</div>}
@@ -433,7 +436,7 @@ export const Barres: React.FC<{items: {label: string; valeur: number; accent?: A
         return (
           <div key={k}>
             <div style={{display: 'flex', justifyContent: 'space-between', font: `700 30px/1.2 ${POLICE_TEXTE}`, marginBottom: 12}}>
-              <span>{it.label}</span><span style={{font: `400 44px/1 ${POLICE_TITRE}`, color: ACCENTS[it.accent ?? accent].mot}}>{nombreFr(it.valeur * p, decimales)} {unite}</span>
+              <span>{it.label}</span><span style={{font: `400 44px/1 ${POLICE_TITRE}`, color: ACCENTS[it.accent ?? accent].mot, opacity: Math.min(1, p * 4)}}>{nombreFr(it.valeur, decimales)} {unite}</span>
             </div>
             <div style={{height: 26, borderRadius: 14, background: SITE.lisere}}>
               <div style={{height: '100%', width: `${(it.valeur / max) * 100 * p}%`, borderRadius: 14, background: degrade(it.accent ?? accent, 90)}} />
@@ -590,7 +593,7 @@ export const PlanIdee: React.FC<{
 }> = ({duree, accent, pastille, lignes, taille, illustration, zoneHaut, zoneHauteur, motFantome, etape, total, sousTitres, photoFond, creditFond}) => (
   <Plan accent={accent} duree={duree} motFantome={motFantome} etape={etape} total={total} sousTitres={sousTitres} photoFond={photoFond} creditFond={creditFond}>
     <BlocTitre pastille={pastille} lignes={lignes} accent={accent} taille={taille} />
-    <Zone haut={zoneHaut ?? (lignes.length === 1 ? 600 : 740)} hauteur={zoneHauteur}>{illustration}</Zone>
+    <Zone haut={zoneHaut ?? (lignes.length === 1 ? 560 : lignes.length === 2 ? 660 : 740)} hauteur={zoneHauteur ?? (lignes.length >= 3 ? 470 : 540)}>{illustration}</Zone>
   </Plan>
 );
 

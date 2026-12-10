@@ -358,12 +358,20 @@ async function deposer(tacheId: string, ig: string, wa: string, couv: string, me
  *      couverture, demande « publier_instagram » → la vidéo arrive sur WhatsApp ; ✅ → Instagram (+ TikTok).
  */
 const OSCAR_V4 = `${OSCAR}#v4`;
-const TYPES_V4 = ["accroche", "sommaire", "idee", "vote", "question", "fin"];
+const TYPES_V4 = ["accroche", "sommaire", "idee", "vote", "question", "fin", "extrait", "image"];
+// 10/12/2026 : vrais extraits de discours, seulement depuis des sources dont la réutilisation est AUTORISÉE et vérifiée :
+//  - Sénat (videos.senat.fr) : travaux parlementaires libres de droits ; logo/mention « images fournies par le Sénat
+//    français », aucun recadrage ni retouche (senat.fr/mentions-legales.html) ;
+//  - Parlement européen (europarl.europa.eu) : réutilisation autorisée, même commerciale, source citée
+//    (« © European Union, [année] – Source : European Parliament ») ;
+//  - Wikimedia Commons : vidéos sous licence libre (CC BY, CC BY-SA, domaine public), auteur et licence cités.
+// L'Assemblée nationale et l'Élysée : conditions introuvables le 10/12 → pas encore. Jamais d'extrait de télévision.
+const SOURCES_EXTRAITS = /^https:\/\/(videos\.senat\.fr|www\.senat\.fr|[a-z0-9.-]*europarl\.europa\.eu|commons\.wikimedia\.org|upload\.wikimedia\.org)\//;
 const ILLUS_V4 = ["avant_apres", "regle", "flux", "frise", "pictos", "compteur", "barres", "jauge", "photo"];
 const ACCENTS_V4 = ["bleu", "rose", "rouge", "or", "vert", "violet"];
 // 10/12/2026 — plan de rythme d'Iris (validé par Hippolyte, ~/lpcs/iris/rythme-reels.md) : plans de 4,5 s visés (6 s au
 // plus), accroche ≤ 2,5 s, 0,16 s de silence entre deux plans, une relance au milieu. Couleurs, polices, textes : inchangés.
-const MIN_V4: Record<string, number> = { accroche: 2.2, sommaire: 3.2, idee: 3.0, vote: 4.0, question: 3.6, fin: 4.4 };
+const MIN_V4: Record<string, number> = { accroche: 2.2, sommaire: 3.2, idee: 3.0, vote: 4.0, question: 3.6, fin: 3.2, image: 2.6, extrait: 2.0 };
 const SILENCE_PLANS = 0.16;
 const SIGNES_PAR_S = 17;   // ~175 mots/min en français
 const RELANCE_FORMATS = ["loi", "theme", "budget", "programme", "biographie"];
@@ -389,10 +397,19 @@ export function verifierSpecV4(sp: any): string[] {
   plans.forEach((p, i) => {
     const ou = `plan ${i + 1} (${p?.type ?? "?"})`;
     if (!TYPES_V4.includes(p?.type)) { e.push(`${ou} : type inconnu (${TYPES_V4.join(", ")})`); return; }
-    if (p.type !== "fin" && !String(p.voix ?? "").trim()) e.push(`${ou} : voix manquante (le texte dit)`);
+    if (p.type !== "fin" && p.type !== "extrait" && !String(p.voix ?? "").trim()) e.push(`${ou} : voix manquante (le texte dit)`);
+    if (p.type === "extrait") {
+      if (p.voix) e.push(`${ou} : pas de voix off sur un extrait (on entend l'orateur)`);
+      if (!SOURCES_EXTRAITS.test(String(p.source ?? ""))) e.push(`${ou} : source de l'extrait non autorisée (Sénat, Parlement européen ou Wikimedia Commons seulement ; jamais la télévision) : « ${p.source ?? "?"} »`);
+      const dur = Number(p.fin_s) - Number(p.debut_s);
+      if (!(dur >= 2 && dur <= 12)) e.push(`${ou} : extrait de 2 à 12 s (debut_s / fin_s en secondes dans la vidéo source)`);
+      if (!p.citation || !p.orateur || !p.credit) e.push(`${ou} : citation (mots exacts), orateur (« Nom, fonction ») et credit (« Images : Sénat français », « © Union européenne – Source : Parlement européen », ou auteur + licence Commons) obligatoires`);
+      if (/senat/.test(String(p.source)) && !/s[ée]nat/i.test(String(p.credit ?? ""))) e.push(`${ou} : le crédit d'un extrait du Sénat doit dire « Images fournies par le Sénat français »`);
+    }
+    if (p.type === "image" && (!p.photo || !p.credit)) e.push(`${ou} : photo (licence libre) et credit obligatoires`);
     if (p.voix && p.type !== "accroche" && String(p.voix).length > 120) e.push(`${ou} : voix trop longue (${String(p.voix).length} signes ; 120 au plus = 6 s ; vise 70 à 100 signes, un plan de ~4,5 s : coupe en deux plans)`);
     if (p.accent && !ACCENTS_V4.includes(p.accent)) e.push(`${ou} : accent inconnu (${ACCENTS_V4.join(", ")})`);
-    if (["accroche", "sommaire", "idee", "vote"].includes(p.type) && !(Array.isArray(p.lignes) && p.lignes.length && p.lignes.length <= 3)) e.push(`${ou} : lignes du titre (1 à 3)`);
+    if (["accroche", "sommaire", "idee", "vote", "image"].includes(p.type) && !(Array.isArray(p.lignes) && p.lignes.length && p.lignes.length <= 3)) e.push(`${ou} : lignes du titre (1 à 3)`);
     if (p.type === "accroche" && (!p.photo || !p.credit)) e.push(`${ou} : photo (URL d'une image sous licence libre) et credit obligatoires`);
     if (p.type === "accroche") {
       const v = String(p.voix ?? "").trim();
@@ -426,7 +443,15 @@ export function verifierSpecV4(sp: any): string[] {
     if (!r) e.push(`relance manquante : marque "relance": true sur le plan idée du MILIEU (une condition, un seuil ou une preuve qui change la lecture, ex. « Mais il y a un détail : … »)`);
     else if (idees.length >= 4 && (idees.indexOf(r) < idees.length * 0.3 || idees.indexOf(r) > idees.length * 0.7)) e.push(`relance mal placée : elle doit tomber vers le milieu (plan idée ${idees.length >> 1} sur ${idees.length})`);
   }
-  const estime = plans.reduce((t, p) => t + Math.max(MIN_V4[p.type] ?? 3.6, String(p.voix ?? "").length / SIGNES_PAR_S + SILENCE_PLANS), 0);
+  if (plans.filter(p => p.type === "extrait").length > 3) e.push("3 extraits au plus par reel");
+  // 10/12 (montage plus vivant) : pas trois plans « idée » d'affilée sans une vraie image (photo plein écran, photo, extrait).
+  let seche = 0;
+  for (const p of plans) {
+    const reel = p.type === "image" || p.type === "extrait" || p.illustration?.type === "photo";
+    seche = p.type === "idee" && !reel ? seche + 1 : 0;
+    if (seche >= 3) { e.push("trois plans idée d'affilée sans vraie image : intercale une photo plein écran (« image »), une photo ou un extrait officiel"); break; }
+  }
+  const estime = plans.reduce((t, p) => t + (p.type === "extrait" ? Number(p.fin_s) - Number(p.debut_s) : Math.max(MIN_V4[p.type] ?? 3.6, String(p.voix ?? "").length / SIGNES_PAR_S + SILENCE_PLANS)), 0);
   if (estime > 70) e.push(`trop long : environ ${Math.round(estime)} s (60 s au plus ; DA : vote 30 s, loi et thème 45 s, budget 50 s, programme 60 s)`);
   return e;
 }
@@ -449,6 +474,24 @@ async function deposerV4(fichier: string, tacheOrigine?: string) {
   if (error) throw new Error(`qg_taches : ${error.message}`);
   const { error: e2 } = await supabase.rpc("gh_declencher", { fichier: "instagram-oscar.yml", entrees: { mode: "v4" } });
   console.log(`Tâche Oscar v4 ${data.id} : ${e2 ? `lancement raté (${e2.message}), elle partira au prochain passage` : "rendu lancé sur GitHub (5 à 10 min), puis la vidéo arrive sur WhatsApp"}.`);
+}
+
+/**
+ * L'extrait officiel, coupé à la seconde (10/12/2026). Page du Sénat → fichier MP4 qu'elle publie ; Parlement européen
+ * et Wikimedia Commons → lien direct du fichier. Réencodé (H.264/AAC) pour un rendu exact. ffmpeg : celui de Remotion.
+ */
+async function couperExtrait(source: string, debut: number, fin: number, dossier: string, nom: string, ref: string): Promise<string> {
+  if (!SOURCES_EXTRAITS.test(source)) throw new Error(`source d'extrait non autorisée : ${source}`);
+  let fichier = source;
+  if (!/\.(mp4|webm|mov|m4v)(\?|$)/i.test(source)) {
+    const html = await (await fetch(source, { headers: { "user-agent": "Mozilla/5.0 (lpcs-oscar)" } })).text();
+    fichier = html.match(/https?:\/\/[^"' ]+\.mp4[^"' ]*/)?.[0] ?? "";
+    if (!fichier) throw new Error(`aucune vidéo trouvée dans ${source}`);
+  }
+  const sortie = join(dossier, `${nom}.mp4`);
+  remotion(["ffmpeg", "-v", "error", "-y", "-ss", String(debut), "-i", fichier, "-t", String(fin - debut),
+    "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", sortie]);
+  return `rendu/${ref}/${nom}.mp4`;
 }
 
 async function telechargerImage(url: string, dossier: string, nom: string, ref: string): Promise<string> {
@@ -479,6 +522,12 @@ async function fabriquerV4(t: Tache) {
   for (const [i, pl] of (sp.plans as any[]).entries()) {
     const q = { ...pl };
     if (q.photo && /^https?:\/\//.test(q.photo)) q.photo = await telechargerImage(q.photo, dossier, `photo-${i}`, ref);
+    if (q.type === "extrait") {
+      q.video = await couperExtrait(String(q.source), Number(q.debut_s), Number(q.fin_s), dossier, `extrait-${i}`, ref);
+      q.duree = Math.round((Number(q.fin_s) - Number(q.debut_s)) * 30) + 8;
+      plans.push(q);
+      continue;
+    }
     if (q.illustration?.type === "photo" && /^https?:\/\//.test(q.illustration.src)) q.illustration = { ...q.illustration, src: await telechargerImage(q.illustration.src, dossier, `illus-${i}`, ref) };
     let dureeVoix = 0;
     const dit = dits[i];
