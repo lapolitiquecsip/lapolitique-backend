@@ -8,6 +8,8 @@
  *
  * Toutes les props `debut` / `de` / `a` / `duree` sont en IMAGES, relatives au début du plan (30 = 1 s).
  */
+// 10/12/2026 : kit ouvert par Hippolyte pour le RYTHME (apparitions 8 images, sous-titres au mot près avec « pop »,
+// entrée des plans en glissé). Couleurs, polices, textes et briques : ceux de la DA, inchangés.
 import React from 'react';
 import {
   AbsoluteFill, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig,
@@ -49,10 +51,10 @@ const cl = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
 /** 0 → 1 entre debut et debut + duree. */
 export const prog = (f: number, debut: number, duree: number, ease = sortie) =>
   interpolate(f, [debut, debut + duree], [0, 1], {...cl, easing: ease});
-/** Monter : 70 px vers le haut + fondu, 12 images. */
-export const monte = (f: number, debut = 0, duree = 12): React.CSSProperties => {
+/** Monter : 56 px vers le haut + fondu, 8 images (10/12/2026 : 12 images avant — apparitions plus vives, plan de rythme). */
+export const monte = (f: number, debut = 0, duree = 8): React.CSSProperties => {
   const p = prog(f, debut, duree);
-  return {opacity: p, transform: `translateY(${(1 - p) * 70}px)`};
+  return {opacity: p, transform: `translateY(${(1 - p) * 56}px)`};
 };
 /** Pop : de 55 % à 100 % avec rebond (ressort). */
 export const usePop = (debut = 0): React.CSSProperties => {
@@ -203,7 +205,7 @@ export const Tuile: React.FC<{icone: string; accent: Accent; taille?: number; de
 };
 
 /* ───────────────────────────── 8. Sous-titres ───────────────────────────── */
-export type Segment = {de: number; a: number; texte: string};
+export type Segment = {de: number; a: number; texte: string; mots?: number[]};   // mots : image de début de chaque mot (facultatif)
 /**
  * Sous-titres karaoké : DM Sans 800 sur pastille sombre, le mot en cours en jaune. `haut` = 1290 par défaut
  * (67 % : hors de la zone cachée par TikTok et Instagram). Jamais pendant l'accroche.
@@ -214,12 +216,19 @@ export const SousTitres: React.FC<{segments: Segment[]; haut?: number}> = ({segm
   const s = segments.find((x) => f >= x.de && f < x.a);
   if (!s) return null;
   const mots = s.texte.split(' ');
-  const k = Math.min(mots.length - 1, Math.floor(((f - s.de) / ((s.a - s.de) * 0.85)) * mots.length));
+  // 10/12/2026 (rythme) : le mot en cours suit l'heure réelle de chaque mot quand elle est connue (sinon estimée),
+  // il « saute » (pop 4 images) à chaque mot, et chaque nouveau segment surgit (5 images).
+  const tMots = s.mots && s.mots.length === mots.length ? s.mots : null;
+  const k = tMots ? Math.max(0, tMots.filter((t) => f >= t).length - 1)
+    : Math.min(mots.length - 1, Math.floor(((f - s.de) / ((s.a - s.de) * 0.85)) * mots.length));
+  const depuisMot = tMots ? f - tMots[k] : 99;
+  const entree = prog(f, s.de, 5);
   return (
-    <div style={{position: 'absolute', left: 80, right: 80, top: haut, textAlign: 'center'}}>
+    <div style={{position: 'absolute', left: 80, right: 80, top: haut, textAlign: 'center', opacity: entree, transform: `scale(${0.92 + 0.08 * entree})`}}>
       <span style={{background: 'rgba(13,15,22,.82)', WebkitBoxDecorationBreak: 'clone', boxDecorationBreak: 'clone', padding: '10px 20px', borderRadius: 18,
         font: `800 54px/1.6 ${POLICE_TEXTE}`, color: SITE.texte}}>
-        {mots.map((m, i) => <React.Fragment key={i}>{i ? ' ' : ''}<span style={{color: i === k ? SITE.jaune : undefined}}>{m}</span></React.Fragment>)}
+        {mots.map((m, i) => <React.Fragment key={i}>{i ? ' ' : ''}<span style={{color: i === k ? SITE.jaune : undefined, display: 'inline-block',
+          transform: i === k && tMots ? `scale(${depuisMot < 4 ? 1 + 0.14 * (1 - depuisMot / 4) : 1})` : undefined}}>{m}</span></React.Fragment>)}
       </span>
     </div>
   );
@@ -236,8 +245,9 @@ export const Plan: React.FC<{
 }> = ({accent, duree, motFantome, photoFond, creditFond, enTete = true, etape = 0, total = 4, sousTitres, children}) => {
   const f = useCurrentFrame();
   const out = prog(f, duree - 8, 8, Easing.in(Easing.cubic));
+  const entre = prog(f, 0, 6);   // 10/12/2026 (rythme) : le plan arrive en glissé rapide depuis la droite
   return (
-    <AbsoluteFill style={{opacity: 1 - out, transform: `translateX(${-out * 120}px)`, fontFamily: POLICE_TEXTE, color: SITE.texte}}>
+    <AbsoluteFill style={{opacity: Math.min(1 - out, 0.35 + 0.65 * entre), transform: `translateX(${-out * 120 + (1 - entre) * 90}px)`, fontFamily: POLICE_TEXTE, color: SITE.texte}}>
       <Fond accent={accent} motFantome={motFantome} photo={photoFond} credit={creditFond} />
       {enTete && <EnTete accent={accent} etape={etape} total={total} />}
       {children}

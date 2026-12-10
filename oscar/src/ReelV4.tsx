@@ -1,6 +1,6 @@
 /**
  * Reel « kit v4 » piloté par un fichier de données (09/12/2026) — la DA obligatoire des reels depuis le 08/12
- * (« La DA du site, en mouvement », src/kit4/kit4.tsx fourni par Hippolyte, À NE PAS MODIFIER).
+ * (« La DA du site, en mouvement », src/kit4/kit4.tsx fourni par Hippolyte ; ouvert le 10/12/2026 pour le RYTHME seulement — couleurs, polices, textes et briques inchangés).
  *
  * Le script (Edgar) décrit les plans en JSON ; oscar.ts --v4 ajoute la voix (une prise par plan, avec l'heure de chaque
  * mot) et la durée de chaque plan, puis rend cette composition. Rien d'autre que les briques du kit : une idée par plan,
@@ -78,7 +78,7 @@ export function segmentsDe(brut: MotV4[] = [], duree: number, max = 5): Segment[
   return groupes.map((gr, i) => {
     const de = img(gr[0].debut);
     const a = Math.min(duree - 6, groupes[i + 1] ? img(groupes[i + 1][0].debut) : img(gr[gr.length - 1].fin) + 12);
-    return {de, a: Math.max(de + 6, a), texte: gr.map((m) => m.mot).join(' ')};
+    return {de, a: Math.max(de + 6, a), texte: gr.map((m) => m.mot).join(' '), mots: gr.map((m) => img(m.debut))};
   });
 }
 
