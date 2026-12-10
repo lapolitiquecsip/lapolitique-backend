@@ -67,13 +67,14 @@ async function main() {
   // Groupe politique : rien ne le remettait à jour après la création de la fiche. Un député
   // entré « non inscrit » le jour de sa prise de fonction, ou qui change de groupe, gardait
   // l'ancien. L'appartenance officielle (mandat GP en cours) fait foi.
-  const groupes: { id: string; nom: string; avant: string | null; party: string; color: string }[] = [];
+  const groupes: { id: string; nom: string; avant: string | null; party: string; color: string; historique?: any[] }[] = [];
   for (const d of deputies || []) {
     const a = d.an_id ? an.acteurs.get(d.an_id.trim()) : null;
     const abrev = a ? groupeDe(a, an)?.abrev : null;
     const cible = abrev ? PARTI_BASE[abrev] : undefined;
     if (cible && (d.party !== cible.party || d.party_color !== cible.color))
-      groupes.push({ id: d.id, nom: `${d.first_name} ${d.last_name}`, avant: d.party, party: cible.party, color: cible.color });
+      groupes.push({ id: d.id, nom: `${d.first_name} ${d.last_name}`, avant: d.party, party: cible.party, color: cible.color,
+        historique: d.party !== cible.party ? historiqueApresChangement(d.political_history, a, an) : undefined });
   }
   for (const g of groupes.filter(x => x.avant !== x.party)) console.log(`  ~ groupe : ${g.nom} ${g.avant} → ${g.party}`);
   console.log(`Groupes à aligner : ${groupes.length} (dont ${groupes.filter(x => x.avant !== x.party).length} changement(s) de groupe, le reste = couleur/orthographe).`);
@@ -95,7 +96,9 @@ async function main() {
   }
 
   for (const g of groupes) {
-    const { error: e } = await supabase.from("deputies").update({ party: g.party, party_color: g.color }).eq("id", g.id);
+    const maj: Record<string, unknown> = { party: g.party, party_color: g.color };
+    if (g.historique) maj.political_history = g.historique;
+    const { error: e } = await supabase.from("deputies").update(maj).eq("id", g.id);
     if (e) console.warn(`  ! groupe ${g.nom} : ${e.message}`);
   }
 
@@ -114,6 +117,20 @@ async function main() {
     if (e) console.warn(`  ! ${d.first_name} ${d.last_name} : ${e.message}`); else completes++;
   }
   console.log(`--- TERMINÉ. ${sitting.length + nouveaux.length} en fonction (${nouveaux.length} nouveau(x)), ${gone.length} marqué(s) sortis, ${completes} fiche(s) complétée(s). ---`);
+}
+
+// Changement de groupe : party était réaligné, mais l'historique gardait l'ancien groupe « en cours »
+// (Caroline Devaux, 10/12/2026 : RN en base, « Député non-inscrit » dans l'historique). On clôt le groupe
+// en cours à la date d'entrée dans le nouveau et on ajoute les mandats officiels en cours (groupe, commission)
+// absents de l'historique. Le reste de l'historique (mandats passés) n'est pas touché : AMO10 ne les a pas.
+function historiqueApresChangement(actuel: any[] | null, a: any, an: Parameters<typeof historiquePolitique>[1]): any[] {
+  const officiel = historiquePolitique(a, an).filter(m => !m.endDate);
+  const nouveauGP = officiel.find(m => m.type === "GP");
+  const cle = (m: any) => `${m.type}|${m.organe}|${m.startDate}`;
+  const garde = (actuel || []).map(m => (m.type === "GP" && !m.endDate && nouveauGP && m.organe !== nouveauGP.organe
+    ? { ...m, endDate: nouveauGP.startDate } : m));
+  const connus = new Set(garde.map(cle));
+  return [...officiel.filter(m => m.type !== "ASSEMBLEE" && !connus.has(cle(m))), ...garde];
 }
 
 main().catch(e => { console.error(e); process.exit(1); });
