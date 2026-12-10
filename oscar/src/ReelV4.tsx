@@ -8,7 +8,7 @@
  * Logos : un groupe ou un parti nommé = son logo officiel PNG (public/illus/partis/groupes.json), sinon son sigle.
  */
 import React from 'react';
-import {AbsoluteFill, Audio, Easing, interpolate, Sequence, staticFile, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Audio, Easing, Freeze, interpolate, Sequence, staticFile, useCurrentFrame} from 'remotion';
 import {
   AvantApres, Barres, BlocTitre, Compteur, Flux, Frise, GrillePictos, Jauge, PhotoCarte, Plan, PlanAccroche, PlanFin,
   PlanIdee, PlanQuestion, PlanSommaire, Regle, Reel, ROTATION, Vote, type Accent, type Groupe, type PlanDuReel, type Segment,
@@ -42,7 +42,7 @@ export type PlanV4 = {
   question?: string;                                                        // question
   phrase?: string;                                                          // fin
 };
-export type DonneesV4 = {plans: PlanV4[]; musique?: string | null; volumeMusique?: number};
+export type DonneesV4 = {plans: PlanV4[]; musique?: string | null; volumeMusique?: number; bruitages?: boolean};
 
 const AUDIO_DECALAGE = 2;   // la voix démarre 2 images après le début du plan (10/12 : 4 avant, rythme resserré)
 const src = (x: string) => (/^https?:\/\//.test(x) ? x : staticFile(x));
@@ -81,6 +81,69 @@ export function segmentsDe(brut: MotV4[] = [], duree: number, max = 5): Segment[
     return {de, a: Math.max(de + 6, a), texte: gr.map((m) => m.mot).join(' ')};
   });
 }
+
+/* ───────────── Sous-étapes calées sur les mots (10/12, plan de rythme d'Iris : un nouvel élément ~toutes les 1,2 s) ─────────────
+ * Le kit fait apparaître les éléments d'une animation (étapes d'un flux, dates d'une frise, barres, colonnes avant/après)
+ * l'un après l'autre en 1 à 2 s, puis plus rien ne bouge. Sans toucher au kit, on REMAPPE le temps de l'animation : elle
+ * joue normalement jusqu'au début de l'élément k, s'y fige, et reprend quand la voix prononce le mot de cet élément (ou,
+ * faute de mot reconnu, ~1,2 s plus tard). Même dessin, mêmes couleurs, mêmes textes : seul le moment change.
+ */
+const DEBUT_KIT = 15;   // « debut » par défaut des briques du kit
+/** Image (dans l'animation) où commence chaque élément, d'après les formules du kit. */
+function departsKit(il: Illustration): number[] {
+  const n = (x: unknown[]) => Math.max(2, x.length);
+  switch (il.type) {
+    case 'flux': return il.etapes.map((_, k) => DEBUT_KIT + 6 + (k * 48) / (n(il.etapes) - 1));
+    case 'frise': return il.etapes.map((_, k) => DEBUT_KIT + 12 + (k * 60) / (n(il.etapes) - 1));
+    case 'barres': return il.items.map((_, k) => DEBUT_KIT + 8 + k * 6);
+    case 'avant_apres': return [DEBUT_KIT, DEBUT_KIT + 12];
+    default: return [];
+  }
+}
+const sansAccent = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** Le texte de chaque élément, pour le retrouver dans ce que dit la voix. */
+function textesElements(il: Illustration): string[] {
+  switch (il.type) {
+    case 'flux': return il.etapes.map((e) => e.label);
+    case 'frise': return il.etapes.map((e) => `${e.date} ${e.label}`);
+    case 'barres': return il.items.map((e) => `${e.label} ${e.valeur}`);
+    case 'avant_apres': return [`${il.titreAvant ?? ''} ${il.avant}`, `${il.titreApres ?? ''} ${il.apres}`];
+    default: return [];
+  }
+}
+/** Image du plan où chaque élément doit apparaître : le premier mot de l'élément prononcé, sinon ~1,2 s après le précédent. */
+function ciblesElements(il: Illustration, mots: MotV4[] = [], duree: number): number[] {
+  const departs = departsKit(il);
+  if (departs.length < 2) return departs;
+  const dits = mots.map((m) => ({ ...m, n: sansAccent(m.mot).replace(/[^a-z0-9]/g, '') }));
+  const img = (s: number) => Math.round(s * 30) + AUDIO_DECALAGE;
+  const cibles: number[] = [departs[0]];
+  let apres = 0;
+  textesElements(il).slice(1).forEach((t, i) => {
+    const k = i + 1;
+    const cles = sansAccent(t).split(/[^a-z0-9]+/).filter((w) => w.length > 3 || /^\d+$/.test(w));
+    const trouve = dits.findIndex((m, j) => j >= apres && cles.some((c) => m.n.startsWith(c.slice(0, 6))));
+    const ecart = departs[k] - departs[k - 1];
+    let c = trouve >= 0 ? img(dits[trouve].debut) : cibles[k - 1] + 36;
+    if (trouve >= 0) apres = trouve + 1;
+    c = Math.max(c, cibles[k - 1] + ecart);              // jamais plus vite que le kit
+    c = Math.min(c, duree - 30 - (departs[departs.length - 1] - departs[k]));   // tout est visible 1 s avant la fin
+    cibles.push(Math.max(c, cibles[k - 1] + ecart));
+  });
+  return cibles;
+}
+/** Remappe le temps : joue de départ en départ, se fige jusqu'à la cible suivante. */
+const SousEtapes: React.FC<{departs: number[]; cibles: number[]; children: React.ReactNode}> = ({departs, cibles, children}) => {
+  const f = useCurrentFrame();
+  let g = f;
+  for (let k = 1; k < departs.length; k++) {
+    const decalage = cibles[k] - departs[k];
+    const finJeuPrec = cibles[k - 1] + (departs[k] - departs[k - 1]);
+    if (f < cibles[k]) { g = Math.min(f - (cibles[k - 1] - departs[k - 1]), departs[k]); if (f >= finJeuPrec) g = departs[k]; break; }
+    g = f - decalage;
+  }
+  return <Freeze frame={Math.max(0, g)}>{children}</Freeze>;
+};
 
 function illustrer(il: Illustration, accent: Accent): React.ReactNode {
   switch (il.type) {
@@ -125,9 +188,12 @@ function rendre(p: PlanV4, k: number, nIdees: number): PlanDuReel {
       return {duree, rendu: (d) => <PlanSommaire duree={d} lignes={lignes} pastille={p.pastille} items={p.items ?? []} accent={p.accent ?? 'bleu'} motFantome={p.motFantome} sousTitres={sousTitres} />};
     case 'idee':
       return {duree, rendu: (d) => {
+        const il = p.illustration;
+        const departs = il ? departsKit(il) : [];
+        const dessin = il ? illustrer(il, accent) : null;
         const plan = (
           <PlanIdee duree={d} accent={accent} pastille={p.pastille} lignes={lignes} motFantome={p.motFantome} etape={p.etape} total={p.total ?? nIdees}
-            illustration={p.illustration ? illustrer(p.illustration, accent) : null} sousTitres={sousTitres} />
+            illustration={il && departs.length > 1 ? <SousEtapes departs={departs} cibles={ciblesElements(il, p.mots, d)}>{dessin}</SousEtapes> : dessin} sousTitres={sousTitres} />
         );
         return p.relance ? <Punch a={4}>{plan}</Punch> : plan;
       }};
@@ -158,6 +224,8 @@ export const ReelV4: React.FC<DonneesV4> = (d) => {
     <AbsoluteFill>
       <Reel plans={plans} />
       {d.musique ? <Audio src={src(d.musique)} loop volume={d.volumeMusique ?? 0.12} /> : null}
+      {voix.map((v, k) => (k === 1 || (d.plans[k]?.relance && k > 1)) && d.bruitages !== false
+        ? <Sequence key={`sfx-${k}`} from={Math.max(0, v.from - 3)} durationInFrames={10}><Audio src={staticFile('sfx/whoosh.mp3')} volume={0.13} /></Sequence> : null)}
       {voix.map((v, k) => (v.audio ? (
         <Sequence key={k} from={v.from + AUDIO_DECALAGE}>
           {typeof v.de === 'number' && typeof v.a === 'number'

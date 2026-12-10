@@ -492,7 +492,8 @@ async function fabriquerV4(t: Tache) {
     q.duree = Math.round(Math.max(MIN_V4[q.type] ?? 3.6, dureeVoix + SILENCE_PLANS) * 30);
     plans.push(q);
   }
-  const donnees = { plans, musique: Math.random() < 0.5 ? "musique/house_a.mp3" : "musique/afro_house_a.mp3", volumeMusique: 0.1 };
+  // Musique ralentie à 112 BPM (10/12, plan de rythme d'Iris : 108-116 ; les originaux tournaient à ~124 et ~121).
+  const donnees = { plans, musique: Math.random() < 0.5 ? "musique/house_a_112.mp3" : "musique/afro_house_a_112.mp3", volumeMusique: 0.1, bruitages: true };
   writeFileSync(join(dossier, "donnees.json"), JSON.stringify(donnees));
   const props = `public/rendu/${ref}/donnees.json`;
   const videoRel = `public/rendu/${ref}/reel.mp4`, couvRel = `public/rendu/${ref}/couverture.jpg`;
