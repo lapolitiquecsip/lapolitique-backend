@@ -369,7 +369,9 @@ function rythmeVideo(video: string, d: number) {
     if (r.error || typeof r.stderr !== "string") return null;
     return [...r.stderr.matchAll(/pts_time:([0-9.]+)/g)].map(m => Number(Number(m[1]).toFixed(2)));
   };
-  const coupes_t = temps(0.3), changements_t = temps(0.12);
+  // micro_t (seuil 0,04) : les changements progressifs d'un motion design (fondus, textes qui glissent, zooms) que le
+  // seuil 0,12 ne voit pas — sans lui, une vidéo très animée semblait « immobile » (relevé du 10/12).
+  const coupes_t = temps(0.3), changements_t = temps(0.12), micro_t = temps(0.04);
   if (!coupes_t || !changements_t) return null;
   const ecarts = (t: number[]) => [0, ...t, d].slice(1).map((x, i) => Number((x - [0, ...t][i]).toFixed(2))).filter(x => x > 0.05);
   const med = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
@@ -381,6 +383,9 @@ function rythmeVideo(video: string, d: number) {
     changement_median_s: med(pas), changements_par_s: Number((changements_t.length / Math.max(d, 1)).toFixed(2)),
     changements_0_3s: changements_t.filter(t => t < 3).length, premier_changement_s: changements_t[0] ?? null,
     par_tranche_5s: tranches, coupes_t: coupes_t.slice(0, 120), changements_t: changements_t.slice(0, 200),
+    micro_par_s: micro_t ? Number((micro_t.length / Math.max(d, 1)).toFixed(2)) : null,
+    micro_median_s: micro_t ? med(ecarts(micro_t)) : null,
+    micro_par_tranche_5s: micro_t ? Array.from({ length: Math.ceil(d / 5) }, (_, i) => micro_t.filter(t => t >= i * 5 && t < (i + 1) * 5).length) : null,
   };
 }
 
