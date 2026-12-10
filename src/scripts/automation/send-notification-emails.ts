@@ -131,13 +131,13 @@ function carteTexte(n: any, analyses?: Analyses | null): string {
       <div style="font-size:13px;color:#334155;margin-top:6px"><strong style="color:#059669">${r.pour} pour</strong> · <strong style="color:#e11d48">${r.contre} contre</strong> · <strong style="color:#d97706">${r.abstention} abstentions</strong></div>
       ${(r.groupes || []).length ? `<table role="presentation" width="100%" style="margin-top:10px;border-collapse:collapse;font-size:12px">
         <tr><td style="padding:4px 0;color:#94a3b8;font-weight:700">Groupe</td><td align="right" style="color:#059669;font-weight:800">Pour</td><td align="right" style="color:#e11d48;font-weight:800">Contre</td><td align="right" style="color:#d97706;font-weight:800">Abst.</td></tr>
-        ${r.groupes.map((g: any) => `<tr style="border-top:1px solid #eef2f7"><td style="padding:5px 8px 5px 0;color:#0f172a">${esc(g.nom)}</td><td align="right">${g.pour || "–"}</td><td align="right">${g.contre || "–"}</td><td align="right">${g.abstention || "–"}</td></tr>`).join("")}
+        ${r.groupes.map((g: any) => { const suivi = (d.partis || []).some((p: any) => p.groupe && p.groupe === g.nom); return `<tr style="border-top:1px solid #eef2f7${suivi ? ";background:#fdf4ff;font-weight:800" : ""}"><td style="padding:5px 8px 5px ${suivi ? "6px" : "0"};color:#0f172a">${suivi ? "★ " : ""}${esc(g.nom)}</td><td align="right">${g.pour || "–"}</td><td align="right">${g.contre || "–"}</td><td align="right">${g.abstention || "–"}</td></tr>`; }).join("")}
       </table>` : ""}
     </div>`;
   }
   const elus = (d.elus || []).length ? `<div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:#eef2ff;font-size:13px;line-height:1.55;color:#1e1b4b"><strong>Vos élus :</strong> ${d.elus.map((e: any) => `${esc(e.nom)} ${aVote(e.position)}`).join(" · ")}</div>` : "";
   // Partis suivis : la position majoritaire de leur groupe dans cette chambre, avec le décompte.
-  const partis = (d.partis || []).length ? `<div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:#fdf4ff;font-size:13px;line-height:1.55;color:#4a044e"><strong>Vos partis :</strong> ${d.partis.map((p: any) => !p.groupe
+  const partis = (d.partis || []).length ? `<div style="margin-top:8px;padding:10px 12px;border-radius:12px;background:#fdf4ff;font-size:13px;line-height:1.55;color:#4a044e"><strong>${(d.partis || []).length > 1 ? "Vos partis" : "Votre parti"} :</strong> ${d.partis.map((p: any) => !p.groupe
     ? `${esc(p.nom)} : pas de groupe ${d.chambre === "AN" ? "à l'Assemblée" : "au Sénat"}`
     : p.position === "absent" ? `${esc(p.groupe)} n'a <strong>pas pris part au vote</strong>`
     : `${esc(p.groupe)} ${p.position === "partage" ? "s'est <strong>divisé</strong>" : aVote(p.position)} (${p.pour} pour, ${p.contre} contre, ${p.abstention} abst.)`).join(" · ")}</div>` : "";
@@ -147,7 +147,7 @@ function carteTexte(n: any, analyses?: Analyses | null): string {
     ${(d.pourquoi || []).length ? `<div style="margin-top:8px;font-size:12px;color:#7c3aed;font-weight:700">Pour vous : ${esc(d.pourquoi.join(" ; "))}</div>` : ""}
     ${n.detail ? `<div style="font-size:14px;line-height:1.55;color:#334155;margin-top:8px">${esc(n.detail)}</div>` : ""}
     ${d.extrait && /[.!?»)]$/.test(String(d.extrait).trim()) ? `<div style="margin-top:8px;padding-left:10px;border-left:3px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;font-style:italic">Extrait du résumé officiel : « ${esc(d.extrait)} »</div>` : ""}
-    ${vote}${elus}${partis}${suite}
+    ${partis}${vote}${elus}${suite}
   </div>`;
 }
 
@@ -323,7 +323,9 @@ async function main() {
     const rythme = (n: any): string => {
       const c = categorieDe(n);
       // Amendements des textes et groupes suivis (Pro) : dès le relevé horaire, c'est leur raison d'être.
-      if (c === "textes" || c === "amendements" || c === "decrets") return "immediat";
+      // Textes votés (10/12/2026, Hippolyte) : UN e-mail par jour, le soir, avec tous les textes de la journée.
+      if (c === "textes") return "quotidien";
+      if (c === "amendements" || c === "decrets") return "immediat";
       // Veilles par sujet : le rythme choisi pour chacune.
       if (c === "veille") return n.donnees?.rythme || "quotidien";
       if (pro) return c === "suivis" && (n.importance ?? 0) >= 5 ? "immediat" : "hebdo";
@@ -342,7 +344,8 @@ async function main() {
     const chaqueVote = p?.rythmes?.textes_votes === "immediat";
     const seuil = p?.email_min_importance ?? 3;
     // Une veille est une demande explicite : servie même si les autres alertes e-mail sont coupées.
-    const retenues = duMode.filter(a => (optIn || categorieDe(a) === "veille" || (chaqueVote && categorieDe(a) === "textes"))
+    // Parti suivi, thématique cochée ou case « chaque texte voté » : demande explicite (donnees.demande).
+    const retenues = duMode.filter(a => (optIn || categorieDe(a) === "veille" || (categorieDe(a) === "textes" && (chaqueVote || a.donnees?.demande)))
       && ((a.importance ?? 3) >= seuil || ["votes", "amendements", "decrets", "textes", "veille"].includes(categorieDe(a))));
     const { gardees: aEnvoyer, doublons } = sansDoublons(retenues, faits);
     if (doublons.length) console.log(`  ${id.slice(0, 8)} : ${doublons.length} doublon(s) retiré(s) de l'e-mail.`);
@@ -356,7 +359,9 @@ async function main() {
     const rendu = await html(profil.get(id)?.display_name || "", aEnvoyer, enrichis, lecteurAnalyse ? { ...analyses, niveau: pro ? "Pro" : "Premium" } : null);
     if (lecteurAnalyse) jointes.push(...aEnvoyer.filter(a => a.donnees?.source === "scrutin_final" && a.donnees?.dossier_id && analyses.parDossier.has(String(a.donnees.dossier_id))));
     const rv = rendu.votes;
-    const sujet = t0 ? sujetCourt(`${t0Vote} : ${t0.title}`, 110)
+    const nbTextes = aEnvoyer.filter(a => categorieDe(a) === "textes" && a.donnees?.source !== "analyse").length;
+    const sujet = t0 && nbTextes > 1 ? sujetCourt(`🗳️ ${nbTextes} textes votés : ${t0.title}`, 110)
+      : t0 ? sujetCourt(`${t0Vote} : ${t0.title}`, 110)
       // Que des votes d'élus suivis : le texte, pas le nombre de scrutins (« 30 alertes pour vous »).
       : rv && rendu.unites === rv.nbTextes
       ? sujetCourt(`Vos élus ont voté${rv.texte && rv.texte !== "Autres votes" ? ` : ${rv.texte}` : ""}${rv.nbTextes > 1 ? ` (et ${rv.nbTextes - 1} autre${rv.nbTextes > 2 ? "s" : ""} texte${rv.nbTextes > 2 ? "s" : ""})` : ""}`, 110)

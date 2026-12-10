@@ -4,6 +4,7 @@ import { resilientDeepSeek } from "../../lib/deepseek-client.js";
 import { fetchAll, resolveLocation } from "./generate-interest-notifications.js";
 import { regionOfDept } from "../../lib/dept-region.js";
 import { GROUPES_PARTIS, positionGroupe } from "../../lib/groupes-partis.js";
+import { INTEREST_DOMAINS } from "../../lib/interest-domains.js";
 
 /**
  * Alertes de textes, deux sortes :
@@ -16,6 +17,16 @@ import { GROUPES_PARTIS, positionGroupe } from "../../lib/groupes-partis.js";
  *   cochée (rythmes.textes_votes_depuis), pour ne pas déverser l'historique.
  * • Pro « un texte vous concerne » : vote sur l'ensemble, loi ou décret au Journal
  *   officiel, seulement si le texte peut concerner le membre d'après son profil (4 par jour).
+ *
+ * • 10/12/2026 (Hippolyte) — Premium ET Pro :
+ *   – PARTI SUIVI (avec l'accord RGPD) : chaque texte voté où le groupe du parti a pris part au vote, à l'Assemblée
+ *     comme au Sénat, avec l'explication du texte, le vote de SON parti en tête et celui de tous les groupes ;
+ *     plus d'actus du parti (generate-suivis-notifications) ni d'alertes d'amendements par parti (alertes-votes-partis).
+ *   – THÉMATIQUES cochées (interests : emploi, écologie…) : TOUS les textes votés (et lois publiées) qui en parlent,
+ *     sans plafond ;
+ *   – chaque alerte dit pourquoi elle concerne le membre d'après son profil (salarié du privé ou du public, âge,
+ *     logement, enfants, secteur, territoire).
+ *   La case « chaque texte voté » reste en option (tout recevoir). Les textes partent dans l'e-mail du soir (un par jour).
  *
  * Un même texte ne fait qu'UNE alerte par membre (clé texte|source|id), quelle que soit la sorte.
  *
@@ -304,7 +315,9 @@ async function main() {
     if (t.chambre === "AN") {
       for (const v of await fetchAll("deputy_votes", "deputy_an_id, position", q => q.eq("scrutin_id", t.scrutinId))) m.set(String(v.deputy_an_id).toUpperCase(), v.position);
     } else {
-      for (const v of await fetchAll("legislative_votes", "voter_official_id, position", q => q.eq("scrutin_id", t.source_id))) m.set(String(v.voter_official_id).toUpperCase(), v.position);
+      // Le Sénat note « for / against / abstention » : même vocabulaire que l'Assemblée dans les e-mails.
+      const SENAT: Record<string, string> = { for: "POUR", pour: "POUR", against: "CONTRE", contre: "CONTRE", abstention: "ABSTENTION", abstain: "ABSTENTION" };
+      for (const v of await fetchAll("legislative_votes", "voter_official_id, position", q => q.eq("scrutin_id", t.source_id))) m.set(String(v.voter_official_id).toUpperCase(), SENAT[String(v.position).toLowerCase()] ?? v.position);
     }
     nominatifs.set(t.source_id, m);
   }
@@ -317,18 +330,22 @@ async function main() {
     const chaqueVote = p.rythmes?.textes_votes === "immediat" || (!!seul && !!process.env.ALERTES_TEXTES_ESSAI_VOTES);
     const depuisCoche = p.rythmes?.textes_votes_depuis || null;
     const profilPro = niveau === "pro" && p.alertes_textes !== false;
-    if (!chaqueVote && !profilPro) continue;
+    const sesPartis = p.consentement_suivis ? partisSuivis.filter((s: any) => s.user_id === p.user_id && GROUPES_PARTIS[s.ref]) : [];
+    const sesThemes: string[] = Array.isArray(p.interests) ? p.interests : [];
+    if (!chaqueVote && !profilPro && !sesPartis.length && !sesThemes.length) continue;
     const loc = await resolveLocation(p.city || null, p.department || null);
     const sesElus = suivis.filter((s: any) => s.user_id === p.user_id);
-    const sesPartis = p.consentement_suivis ? partisSuivis.filter((s: any) => s.user_id === p.user_id && GROUPES_PARTIS[s.ref]) : [];
     const { count: dejaAujourdhui } = await supabase.from("user_notifications").select("id", { count: "exact", head: true })
       .eq("user_id", p.user_id).eq("categorie", "textes").gte("created_at", aujourdhui);
     let reste = MAX_PAR_JOUR - (dejaAujourdhui || 0);
-    const candidats = [...new Set([...(chaqueVote ? votes : []), ...(profilPro ? utiles : [])])]
+    // Lois publiées au JO qui portent sur une thématique cochée (Premium et Pro).
+    const loisThemes = sesThemes.length ? analyses.filter(a => a.source === "loi" && (a.domaines || []).some((d: string) => sesThemes.includes(d))) : [];
+    const candidats = [...new Set([...votes, ...(profilPro ? utiles : []), ...loisThemes])]
       .sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0));
     for (const t of candidats) {
       const demande = chaqueVote && t.source === "scrutin_final" && (!depuisCoche || String(t.analyse_le || maintenant) >= depuisCoche);
-      let pourquoi = profilPro && t.importance != null ? raisons(t, p, { ...loc, regionCode: loc.regionCode ?? regionOfDept(loc.deptCode) }) : [];
+      // Ce que le texte change pour CE membre (profil), pour tous les abonnés : sert à personnaliser l'e-mail.
+      let pourquoi = t.importance != null ? raisons(t, p, { ...loc, regionCode: loc.regionCode ?? regionOfDept(loc.deptCode) }) : [];
       // Vote : la position de chaque élu suivi (en fonction), et celle du groupe de chaque parti suivi.
       const elus: { nom: string; position: string }[] = [];
       const partis: any[] = [];
@@ -346,10 +363,18 @@ async function main() {
           const r = (t.resultat?.groupes || []).find((x: any) => x.code === groupe.code);
           partis.push({ nom: s.label, groupe: groupe.nom, ...positionGroupe(r?.pour, r?.contre, r?.abstention) });
         }
-        if (!demande && elus.some(e => e.position !== "absent") && !pourquoi.length) pourquoi = ["un élu que vous suivez a pris part au vote"];
+        if (profilPro && !demande && elus.some(e => e.position !== "absent") && !pourquoi.length) pourquoi = ["un élu que vous suivez a pris part au vote"];
       }
-      if (!demande) {
-        if (!pourquoi.length || reste <= 0) continue;
+      // Parti suivi : le groupe a pris part au vote. Thématique : le texte porte sur un sujet coché.
+      const partiVote = t.source === "scrutin_final" && partis.some((x: any) => x.groupe && x.position && x.position !== "absent");
+      const themes = (t.source === "scrutin_final" || t.source === "loi") ? sesThemes.filter(d => (t.domaines || []).includes(d)) : [];
+      const libelles = themes.map(d => INTEREST_DOMAINS.find(x => x.code === d)?.label ?? d);
+      if (themes.length) pourquoi = [`il porte sur ${libelles.length > 1 ? "des sujets" : "un sujet"} que vous suivez : ${libelles.join(", ")}`, ...pourquoi.filter(x => !/sujet que vous suivez/.test(x))];
+      if (partiVote) pourquoi = [`votre parti suivi a voté (${partis.filter((x: any) => x.groupe && x.position !== "absent").map((x: any) => x.nom).join(", ")})`, ...pourquoi];
+      // Le membre l'a demandé (case, parti, thème) : sans plafond. Sinon (profil Pro seul) : 4 par jour au plus.
+      const explicite = demande || partiVote || themes.length > 0;
+      if (!explicite) {
+        if (!profilPro || !pourquoi.length || reste <= 0) continue;
         reste--;
       }
       lignes.push({
@@ -357,7 +382,8 @@ async function main() {
         title: t.titre.slice(0, 300), detail: t.explication, url: t.url, event_at: t.date_texte,
         domain: t.chambre === "AN" ? "Assemblée nationale" : t.chambre === "SENAT" ? "Sénat" : "Journal officiel",
         scrutin_id: t.source === "scrutin_final" ? t.scrutinId : null,
-        donnees: { source: t.source, chambre: t.chambre, intitule: t.intitule, date_vote: t.date_texte, resultat: t.resultat, pourquoi, elus, partis, extrait: t.extrait, dossier_id: t.dossierId ?? null },
+        donnees: { source: t.source, chambre: t.chambre, intitule: t.intitule, date_vote: t.date_texte, resultat: t.resultat, pourquoi, elus, partis, extrait: t.extrait, dossier_id: t.dossierId ?? null,
+          motifs: { chaque_texte: !!demande, parti: partiVote, themes }, demande: explicite },
         created_at: maintenant, read: false, dedup_key: `texte|${t.source}|${t.source_id}`,
       });
     }
