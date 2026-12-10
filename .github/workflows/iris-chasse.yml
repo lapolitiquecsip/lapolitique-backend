@@ -7,10 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "chasse, direct ou decisions (choix d'Hippolyte sur la sélection)"
+        description: "chasse, direct, decisions (choix d'Hippolyte sur la sélection) ou etudier (rythme de comptes de référence)"
         type: choice
-        options: [chasse, direct, decisions]
+        options: [chasse, direct, decisions, etudier]
         default: chasse
+      comptes:
+        description: "mode etudier : pseudos TikTok séparés par des virgules"
+        required: false
+        default: ""
 concurrency:
   group: iris-chasse-${{ inputs.mode }}
   cancel-in-progress: false
@@ -30,10 +34,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
       # Vidéos : ffmpeg (planches, coupes) et yt-dlp (secours du téléchargement), seulement pour la chasse.
-      - if: inputs.mode == 'chasse'
+      - if: inputs.mode == 'chasse' || inputs.mode == 'etudier'
         name: Outils vidéo
         run: |
           command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core >/dev/null)
           pip install -q --user yt-dlp && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
         continue-on-error: true
       - run: npx tsx src/scripts/marketing/iris-chasse.ts --${{ inputs.mode }}
+        env:
+          IRIS_ETUDIER: ${{ inputs.comptes }}

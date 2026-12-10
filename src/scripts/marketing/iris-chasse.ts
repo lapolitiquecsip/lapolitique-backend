@@ -355,6 +355,35 @@ function coupes(video: string): number | null {
   return (r.stderr.match(/pts_time:/g) ?? []).length;
 }
 
+/**
+ * Le RYTHME d'une vidéo, mesuré (10/12/2026, étude des comptes TikTok faits à l'IA demandée par Hippolyte) :
+ *  - coupes_t : chaque vrai changement de plan (scène > 0,3) ;
+ *  - changements_t : chaque changement visible à l'écran (scène > 0,12 : texte qui apparaît, animation, zoom) —
+ *    c'est le rythme d'un motion design, où il y a peu de vraies coupes mais beaucoup de changements ;
+ *  - plan_moyen_s / plan_median_s, intervalle médian entre deux changements, nombre de changements dans les 3 premières
+ *    secondes (l'accroche), et le rythme par tranche de 5 s (pour voir s'il accélère ou ralentit).
+ */
+function rythmeVideo(video: string, d: number) {
+  const temps = (seuil: number) => {
+    const r = spawnSync("ffmpeg", ["-hide_banner", "-i", video, "-vf", `select='gt(scene,${seuil})',showinfo`, "-an", "-f", "null", "-"], { encoding: "utf8", timeout: 240_000, maxBuffer: 64 * 1024 * 1024 });
+    if (r.error || typeof r.stderr !== "string") return null;
+    return [...r.stderr.matchAll(/pts_time:([0-9.]+)/g)].map(m => Number(Number(m[1]).toFixed(2)));
+  };
+  const coupes_t = temps(0.3), changements_t = temps(0.12);
+  if (!coupes_t || !changements_t) return null;
+  const ecarts = (t: number[]) => [0, ...t, d].slice(1).map((x, i) => Number((x - [0, ...t][i]).toFixed(2))).filter(x => x > 0.05);
+  const med = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
+  const plans = ecarts(coupes_t), pas = ecarts(changements_t);
+  const tranches = Array.from({ length: Math.ceil(d / 5) }, (_, i) => changements_t.filter(t => t >= i * 5 && t < (i + 1) * 5).length);
+  return {
+    duree_s: Number(d.toFixed(1)), coupes: coupes_t.length, changements: changements_t.length,
+    plan_moyen_s: plans.length ? Number((d / plans.length).toFixed(2)) : null, plan_median_s: med(plans),
+    changement_median_s: med(pas), changements_par_s: Number((changements_t.length / Math.max(d, 1)).toFixed(2)),
+    changements_0_3s: changements_t.filter(t => t < 3).length, premier_changement_s: changements_t[0] ?? null,
+    par_tranche_5s: tranches, coupes_t: coupes_t.slice(0, 120), changements_t: changements_t.slice(0, 200),
+  };
+}
+
 function duree(video: string): number | null {
   try { return Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video], { encoding: "utf8", timeout: 30_000 }).trim()) || null; } catch { return null; }
 }
@@ -389,6 +418,8 @@ async function preparer(p: any, videoDirecte: string | null): Promise<Record<str
         }
         const c = coupes(video);
         if (c != null) { medias.coupes = c; medias.coupes_par_s = Number((c / Math.max(d, 1)).toFixed(2)); }
+        const ry = rythmeVideo(video, d);
+        if (ry) medias.rythme = ry;
       } else medias.erreur = "vidéo non téléchargée (planches impossibles) : couverture et légende seulement";
     }
     // Sous-titres TikTok (ce qui est DIT : l'accroche orale, la structure) — 0,0019 $.
@@ -407,6 +438,51 @@ async function preparer(p: any, videoDirecte: string | null): Promise<Record<str
     rmSync(dossier, { recursive: true, force: true });
   }
   return medias;
+}
+
+/* ─────────────────────────────── Étude de comptes de référence (rythme) ─────────────────────────────── */
+
+/**
+ * `--etudier pseudo1,pseudo2 [--par 4] [--nous 3]` (10/12/2026) : pour chaque compte TikTok, ses vidéos les plus vues des
+ * 60 derniers jours sont téléchargées et mesurées (planches accroche / déroulé, transcription, RYTHME seconde par seconde),
+ * rangées comme pépites (origine « reference_rythme ») ; `--nous N` mesure aussi nos N derniers TikTok pour comparer.
+ * Le tout est résumé dans qg_etat « iris_etude_rythme » (dossier de l'étude) pour Iris (Codex) sur le serveur.
+ * Tourne sur GitHub (ffmpeg, yt-dlp) : iris-chasse.yml, mode « etudier ».
+ */
+async function etudier(pseudos: string[], par: number, nous: number) {
+  const etude: any = { le: new Date().toISOString(), comptes: [], nous: [] };
+  for (const pseudo of pseudos) {
+    const c = await lireCompte("tiktok", pseudo);
+    if (!c.ok) { etude.comptes.push({ pseudo, erreur: "raison" in c ? c.raison : "compte illisible" }); continue; }
+    const recents = c.publications.filter(x => !x.publie_le || Date.now() - Date.parse(x.publie_le) < 60 * 864e5);
+    const mediane = medianeAuteur(recents, "");
+    const top = [...recents].sort((a, b) => (b.vues ?? 0) - (a.vues ?? 0)).slice(0, par);
+    const videos: any[] = [];
+    for (const v of top) {
+      const ligne: Record<string, unknown> = {
+        plateforme: "tiktok", post_id: v.post_id, url: v.url, auteur: pseudo, auteur_nom: c.nom, auteur_abonnes: c.abonnes, publie_le: v.publie_le,
+        format: "video", duree_s: v.duree_s, legende: (v.legende ?? "").slice(0, 2200), miniature: v.miniature, vues: v.vues, likes: v.likes,
+        commentaires: v.commentaires, partages: v.partages, enregistrements: v.enregistrements, origine: "reference_rythme", requetes: ["étude rythme"],
+        vu_le: new Date().toISOString(), mediane_auteur: mediane, outlier: mediane && v.vues ? Number((v.vues / mediane).toFixed(2)) : null,
+        ratio: c.abonnes && v.vues ? Number((v.vues / c.abonnes).toFixed(2)) : null,
+      };
+      const medias = await preparer({ ...ligne }, null);
+      await supabase.from("iris_pepites").upsert({ ...ligne, medias, statut: "prete" }, { onConflict: "plateforme,post_id" });
+      videos.push({ url: v.url, vues: v.vues, partages: v.partages, enregistrements: v.enregistrements, publie_le: v.publie_le, legende: (v.legende ?? "").split("\n")[0].slice(0, 120),
+        rythme: medias.rythme ?? null, transcription: medias.transcription ?? null, accroche: medias.accroche ?? null, deroule: medias.deroule ?? null, erreur: medias.erreur ?? null });
+      console.log(`  ${pseudo} ${v.url} : ${(medias.rythme as any)?.changements_par_s ?? "?"} changements/s`);
+    }
+    etude.comptes.push({ pseudo, nom: c.nom, abonnes: c.abonnes, mediane_vues: mediane, videos });
+  }
+  if (nous > 0) {
+    const { data } = await supabase.from("iris_nos_posts").select("post_id, url, publie_le, legende, duree_s, miniature, dernier").eq("plateforme", "tiktok").order("publie_le", { ascending: false }).limit(nous);
+    for (const p of data ?? []) {
+      const medias = await preparer({ plateforme: "tiktok", post_id: `nous-${p.post_id}`, url: p.url, format: "video", miniature: p.miniature, duree_s: p.duree_s }, null);
+      etude.nous.push({ url: p.url, publie_le: p.publie_le, legende: String(p.legende ?? "").split("\n")[0].slice(0, 120), vues: (p.dernier as any)?.vues ?? null, rythme: medias.rythme ?? null, accroche: medias.accroche ?? null, deroule: medias.deroule ?? null });
+    }
+  }
+  await supabase.from("qg_etat").upsert({ cle: "iris_etude_rythme", valeur: etude, maj_le: new Date().toISOString() });
+  console.log(`Étude : ${etude.comptes.reduce((n: number, c: any) => n + (c.videos?.length ?? 0), 0)} vidéos de référence, ${etude.nous.length} des nôtres.`);
 }
 
 /* ─────────────────────────────── Créateurs à suivre ─────────────────────────────── */
@@ -1293,6 +1369,10 @@ async function main() {
   if (ARG("--dossier")) return dossier();
   if (ARG("--enregistrer")) { const f = VAL("--enregistrer"); if (!f) throw new Error("--enregistrer <fichier.json>"); return enregistrer(f); }
   if (ARG("--formats")) { await recalculerFormats(); return recalculerHypotheses(); }
+  if (ARG("--etudier")) {
+    const liste = (VAL("--etudier") || process.env.IRIS_ETUDIER || "").split(/[,\s]+/).map(x => x.replace(/^@/, "").trim()).filter(Boolean);
+    return etudier(liste, Number(VAL("--par") || 4), Number(VAL("--nous") || 3));
+  }
   if (ARG("--retour")) { const f = VAL("--retour"); if (!f) throw new Error("--retour <fichier.json>"); return enregistrerRetour(f); }
   if (ARG("--retours")) { console.log(`${await retoursPosts()} post(s) mesurés.`); return; }
   if (ARG("--decisions")) { const n = await decisionsSelection(); console.log(`Choix d'Hippolyte traités : ${n}.`); return; }
