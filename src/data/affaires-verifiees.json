@@ -39,6 +39,40 @@
     },
     {"table": "minister_profiles", "cle": "francois-bayrou", "personne": "François Bayrou", "titre": "ASSISTANTS PARLEMENTAIRES EUROPÉENS DU MODEM (2024)", "details": "MoDem • STADE: relaxé en première instance (tribunal correctionnel de Paris, 5 février 2024) ; le parquet a fait appel ; procès en appel du 9 septembre au 5 octobre 2026, où le parquet a requis 2 ans d'emprisonnement avec sursis, 50 000 € d'amende et 3 ans d'inéligibilité avec sursis ; décision de la cour d'appel de Paris attendue le 17 décembre 2026 • INFRACTIONS: Complicité de détournement de fonds publics (poursuites) • Présumé innocent : relaxé en première instance, aucune condamnation.", "sources": ["Public Sénat (relaxe en 1re instance, 05/02/2024)", "Le Club des Juristes (procès en appel à partir du 09/09/2026 ; décision attendue le 17/12/2026)", "Euronews 28/09/2026 (réquisitions)"], "verifie_le": "2026-12-08", "valide": "f9704ea1", "a_relire": "2026-12-17 (arrêt d'appel)"},
     {"table": "presidential_candidates", "cle": "38375369-8aba-4fa7-8e16-409bfae8c04b", "personne": "Francis Lalanne", "titre": "VOL ET DÉGRADATION AU PRÉJUDICE DE SON EX-COMPAGNE (2025)", "details": "STADE: déclaré coupable par le tribunal correctionnel d'Aix-en-Provence le 6 mars 2025 (peine non précisée par les sources).", "sources": ["https://www.parismatch.be/actualites/people/2026/10/12/francis-lalanne-candidat-a-lelection-presidentielle-condamne-a-six-mois-de-prison-avec-sursis-pour-abandon-de-famille-le-chanteur-fait-appel-LAMK53HQ4NBHLLONYDKOUF5E3Y/", "https://fr.wikipedia.org/wiki/Francis_Lalanne"], "verifie_le": "2026-12-08", "valide": "06524c3f"},
-    {"table": "presidential_candidates", "cle": "38375369-8aba-4fa7-8e16-409bfae8c04b", "personne": "Francis Lalanne", "titre": "ABANDON DE FAMILLE (2026)", "details": "PRISON: 6 mois avec sursis • DOMMAGES ET INTÉRÊTS: 6 500 € • STADE: jugement du tribunal d'Aix-en-Provence d'octobre 2026, frappé d'appel par Francis Lalanne : condamnation non définitive, présomption d'innocence.", "sources": ["https://www.parismatch.be/actualites/people/2026/10/12/francis-lalanne-candidat-a-lelection-presidentielle-condamne-a-six-mois-de-prison-avec-sursis-pour-abandon-de-famille-le-chanteur-fait-appel-LAMK53HQ4NBHLLONYDKOUF5E3Y/", "https://fr.wikipedia.org/wiki/Francis_Lalanne"], "verifie_le": "2026-12-08", "valide": "06524c3f"}
+    {"table": "presidential_candidates", "cle": "38375369-8aba-4fa7-8e16-409bfae8c04b", "personne": "Francis Lalanne", "titre": "ABANDON DE FAMILLE (2026)", "details": "PRISON: 6 mois avec sursis • DOMMAGES ET INTÉRÊTS: 6 500 € • STADE: jugement du tribunal d'Aix-en-Provence d'octobre 2026, frappé d'appel par Francis Lalanne : condamnation non définitive, présomption d'innocence.", "sources": ["https://www.parismatch.be/actualites/people/2026/10/12/francis-lalanne-candidat-a-lelection-presidentielle-condamne-a-six-mois-de-prison-avec-sursis-pour-abandon-de-famille-le-chanteur-fait-appel-LAMK53HQ4NBHLLONYDKOUF5E3Y/", "https://fr.wikipedia.org/wiki/Francis_Lalanne"], "verifie_le": "2026-12-08", "valide": "06524c3f"},
+    {
+      "table": "deputies",
+      "cle": "cd03bc06-b523-4bab-877e-cb181c9359ab",
+      "personne": "Aly Diouara",
+      "titre": "DIFFAMATION ENVERS UN RIVAL AUX MUNICIPALES DE LA COURNEUVE (2026)",
+      "details": "AMENDE: 500 € avec sursis • DOMMAGES ET INTÉRÊTS: 3 000 € • STADE: condamné le 9 mars 2026 par le tribunal correctionnel de Paris (17e chambre) pour diffamation publique envers Oumarou Doucouré ; il a fait appel • INFRACTIONS: Diffamation publique • Condamnation non définitive : présumé innocent.",
+      "remplace": "AFFAIRE « POULETGATE » (2026)",
+      "sources": ["Tribunal judiciaire de Paris, communiqué de la 17e chambre du 09/03/2026", "Actu-Juridique (09/03/2026)", "LCP (appel interjeté)"],
+      "verifie_le": "2026-12-09",
+      "valide": "6e0d52f5"
+    },
+    {
+      "table": "deputies",
+      "cle": "7e1e8080-03d8-4738-b96f-144c7187a358",
+      "personne": "Andrée Taurinya",
+      "titre": "DIFFAMATION ENVERS GERBERT RAMBAUD (2025)",
+      "details": "AMENDE: 2 000 € avec sursis • STADE: condamnée en première instance par le tribunal correctionnel de Saint-Étienne pour un message publié sur X le 4 juillet 2024 ; un éventuel appel n'est pas connu • INFRACTIONS: Diffamation publique • Sauf condamnation définitive, présumée innocente.",
+      "remplace": "DIFFAMATION ENVERS GERBERT RAMBAUD (2025)",
+      "sources": ["Dépêche AFP reprise par Times of Israel (jugement du tribunal correctionnel de Saint-Étienne)"],
+      "verifie_le": "2026-12-09",
+      "valide": "6e0d52f5",
+      "a_relire": "appel éventuel"
+    },
+    {
+      "table": "deputies",
+      "cle": "a8dddf7a-cf6f-4ca4-aead-631ea32eec3a",
+      "personne": "Andy Kerbrat",
+      "titre": "ACHAT DE STUPÉFIANTS (2024)",
+      "details": "STADE: interpellé le 17 octobre 2024 à Paris en train d'acheter de la 3-MMC à un mineur ; poursuivi pour usage de stupéfiants ; issue de la procédure non connue publiquement • INFRACTIONS: Usage de stupéfiants (poursuites) • Présumé innocent : aucune condamnation connue.",
+      "sources": ["LCP (18/10/2024 ; 25/06/2025)", "Public Sénat (10/2024)"],
+      "verifie_le": "2026-12-09",
+      "valide": "6e0d52f5",
+      "a_relire": "issue de la procédure"
+    }
   ]
 }
