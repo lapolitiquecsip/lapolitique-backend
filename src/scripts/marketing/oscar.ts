@@ -1,10 +1,12 @@
 import "dotenv/config";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { supabase } from "../../config/supabase.js";
 import { ecrire } from "../../lib/basile.js";
 import { dire, direPlans } from "../../lib/elevenlabs.js";
+import { mediaBanni } from "../../lib/medias-bannis.js";
+import { createHash } from "node:crypto";
 import { demander, informer, noter, passage, tacheFinie, tachesAFaire, type Tache } from "../../lib/qg.js";
 import { OBJET_POUR, ouvrirAtelier } from "../../lib/visuels/atelier.js";
 
@@ -367,6 +369,14 @@ const TYPES_V4 = ["accroche", "sommaire", "idee", "vote", "question", "fin", "ex
 //  - Wikimedia Commons : vidéos sous licence libre (CC BY, CC BY-SA, domaine public), auteur et licence cités.
 // L'Assemblée nationale et l'Élysée : conditions introuvables le 10/12 → pas encore. Jamais d'extrait de télévision.
 const SOURCES_EXTRAITS = /^https:\/\/(videos\.senat\.fr|www\.senat\.fr|[a-z0-9.-]*europarl\.europa\.eu|commons\.wikimedia\.org|upload\.wikimedia\.org)\//;
+// 12/12/2026 (Hippolyte : « reprends des extraits des chaînes sur YouTube etc. ! On s'en fout, ça sera sur Insta ou
+// TikTok ») : toute vidéo en ligne (YouTube, Dailymotion, X, Facebook, Instagram, TikTok…) est acceptée, sauf les médias
+// bannis. Garde-fous : 2 à 12 s, 3 extraits au plus, crédit de la chaîne à l'écran, chaînes officielles d'abord. Ces
+// vidéos sont téléchargées par le PC d'Hippolyte (YouTube bloque GitHub et le serveur) : table extraits_video.
+const SOURCES_PC = /^https:\/\/([a-z0-9-]+\.)*(youtube\.com|youtu\.be|dailymotion\.com|dai\.ly|x\.com|twitter\.com|facebook\.com|fb\.watch|instagram\.com|tiktok\.com|vimeo\.com|twitch\.tv|rumble\.com)\//i;
+const viaPC = (source: string) => SOURCES_PC.test(source);
+const idExtrait = (p: any) => createHash("sha1").update(`${p.source}|${p.citation ?? ""}|${p.debut_s ?? ""}|${p.fin_s ?? ""}`).digest("hex").slice(0, 16);
+class ExtraitsEnAttente extends Error {}
 const ILLUS_V4 = ["avant_apres", "regle", "flux", "frise", "pictos", "compteur", "barres", "jauge", "photo"];
 const ACCENTS_V4 = ["bleu", "rose", "rouge", "or", "vert", "violet"];
 // 10/12/2026 — plan de rythme d'Iris (validé par Hippolyte, ~/lpcs/iris/rythme-reels.md) : plans de 4,5 s visés (6 s au
@@ -400,10 +410,19 @@ export function verifierSpecV4(sp: any): string[] {
     if (p.type !== "fin" && p.type !== "extrait" && !String(p.voix ?? "").trim()) e.push(`${ou} : voix manquante (le texte dit)`);
     if (p.type === "extrait") {
       if (p.voix) e.push(`${ou} : pas de voix off sur un extrait (on entend l'orateur)`);
-      if (!SOURCES_EXTRAITS.test(String(p.source ?? ""))) e.push(`${ou} : source de l'extrait non autorisée (Sénat, Parlement européen ou Wikimedia Commons seulement ; jamais la télévision) : « ${p.source ?? "?"} »`);
-      const dur = Number(p.fin_s) - Number(p.debut_s);
-      if (!(dur >= 2 && dur <= 12)) e.push(`${ou} : extrait de 2 à 12 s (debut_s / fin_s en secondes dans la vidéo source)`);
-      if (!p.citation || !p.orateur || !p.credit) e.push(`${ou} : citation (mots exacts), orateur (« Nom, fonction ») et credit (« Images : Sénat français », « © Union européenne – Source : Parlement européen », ou auteur + licence Commons) obligatoires`);
+      const src = String(p.source ?? "");
+      if (!SOURCES_EXTRAITS.test(src) && !viaPC(src)) e.push(`${ou} : source de l'extrait inconnue (une page YouTube, Dailymotion, X, Facebook, Instagram, TikTok, Vimeo, ou Sénat / Parlement européen / Commons) : « ${src || "?"} »`);
+      if (mediaBanni(src, p.chaine, p.credit)) e.push(`${ou} : média banni comme source (Valeurs actuelles, Frontières)`);
+      if (viaPC(src)) {
+        // Le PC retrouve la phrase dans les sous-titres : la citation EXACTE suffit ; debut_s/fin_s si on les connaît.
+        if (String(p.citation ?? "").split(/\s+/).filter(Boolean).length < 4) e.push(`${ou} : citation exacte de 4 mots au moins (le PC la retrouve dans les sous-titres de la vidéo)`);
+        if (p.debut_s != null && p.fin_s != null && !(Number(p.fin_s) - Number(p.debut_s) >= 2 && Number(p.fin_s) - Number(p.debut_s) <= 12)) e.push(`${ou} : extrait de 2 à 12 s`);
+        if (String(p.citation ?? "").split(/\s+/).length > 40) e.push(`${ou} : citation trop longue (40 mots au plus, ~12 s)`);
+      } else {
+        const dur = Number(p.fin_s) - Number(p.debut_s);
+        if (!(dur >= 2 && dur <= 12)) e.push(`${ou} : extrait de 2 à 12 s (debut_s / fin_s en secondes dans la vidéo source)`);
+      }
+      if (!p.citation || !p.orateur || !p.credit) e.push(`${ou} : citation (mots exacts), orateur (« Nom, fonction ») et credit (« Source : <chaîne>, <date> » ; Sénat : « Images fournies par le Sénat français ») obligatoires`);
       if (/senat/.test(String(p.source)) && !/s[ée]nat/i.test(String(p.credit ?? ""))) e.push(`${ou} : le crédit d'un extrait du Sénat doit dire « Images fournies par le Sénat français »`);
     }
     if (p.type === "image" && (!p.photo || !p.credit)) e.push(`${ou} : photo (licence libre) et credit obligatoires`);
@@ -467,11 +486,21 @@ async function deposerV4(fichier: string, tacheOrigine?: string) {
     const h = (o?.parametres as any)?.heure;
     if (h && Date.parse(h) > Date.now()) sp.heure = h;
   }
+  const extraitsPC = (sp.plans as any[]).filter(p => p.type === "extrait" && viaPC(String(p.source)));
   const { data, error } = await supabase.from("qg_taches").insert({
     agent: OSCAR_V4, consigne: `Reel v4 : ${sp.titre}`, donnee_par: "claude:redacteur",
-    parametres: { type: "v4", spec: sp, origine: tacheOrigine ?? null, heure: sp.heure ?? null, test: !!sp.test, choix: sp.choix ?? null },
+    parametres: { type: "v4", spec: sp, origine: tacheOrigine ?? null, heure: sp.heure ?? null, test: !!sp.test, choix: sp.choix ?? null, extraits_pc: extraitsPC.length },
   }).select("id").single();
   if (error) throw new Error(`qg_taches : ${error.message}`);
+  if (extraitsPC.length) {
+    for (const p of extraitsPC) {
+      await supabase.from("extraits_video").upsert({ id: idExtrait(p), source: p.source, citation: p.citation ?? null, vers_s: p.vers_s ?? null,
+        debut_s: p.debut_s ?? null, fin_s: p.fin_s ?? null, chaine: p.chaine ?? null, tache: data.id, statut: "a_telecharger", maj_le: new Date().toISOString() }, { onConflict: "id", ignoreDuplicates: true });
+      await supabase.from("extraits_video").update({ tache: data.id }).eq("id", idExtrait(p));
+    }
+    console.log(`Tâche Oscar v4 ${data.id} : ${extraitsPC.length} extrait(s) à télécharger par le PC d'Hippolyte (toutes les 5 min) ; le rendu part sur GitHub dès qu'ils sont prêts.`);
+    return;
+  }
   const { error: e2 } = await supabase.rpc("gh_declencher", { fichier: "instagram-oscar.yml", entrees: { mode: "v4" } });
   console.log(`Tâche Oscar v4 ${data.id} : ${e2 ? `lancement raté (${e2.message}), elle partira au prochain passage` : "rendu lancé sur GitHub (5 à 10 min), puis la vidéo arrive sur WhatsApp"}.`);
 }
@@ -492,6 +521,100 @@ async function couperExtrait(source: string, debut: number, fin: number, dossier
   remotion(["ffmpeg", "-v", "error", "-y", "-ss", String(debut), "-i", fichier, "-t", String(fin - debut),
     "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", sortie]);
   return `rendu/${ref}/${nom}.mp4`;
+}
+
+/* ───────────── Le PC d'Hippolyte télécharge les extraits (12/12/2026) ─────────────
+ * `oscar.ts --extraits-pc` (tâche planifiée Windows « LPCS extraits vidéo », toutes les 5 min) : pour chaque extrait en
+ * attente, les sous-titres de la vidéo (yt-dlp, mot par mot) → la citation d'Edgar retrouvée → minutage exact (marges de
+ * 0,25 s / 0,35 s, 12 s au plus) → coupe (yt-dlp --download-sections + ffmpeg, H.264) → stockage publications/extraits/ →
+ * quand tous les extraits d'un reel sont prêts, le rendu part sur GitHub. Introuvable : WhatsApp + Edgar corrige.
+ */
+type MotSousTitre = { mot: string; debut: number; fin: number };
+const sansAcc = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim();
+function lireVtt(vtt: string): MotSousTitre[] {
+  // Sous-titres automatiques YouTube : « mot<00:00:17.800><c> mot</c> » donne l'heure de chaque mot.
+  const mots: MotSousTitre[] = [];
+  const t = (h: string) => { const [a, b, c] = h.split(":"); return Number(a) * 3600 + Number(b) * 60 + Number(c); };
+  for (const bloc of vtt.split(/\n\n+/)) {
+    const m = bloc.match(/^(\d\d:\d\d:\d\d\.\d+) --> (\d\d:\d\d:\d\d\.\d+)/m);
+    if (!m) continue;
+    const lignes = bloc.split("\n").slice(1).filter(l => /<\d\d:\d\d:\d\d\.\d+>/.test(l));
+    for (const l of lignes) {
+      let cur = t(m[1]);
+      const morceaux = l.split(/<(\d\d:\d\d:\d\d\.\d+)>/);
+      for (let i = 0; i < morceaux.length; i += 2) {
+        const texte = morceaux[i].replace(/<\/?c[^>]*>/g, "").trim();
+        const suivant = morceaux[i + 1] ? t(morceaux[i + 1]) : t(m[2]);
+        if (texte) for (const w of texte.split(/\s+/)) mots.push({ mot: w, debut: cur, fin: suivant });
+        cur = suivant;
+      }
+    }
+  }
+  return mots;
+}
+/** La meilleure fenêtre des sous-titres pour la citation (mots communs, dans l'ordre), autour de vers_s si donné. */
+function trouverCitation(mots: MotSousTitre[], citation: string, vers?: number | null): { i: number; j: number; score: number } | null {
+  const c = sansAcc(citation).split(" ").filter(Boolean);
+  const m = mots.map(x => sansAcc(x.mot));
+  let meilleur: { i: number; j: number; score: number } | null = null;
+  for (let i = 0; i < m.length; i++) {
+    if (m[i] !== c[0] && m[i] !== c[1]) continue;
+    let k = 0, j = i;
+    for (let p = i; p < Math.min(m.length, i + c.length * 2 + 4) && k < c.length; p++) if (m[p] === c[k] || (k + 1 < c.length && m[p] === c[k + 1] && ++k)) { k++; j = p; }
+    const score = k / c.length - (vers != null ? Math.min(0.2, Math.abs(mots[i].debut - vers) / 3000) : 0);
+    if (!meilleur || score > meilleur.score) meilleur = { i, j, score };
+  }
+  return meilleur && meilleur.score >= 0.7 ? meilleur : null;
+}
+async function extraitsPC() {
+  const { data: liste } = await supabase.from("extraits_video").select("*").eq("statut", "a_telecharger").order("cree_le").limit(6);
+  if (!liste?.length) { console.log("Aucun extrait à télécharger."); return; }
+  const ytdlp = (args: string[]) => execFileSync("python", ["-m", "yt_dlp", "--no-warnings", "-q", ...args], { stdio: "pipe", timeout: 600_000, windowsHide: true });
+  const ffmpeg = execFileSync("python", ["-c", "import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())"], { encoding: "utf8", windowsHide: true }).trim();
+  const taches = new Set<string>();
+  for (const x of liste as any[]) {
+    const dossier = join(RACINE, "public", "rendu", `extrait-${x.id}`);
+    rmSync(dossier, { recursive: true, force: true }); mkdirSync(dossier, { recursive: true });
+    try {
+      let debut = x.debut_s != null ? Number(x.debut_s) : null, fin = x.fin_s != null ? Number(x.fin_s) : null;
+      let motsExtrait: MotSousTitre[] | null = null;
+      let chaine = x.chaine;
+      try {
+        ytdlp(["--skip-download", "--write-subs", "--write-auto-subs", "--sub-langs", "fr.*,fr", "--sub-format", "vtt", "-o", join(dossier, "st.%(ext)s"), x.source]);
+        const vtt = readdirSync(dossier).find(f => f.endsWith(".vtt"));
+        if (vtt) {
+          const mots = lireVtt(readFileSync(join(dossier, vtt), "utf8"));
+          const r = x.citation ? trouverCitation(mots, x.citation, x.vers_s) : null;
+          if (r) { debut = Math.max(0, mots[r.i].debut - 0.25); fin = Math.min(mots[r.j].fin + 0.35, debut + 12); motsExtrait = mots.slice(r.i, r.j + 1).map(w => ({ mot: w.mot, debut: Number((w.debut - debut!).toFixed(2)), fin: Number((w.fin - debut!).toFixed(2)) })); }
+          else if (debut == null) throw new Error(`citation introuvable dans les sous-titres : « ${String(x.citation).slice(0, 80)} »`);
+        }
+      } catch (e) { if (debut == null) throw e; }
+      if (debut == null || fin == null) throw new Error("pas de sous-titres et pas de minutage : impossible de situer l'extrait");
+      if (!chaine) { try { chaine = execFileSync("python", ["-m", "yt_dlp", "--no-warnings", "--skip-download", "--print", "%(channel)s", x.source], { encoding: "utf8", windowsHide: true, timeout: 120_000 }).trim().split("\n")[0]; } catch { /* sans nom */ } }
+      if (mediaBanni(x.source, chaine)) throw new Error("média banni comme source");
+      ytdlp(["--ffmpeg-location", ffmpeg, "-f", "bv*[height<=720]+ba/b[height<=720]/b", "--download-sections", `*${debut.toFixed(2)}-${fin.toFixed(2)}`, "--force-keyframes-at-cuts", "-o", join(dossier, "brut.%(ext)s"), x.source]);
+      const brut = readdirSync(dossier).find(f => f.startsWith("brut."));
+      if (!brut) throw new Error("téléchargement vide");
+      const sortie = join(dossier, "extrait.mp4");
+      execFileSync(ffmpeg, ["-v", "error", "-y", "-i", join(dossier, brut), "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", sortie], { windowsHide: true, timeout: 600_000 });
+      const chemin = `extraits/${x.id}.mp4`;
+      const { error } = await B.upload(chemin, readFileSync(sortie), { contentType: "video/mp4", upsert: true });
+      if (error) throw new Error(`stockage : ${error.message}`);
+      await supabase.from("extraits_video").update({ statut: "pret", fichier: chemin, debut_s: debut, fin_s: fin, mots: motsExtrait, chaine, erreur: null, maj_le: new Date().toISOString() }).eq("id", x.id);
+      console.log(`Extrait prêt : ${x.source} ${debut.toFixed(1)}-${fin.toFixed(1)} s${motsExtrait ? " (citation retrouvée)" : ""}`);
+      if (x.tache) taches.add(x.tache);
+    } catch (e) {
+      const m = String((e as Error).message ?? e).replace(/\s+/g, " ").slice(0, 300);
+      await supabase.from("extraits_video").update({ statut: "echec", erreur: m, maj_le: new Date().toISOString() }).eq("id", x.id);
+      await informer({ agent: OSCAR, cle: `extrait-echec-${x.id}`, texte: `⚠️ Extrait vidéo impossible à récupérer (${x.source}) : ${m}. Edgar reprend le script.` });
+      if (x.tache) await supabase.from("qg_taches").insert({ agent: "claude:redacteur", donnee_par: "oscar", consigne: `Un extrait de ton script n'a pas pu être récupéré : ${x.source} — ${m}. Corrige le plan « extrait » (autre citation mot pour mot, debut_s/fin_s, ou autre vidéo), puis redépose avec --deposer-v4.`, parametres: { origine: "extrait-echec", extrait: x.id, tache_oscar: x.tache } });
+    } finally { rmSync(dossier, { recursive: true, force: true }); }
+  }
+  // Un reel dont tous les extraits sont prêts : rendu sur GitHub.
+  for (const t of taches) {
+    const { count } = await supabase.from("extraits_video").select("id", { count: "exact", head: true }).eq("tache", t).neq("statut", "pret");
+    if (!count) { await supabase.rpc("gh_declencher", { fichier: "instagram-oscar.yml", entrees: { mode: "v4" } }); console.log(`Rendu lancé pour la tâche ${t}.`); }
+  }
 }
 
 async function telechargerImage(url: string, dossier: string, nom: string, ref: string): Promise<string> {
@@ -523,8 +646,20 @@ async function fabriquerV4(t: Tache) {
     const q = { ...pl };
     if (q.photo && /^https?:\/\//.test(q.photo)) q.photo = await telechargerImage(q.photo, dossier, `photo-${i}`, ref);
     if (q.type === "extrait") {
-      q.video = await couperExtrait(String(q.source), Number(q.debut_s), Number(q.fin_s), dossier, `extrait-${i}`, ref);
-      q.duree = Math.round((Number(q.fin_s) - Number(q.debut_s)) * 30) + 8;
+      if (viaPC(String(q.source))) {
+        const { data: x } = await supabase.from("extraits_video").select("*").eq("id", idExtrait(q)).maybeSingle();
+        if (!x || x.statut === "a_telecharger") throw new ExtraitsEnAttente(`extrait pas encore téléchargé par le PC : ${q.source}`);
+        if (x.statut === "echec") throw new Error(`extrait introuvable : ${x.erreur ?? q.source}`);
+        const { data: f, error: ef } = await B.download(String(x.fichier));
+        if (ef || !f) throw new Error(`extrait ${x.fichier} illisible : ${ef?.message ?? "vide"}`);
+        writeFileSync(join(dossier, `extrait-${i}.mp4`), Buffer.from(await f.arrayBuffer()));
+        q.video = `rendu/${ref}/extrait-${i}.mp4`;
+        q.motsExtrait = x.mots ?? null;
+        q.duree = Math.round((Number(x.fin_s) - Number(x.debut_s)) * 30) + 8;
+      } else {
+        q.video = await couperExtrait(String(q.source), Number(q.debut_s), Number(q.fin_s), dossier, `extrait-${i}`, ref);
+        q.duree = Math.round((Number(q.fin_s) - Number(q.debut_s)) * 30) + 8;
+      }
       plans.push(q);
       continue;
     }
@@ -615,6 +750,7 @@ async function main() {
   if (arg[0] === "--deposer") return deposer(arg[1], arg[2], arg[3], arg[4], arg[5]);
   if (arg[0] === "--verifier-v4") { const e = verifierSpecV4(JSON.parse(readFileSync(arg[1], "utf8"))); console.log(e.length ? `- ${e.join("\n- ")}` : "Script v4 bon."); process.exitCode = e.length ? 2 : 0; return; }
   if (arg[0] === "--deposer-v4") { const i = arg.indexOf("--tache"); return deposerV4(arg[1], i > 0 ? arg[i + 1] : undefined); }
+  if (arg[0] === "--extraits-pc") return extraitsPC();
   if (arg[0] === "--v4") {
     for (const t of await tachesAFaire([OSCAR_V4])) {
       try {
@@ -623,6 +759,8 @@ async function main() {
         const origine = (t.parametres as any)?.origine;
         if (origine) await supabase.from("qg_taches").update({ resultat: `Reel rendu par Oscar v4 : ${r.resultat}` }).eq("id", origine).in("statut", ["en_cours", "a_faire"]);
       } catch (e) {
+        // Extraits pas encore téléchargés par le PC : la tâche attend (le PC relance le rendu quand ils sont prêts).
+        if (e instanceof ExtraitsEnAttente) { await supabase.from("qg_taches").update({ statut: "a_faire", resultat: (e as Error).message }).eq("id", t.id); continue; }
         await tacheFinie(t, false, (e as Error).message, "marketing");
         await informer({ agent: OSCAR, texte: `⚠️ Le reel « ${(t.parametres as any)?.spec?.titre ?? t.consigne} » n'a pas pu être monté : ${(e as Error).message.slice(0, 300)}` });
       }

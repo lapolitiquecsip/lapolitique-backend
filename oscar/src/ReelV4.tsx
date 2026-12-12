@@ -31,7 +31,7 @@ export type PlanV4 = {
   type: 'accroche' | 'sommaire' | 'idee' | 'vote' | 'question' | 'fin' | 'extrait' | 'image';
   // 10/12/2026 — « extrait » : un vrai extrait de discours d'une source officielle sous licence (Sénat, Parlement européen,
   // Wikimedia Commons), dans une carte au design du site, sans recadrage ; « image » : une vraie photo en plein écran.
-  video?: string; orateur?: string; citation?: string;
+  video?: string; orateur?: string; citation?: string; motsExtrait?: MotV4[] | null;
   voix?: string; audio?: string | null; mots?: MotV4[]; duree?: number;   // ajoutés par oscar.ts (duree en images)
   audioDe?: number; audioA?: number;                                        // morceau de la prise unique (secondes)
   ton?: string;                                                             // balise de jeu eleven_v3
@@ -191,7 +191,9 @@ const PlanExtrait: React.FC<{p: PlanV4; d: number; accent: Accent}> = ({p, d, ac
   const paquets: string[] = [];
   for (let i = 0; i < mots.length; i += 4) paquets.push(mots.slice(i, i + 4).join(' '));
   const pas = Math.max(6, Math.floor((d - 10) / Math.max(1, paquets.length)));
-  const sousTitres: Segment[] = paquets.map((t, i) => ({de: 4 + i * pas, a: Math.min(d - 6, 4 + (i + 1) * pas), texte: t}));
+  // Mots datés (sous-titres de la vidéo, 12/12) : la citation suit la voix de l'orateur au mot près ; sinon, répartie.
+  const sousTitres: Segment[] = p.motsExtrait?.length ? segmentsDe(p.motsExtrait.map((m) => ({...m, debut: m.debut - AUDIO_DECALAGE / 30, fin: m.fin - AUDIO_DECALAGE / 30})), d)
+    : paquets.map((t, i) => ({de: 4 + i * pas, a: Math.min(d - 6, 4 + (i + 1) * pas), texte: t}));
   return (
     <Plan accent={accent} duree={d} motFantome={p.motFantome ?? 'EXTRAIT'} sousTitres={sousTitres}>
       <div style={{position: 'absolute', left: 64, top: 250}}><Pastille accent={accent === 'or' || accent === 'vert' || accent === 'bleu' ? accent : 'rose'}>{p.pastille ?? '● Extrait officiel'}</Pastille></div>
