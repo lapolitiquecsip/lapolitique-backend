@@ -73,6 +73,27 @@
       "verifie_le": "2026-12-09",
       "valide": "6e0d52f5",
       "a_relire": "issue de la procédure"
+    },
+    {
+      "table": "deputies",
+      "cle": "f80a4f97-4496-450e-b2ab-03852051af4e",
+      "personne": "Sébastien Delogu",
+      "titre": "VIOLENCES LORS DE L'ALTERCATION DEVANT LE LYCÉE SAINT-EXUPÉRY (2025)",
+      "remplace": "VIOLENCES LORS DE L'ALTERCATION DEVANT LE LYCÉE SAINT-EXUPÉRY (2025)",
+      "details": "STADE: jugement de première instance du tribunal correctionnel de Marseille du 14 février 2025 (violences aggravées sur le proviseur adjoint et une CPE lors d'un blocus du lycée en mars 2023, faits qu'il conteste) ; appel annoncé par sa défense, aucune décision d'appel connue à ce jour • AMENDE: 5 000 € • INFRACTIONS: Violences aggravées • Décision non définitive : présumé innocent.",
+      "sources": ["https://www.franceinfo.fr/faits-divers/justice-proces/le-depute-sebastien-delogu-condamne-a-5-000-euros-d-amende-pour-des-violences-lors-d-un-blocus-d-un-lycee-a-marseille_7074330.html", "https://www.ici.fr/infos/faits-divers-justice/le-depute-lfi-de-marseille-sebastien-delogu-a-5-000-euros-d-amende-pour-violences-aggravees-9353642", "https://www.lejdd.fr/politique/marseille-le-depute-lfi-sebastien-delogu-condamne-pour-violences-aggravees-sur-un-proviseur-adjoint-et-une-cpe-154967"],
+      "verifie_le": "2026-12-12",
+      "a_relire": "date et issue du procès en appel"
+    },
+    {
+      "table": "deputies",
+      "cle": "f80a4f97-4496-450e-b2ab-03852051af4e",
+      "personne": "Sébastien Delogu",
+      "titre": "DIFFUSION DE DOCUMENTS PRIVÉS DU DIRIGEANT DE LASER PROPRETÉ (2026)",
+      "details": "STADE: jugement de première instance du tribunal correctionnel de Marseille du 11 décembre 2026 (documents dérobés au dirigeant de l'entreprise de nettoyage et diffusés sur les réseaux sociaux en septembre 2024, pendant un conflit social) ; inéligibilité sans exécution provisoire : il conserve son mandat ; appel annoncé par sa défense • PEINE: 2 ans de prison avec sursis, 10 000 € d'amende, 1 an d'inéligibilité • INFRACTIONS: poursuivi pour recel de vol, divulgation d'informations personnelles et atteinte au secret des correspondances • Décision non définitive : présumé innocent.",
+      "sources": ["https://france3-regions.franceinfo.fr/provence-alpes-cote-d-azur/bouches-du-rhone/marseille/il-est-coupable-et-entierement-responsable-sebastien-delogu-condamne-a-deux-ans-de-prison-avec-sursis-et-une-ineligibilite-d-un-an-3464756.html", "https://www.cnews.fr/france/2026-12-11/sebastien-delogu-et-laffaire-des-documents-caches-le-depute-lfi-condamne-deux-ans", "Dépêche AFP du 11/12/2026 (Boursorama, Orange Actualités, TV5Monde)"],
+      "verifie_le": "2026-12-12",
+      "a_relire": "enregistrement de l'appel"
     }
   ]
 }
