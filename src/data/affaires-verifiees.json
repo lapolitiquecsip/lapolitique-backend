@@ -73,6 +73,21 @@
       "verifie_le": "2026-12-09",
       "valide": "6e0d52f5",
       "a_relire": "issue de la procédure"
+    },
+    {
+      "table": "meps",
+      "cle": "94649",
+      "personne": "Catherine Griset",
+      "titre": "AFFAIRE DES ASSISTANTS PARLEMENTAIRES DU FRONT NATIONAL AU PARLEMENT EUROPÉEN (2026)",
+      "details": "PRISON: 1 an avec sursis • INÉLIGIBILITÉ: 2 ans avec sursis • STADE: condamnée le 7 juillet 2026 par la cour d'appel de Paris pour recel de détournement de fonds publics (du 2 décembre 2010 au 14 février 2016) ; elle s'est pourvue en cassation (pourvois annoncés le 20 juillet 2026) • INFRACTIONS: Recel de détournement de fonds publics • Condamnation non définitive : présumée innocente.",
+      "remplace": "AFFAIRE DES ASSISTANTS PARLEMENTAIRES DU FRONT NATIONAL AU PARLEMENT EUROPÉEN (2026)",
+      "sources": [
+        "Cour d'appel de Paris, tableau de l'arrêt du 07/07/2026 (cours-appel.justice.fr)",
+        "Orange / 6Médias avec L'Express (20/07/2026) : pourvois de l'intégralité des prévenus, dont C. Griset",
+        "Poligraph : condamnation non définitive, pourvoi en cassation en cours"
+      ],
+      "verifie_le": "2026-12-12",
+      "valide": "e6970290 (à valider)"
     }
   ]
 }
