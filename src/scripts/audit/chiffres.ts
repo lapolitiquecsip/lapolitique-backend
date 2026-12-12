@@ -162,32 +162,60 @@ async function eurostatObservations() {
   return results;
 }
 
-const educationCodes = ["edu_eleves_1d", "edu_taille_classe"] as const;
+const educationDatasets = [
+  {
+    dataset: "fr-en-ecoles-effectifs-nb_classes",
+    pupils: "nombre_total_eleves",
+    classes: "nombre_total_classes",
+    code: "edu_eleves_1d",
+  },
+  {
+    dataset: "fr-en-college-effectifs-niveau-sexe-lv",
+    pupils: "nombre_eleves_total",
+    code: "edu_eleves_college",
+  },
+  {
+    dataset: "fr-en-lycee_gt-effectifs-niveau-sexe-lv",
+    pupils: "nombre_d_eleves",
+    code: "edu_eleves_lycee",
+  },
+];
+const classSizeCode = "edu_taille_classe";
+const educationCodes = new Set([...educationDatasets.map(source => source.code), classSizeCode]);
 
 async function educationObservations(): Promise<Map<string, Observation>> {
-  const dataset = "fr-en-ecoles-effectifs-nb_classes";
-  const query = new URLSearchParams({
-    select: "sum(nombre_total_eleves) as eleves,sum(nombre_total_classes) as classes",
-    group_by: "rentree_scolaire as an",
-    order_by: "an desc",
-    limit: "40",
-  });
-  const response = await fetch(
-    `https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/${dataset}/records?${query}`,
-    { signal: AbortSignal.timeout(20_000) },
-  );
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const data = await response.json() as { results: { an: string; eleves: number; classes: number }[] };
-  const latest = data.results.find(row =>
-    /^\d{4}(?:$|-)/.test(row.an) && Number.isFinite(row.eleves) && row.eleves > 0 &&
-    Number.isFinite(row.classes) && row.classes > 0,
-  );
-  if (!latest) throw new Error("aucune rentrée exploitable");
-  const period = latest.an.slice(0, 4);
-  return new Map([
-    [educationCodes[0], { period, value: latest.eleves }],
-    [educationCodes[1], { period, value: Number((latest.eleves / latest.classes).toFixed(1)) }],
-  ]);
+  const observations = new Map<string, Observation>();
+  await Promise.all(educationDatasets.map(async ({ dataset, pupils, classes, code }) => {
+    try {
+      const select = [`sum(${pupils}) as eleves`];
+      if (classes) select.push(`sum(${classes}) as classes`);
+      const query = new URLSearchParams({
+        select: select.join(","),
+        group_by: "rentree_scolaire as an",
+        order_by: "an desc",
+        limit: "40",
+      });
+      const response = await fetch(
+        `https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/${dataset}/records?${query}`,
+        { signal: AbortSignal.timeout(20_000) },
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json() as { results: { an: string; eleves: number; classes: number }[] };
+      const latest = data.results.find(row =>
+        /^\d{4}(?:$|-)/.test(row.an) && Number.isFinite(row.eleves) && row.eleves > 0 &&
+        (!classes || (Number.isFinite(row.classes) && row.classes > 0)),
+      );
+      if (!latest) throw new Error("aucune rentrée exploitable");
+      const period = latest.an.slice(0, 4);
+      observations.set(code, { period, value: latest.eleves });
+      if (classes) {
+        observations.set(classSizeCode, { period, value: Number((latest.eleves / latest.classes).toFixed(1)) });
+      }
+    } catch (error) {
+      warn(`DEPP ${dataset} — lecture indisponible (${(error as Error).message})`);
+    }
+  }));
+  return observations;
 }
 
 async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>, eurostat: Map<string, Observation>, education: Map<string, Observation>) {
@@ -200,7 +228,6 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
   }
   const present = new Set(rows.map(row => row.code));
   const eurostatCodes = new Set([...Object.keys(eurostatSeries), foreignBornCode]);
-  const educationCodeSet = new Set<string>(educationCodes);
   const expectedCodes = new Set([...Object.keys(series), ...eurostatCodes, ...educationCodes]);
   const pending = rows.filter(row => !expectedCodes.has(row.code)).length;
   console.log(`indicators — ${rows.length} lignes visibles, ${pending} sans comparaison automatique`);
@@ -209,7 +236,7 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
   }
   for (const row of rows) {
     const id = Object.hasOwn(series, row.code) ? series[row.code as keyof typeof series] : undefined;
-    const provider = id ? "INSEE" : eurostatCodes.has(row.code) ? "Eurostat" : educationCodeSet.has(row.code) ? "DEPP" : null;
+    const provider = id ? "INSEE" : eurostatCodes.has(row.code) ? "Eurostat" : educationCodes.has(row.code) ? "DEPP" : null;
     const source = id ? official.get(id) : eurostat.get(row.code) ?? education.get(row.code);
     const label = `indicators.${row.code} (${indicatorsWorkflow})`;
     const detail = `${label} — ${row.label} : ${row.value} ${row.unit} (${row.period}), ${row.source}`;
@@ -272,10 +299,7 @@ async function main() {
     warn(`INSEE BDM — lecture indisponible (${error.message})`);
     return new Map<string, Observation>();
   });
-  const depp = educationObservations().catch((error: Error) => {
-    warn(`DEPP — lecture indisponible (${error.message})`);
-    return new Map<string, Observation>();
-  });
+  const depp = educationObservations();
   const [official, eurostat, education] = await Promise.all([insee, eurostatObservations(), depp]);
   for (const [code, observation] of education) {
     console.log(`indicators.${code} — DEPP : ${observation.value} (${observation.period})`);
