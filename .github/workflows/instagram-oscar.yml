@@ -1,4 +1,7 @@
 name: Instagram — Oscar monte les reels
+# 13/12/2026 : mode « v5 » (défaut) = DA V5 « Affiche » d'Hippolyte (même gabarit que les carrousels) à partir du
+# plans.json d'Edgar (oscar.ts --v5, composition ReelV5, images préparées par oscar/outils/image.py). « v4 » reste
+# pour les tâches v4 déjà en file (et les extraits du PC).
 # 09/12/2026 : mode « v4 » (défaut) = reels du kit v4 à partir du script JSON d'Edgar (oscar.ts --v4, composition
 # ReelV4) ; lancé par oscar.ts --deposer-v4 (gh_declencher). L'ancien gabarit « atelier » (--gabarit) reste en mode gabarit.
 # Oscar (04/12/2026) : un reel de 60 s sur le programme d'un candidat, dans le style de l'atelier (gabarit
@@ -9,10 +12,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "v4 (kit v4, script d'Edgar) ou gabarit (ancien atelier, refusé)"
+        description: "v5 (DA V5, plans.json d'Edgar), v4 (ancien kit, tâches en file) ou gabarit (ancien atelier, refusé)"
         type: choice
-        options: [v4, gabarit]
-        default: v4
+        options: [v5, v4, gabarit]
+        default: v5
 concurrency:
   group: instagram-oscar
   cancel-in-progress: false
@@ -40,4 +43,13 @@ jobs:
         working-directory: oscar
       - run: npx remotion browser ensure
         working-directory: oscar
-      - run: npx tsx src/scripts/marketing/oscar.ts --${{ inputs.mode || 'v4' }}
+      # DA V5 : chaque photo est détourée, passée en N&B et cernée de blanc (oscar/outils/image.py, réseau U²-Net
+      # lancé avec onnxruntime ; modèles gardés en cache).
+      - if: ${{ (inputs.mode || 'v5') == 'v5' }}
+        run: python3 -m pip install --user --break-system-packages --quiet pillow numpy onnxruntime
+      - if: ${{ (inputs.mode || 'v5') == 'v5' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/.u2net
+          key: u2net-v1
+      - run: npx tsx src/scripts/marketing/oscar.ts --${{ inputs.mode || 'v5' }}

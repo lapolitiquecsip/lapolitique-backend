@@ -1,0 +1,31 @@
+{
+ "version": 5,
+ "sujet": "Programme de Dominique de Villepin",
+ "format": "mesures",
+ "candidat": "dominique-de-villepin",
+ "couleur": "dominique-de-villepin",
+ "entete": "Présidentielle 2027",
+ "kicker": "Programme de Dominique de Villepin",
+ "hook_type": "chiffre_choc",
+ "hooks": [
+  {"type": "chiffre_choc", "texte": "400 taxes remplacées par 9 impôts."},
+  {"type": "impact", "texte": "Avec lui, tu voterais dès 16 ans."},
+  {"type": "compte_a_rebours", "texte": "3 mesures de Villepin en 30 secondes."}
+ ],
+ "legende": "400 taxes remplacées par 9 impôts : c'est une des 258 propositions du programme de Dominique de Villepin, « Réussir à nouveau ». Voici 3 mesures, thème par thème. Bonne idée ? Dis-le en commentaire. Tout son programme est sur lapolitiquecestsimple.fr (lien en bio). Source : programme « Réussir à nouveau », ch. 1, 5, 8 et 12. #presidentielle2027 #villepin #politique",
+ "sources": ["https://lapolitiquecestsimple.fr/presidentielles-2027/dominique-de-villepin"],
+ "test": true,
+ "plans": [
+  {"gabarit": "hook", "voix": "400 taxes remplacées par 9 impôts.", "texte": "400 taxes", "bloc": "→ 9 impôts", "source": "Programme · ch. 1",
+   "image": {"type": "portrait", "fichier": "exemples-v5/villepin.png", "entree": "monte"}},
+  {"gabarit": "mesure", "voix": "Fiscalité : neuf impôts au lieu de 400 taxes.", "theme": "Fiscalité", "numero": 1, "titre": "Neuf impôts",
+   "phrase": "Remplacer plus de 400 taxes par neuf impôts.", "image": {"type": "objet", "fichier": "impots-pieces"}, "source": "Programme · ch. 1 et 5"},
+  {"gabarit": "rideau", "texte": "Démocratie"},
+  {"gabarit": "mesure", "voix": "Le droit de vote abaissé à seize ans.", "theme": "Démocratie", "numero": 2, "titre": "Voter dès 16 ans",
+   "phrase": "Abaisser le droit de vote à 16 ans, avec un apprentissage civique.", "image": {"type": "objet", "fichier": "urne"}, "source": "Programme · ch. 8"},
+  {"gabarit": "rideau", "texte": "Logement"},
+  {"gabarit": "chiffre", "voix": "500 000 logements par an, avec les régions.", "chiffre": "500 000",
+   "legende": "logements par an, planifiés avec les régions et les communes", "image": {"type": "objet", "fichier": "logement-cles-maison"}, "source": "Programme · ch. 12"},
+  {"gabarit": "fin", "voix": "Bonne idée ? Dis-le en commentaire.", "question": "Bonne idée ?"}
+ ]
+}

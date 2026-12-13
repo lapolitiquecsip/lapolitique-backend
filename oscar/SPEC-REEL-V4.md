@@ -1,3 +1,5 @@
+> **REMPLACÉE le 13/12/2026 par `oscar/SPEC-REEL-V5.md` (DA V5 « Affiche », consignes d'Hippolyte).** `--deposer-v4` est refusé ; ce fichier ne sert plus qu'aux tâches v4 déjà en file.
+
 # Script d'un reel « kit v4 » (JSON) — pour Edgar
 
 Depuis le 09/12/2026, un reel se fait SANS le PC d'Hippolyte : Edgar écrit ce fichier, Oscar (GitHub) ajoute la voix
