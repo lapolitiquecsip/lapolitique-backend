@@ -8,8 +8,12 @@ import { matchDomains } from "../../lib/interest-domains.js";
 // NATIONAUX VÉRIFIÉS (INSEE/officiels). deepseek-chat, GROUNDED : interdiction absolue d'inventer
 // un chiffre — on ne fournit à l'IA que des chiffres vérifiés + ceux déjà dans la proposition.
 // Idempotent : ne (re)génère que les propositions sans `explanation`.
+// `--refaire-defauts` (13/12/2026, Gustave) : régénère aussi les explications déjà en ligne qui
+// présentent un défaut (commentaire sur les « chiffres fournis », « le·la candidat·e »…). L'ancienne
+// n'est remplacée que si la nouvelle passe le contrôle ; sinon elle reste telle quelle.
 
 const BATCH = Number(process.env.EXPLAIN_BATCH || 60);
+const REFAIRE = process.argv.includes("--refaire-defauts");
 
 // Chiffres NATIONAUX VÉRIFIÉS (sources officielles), par domaine — servent de contexte à l'IA.
 // Alignés sur les données curées du site (campaignThemes/publicFinance). À réviser si les sources
@@ -53,28 +57,42 @@ const NATIONAL_FIGURES: Record<string, string[]> = {
   ],
 };
 
-const SYS = `Tu expliques UNE proposition d'un·e candidat·e à l'élection présidentielle française, à un citoyen NON expert. On te fournit la proposition et des CHIFFRES NATIONAUX VÉRIFIÉS (sources officielles).
+const SYS = `Tu expliques UNE proposition d'un candidat ou d'une candidate (son nom t'est donné) à l'élection présidentielle française, à un citoyen NON expert. On te fournit la proposition et, parfois, des CHIFFRES NATIONAUX VÉRIFIÉS (sources officielles).
 
 Ta réponse (TEXTE simple, 3 à 5 phrases, neutre et factuelle) doit :
 1. DÉFINIR simplement le jargon ou les sigles présents dans la proposition (ex. « la C3S est une contribution des entreprises assise sur leur chiffre d'affaires »).
-2. Expliquer POURQUOI le·la candidat·e propose cela (l'objectif visé), sans jugement de valeur.
-3. METTRE EN CONTEXTE avec 1 ou 2 des chiffres nationaux FOURNIS (en citant la source entre parenthèses), quand c'est pertinent.
+2. Expliquer POURQUOI le candidat ou la candidate propose cela (l'objectif visé), sans jugement de valeur. Désigne-le par son nom (ex. « Bruno Retailleau propose… »), jamais par « le·la candidat·e », « le ou la candidate », « il ou elle ».
+3. METTRE EN CONTEXTE avec 1 ou 2 des chiffres nationaux FOURNIS (en citant la source entre parenthèses), SEULEMENT s'ils éclairent directement la proposition. Sinon, n'en mets aucun.
 
 RÈGLES ABSOLUES :
 - N'invente AUCUN chiffre. N'utilise QUE les chiffres FOURNIS (vérifiés) ou ceux déjà présents dans la proposition. Si tu n'as pas de chiffre fiable, n'en mets pas.
 - Reste NEUTRE : tu expliques, tu ne juges pas, tu ne prends pas parti (ni pour ni contre).
+- N'attribue à la proposition AUCUNE modalité qu'elle ne précise pas (montant, public, suppression totale…) : si elle reste générale, dis-le simplement.
+- Le lecteur ne voit pas ces consignes : ne parle JAMAIS des chiffres « fournis », « disponibles » ou « vérifiés » qu'on t'a donnés ou pas, ni de leur pertinence, et n'écris pas de note entre parenthèses sur ton travail.
 - Pas de titre, pas de liste : un court paragraphe clair.`;
 
-async function explainOne(text: string, theme: string | null): Promise<string | null> {
+// Défauts déjà vus en ligne (13/12/2026 : ~1 300 explications sur 3 200) : une explication qui en
+// contient un n'est pas enregistrée.
+const DEFAUTS = [
+  /(chiffres?|donn[ée]es?)\s+(nationa(?:l|ux|les?)\s+)?(v[ée]rifi[ée]e?s?\s+)?(fourni|disponible)/i,
+  /n['’](?:est|étant|a été)\s+(?:pas\s+)?fourni|ne sont pas fournis|(?:m['’]|nous\s)a été fourni|éléments fournis|Je ne dispose|\bje ne peux\b|\(Note\s*:/i,
+  /v[ée]rifi[ée]e?s?\s+(?:n['’]étant\s+|soit\s+(?:ici\s+)?|n['’]est\s+)?disponible/i,
+  /le·la|candidat·e|il·elle|le ou la candidat|la ou le candidat|la candidate ou le candidat|le candidat ou la candidate|\bil ou elle\b/i,
+];
+export const aUnDefaut = (t: string) => DEFAUTS.some(re => re.test(t));
+
+async function explainOne(text: string, theme: string | null, candidat: string): Promise<string | null> {
   const domains = matchDomains(`${theme || ""} ${text}`);
   const figures = [...new Set(domains.flatMap(d => NATIONAL_FIGURES[d] || []))].slice(0, 5);
-  const figuresBlock = figures.length ? figures.map(f => `- ${f}`).join("\n") : "(aucun chiffre national fourni pour ce thème — n'en invente pas)";
+  const figuresBlock = figures.length ? figures.map(f => `- ${f}`).join("\n") : "(aucun — n'écris aucun chiffre et n'en parle pas)";
   const resp = await resilientDeepSeek.createMessage({
     model: "deepseek-chat", max_tokens: 500, system: SYS, sansReflexion: true,
-    messages: [{ role: "user", content: `PROPOSITION : ${text}\n\nCHIFFRES NATIONAUX VÉRIFIÉS (à utiliser uniquement ceux-ci) :\n${figuresBlock}` }],
+    messages: [{ role: "user", content: `CANDIDAT(E) : ${candidat}\nPROPOSITION : ${text}\n\nCHIFFRES NATIONAUX VÉRIFIÉS (à utiliser uniquement ceux-ci) :\n${figuresBlock}` }],
   }, { timeoutMs: 60000, payant: process.argv.includes("--payant") });
   const t = resp.content[0]?.text?.trim();
-  return t && t.length > 30 ? t : null;
+  if (!t || t.length <= 30) return null;
+  if (aUnDefaut(t)) { console.warn(`  ! explication écartée (défaut) : ${t.slice(0, 120)}…`); return null; }
+  return t;
 }
 
 export async function explainProposals() {
@@ -83,10 +101,25 @@ export async function explainProposals() {
   try {
     // NB : subsection est NULL pour la plupart des propositions ; `.neq` exclurait ces NULL (sémantique SQL).
     // On exclut donc explicitement les seules lignes de contexte via `.or(… is.null, … neq)`.
-    const { data, error } = await supabase.from("candidate_proposals")
-      .select("id, text, theme, explanation")
-      .or("subsection.is.null,subsection.neq.__contexte__")
-      .is("explanation", null).limit(BATCH);
+    let q = supabase.from("candidate_proposals")
+      .select("id, text, theme, explanation, candidate_id")
+      .or("subsection.is.null,subsection.neq.__contexte__");
+    let data: any[] | null = null, error: any = null;
+    if (REFAIRE) {
+      // Le serveur renvoie 1 000 lignes au plus par appel : on parcourt toutes les explications.
+      data = [];
+      for (let de = 0; de < 50000; de += 1000) {
+        const r = await supabase.from("candidate_proposals")
+          .select("id, text, theme, explanation, candidate_id")
+          .or("subsection.is.null,subsection.neq.__contexte__")
+          .not("explanation", "is", null).order("id").range(de, de + 999);
+        if (r.error) { error = r.error; break; }
+        data.push(...(r.data || []));
+        if ((r.data || []).length < 1000) break;
+      }
+    } else {
+      ({ data, error } = await q.is("explanation", null).limit(BATCH));
+    }
     if (error) {
       if (/explanation|column .* does not exist/i.test(error.message)) {
         console.log("  ! colonne candidate_proposals.explanation absente — appliquer la migration. Étape ignorée.");
@@ -95,13 +128,22 @@ export async function explainProposals() {
       throw error;
     }
     rows = data || [];
+    if (REFAIRE) rows = rows.filter(r => aUnDefaut(r.explanation || "")).slice(0, BATCH);
   } catch (e: any) { throw e; }
+  const ids = [...new Set(rows.map(r => r.candidate_id).filter(Boolean))];
+  const noms = new Map<string, string>();
+  if (ids.length) {
+    const { data: cs } = await supabase.from("presidential_candidates").select("id, full_name").in("id", ids);
+    for (const c of cs || []) noms.set(c.id, c.full_name);
+  }
 
   console.log(`> ${rows.length} proposition(s) à expliquer (lot ${BATCH}).`);
   let done = 0;
   for (const r of rows) {
     try {
-      const ex = await explainOne(r.text, r.theme);
+      const nom = noms.get(r.candidate_id);
+      if (!nom) { console.warn(`  ! ${r.id}: candidat introuvable, ignorée`); continue; }
+      const ex = await explainOne(r.text, r.theme, nom);
       if (!ex) continue;
       const { error } = await supabase.from("candidate_proposals").update({ explanation: ex }).eq("id", r.id);
       if (error) { console.error(`  ! update ${r.id}: ${error.message}`); continue; }
