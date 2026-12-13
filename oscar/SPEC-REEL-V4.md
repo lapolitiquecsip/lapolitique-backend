@@ -71,6 +71,14 @@ montage ; notre vidéo fait fade ») — DA inchangée (couleurs, polices, desig
   - JAMAIS la télévision (LCP, Public Sénat, BFM…), YouTube d'un média, un réseau social, ni l'Assemblée nationale et
     l'Élysée tant que leurs conditions ne sont pas confirmées. Les minutages : écoute la vidéo (ou le compte rendu officiel)
     et donne debut_s / fin_s à la seconde ; la citation doit être mot pour mot.
+- **12/12 — TOUTE VIDÉO EN LIGNE est acceptée** (décision d'Hippolyte : « reprends des extraits des chaînes YouTube etc. ») :
+  YouTube, Dailymotion, X, Facebook, Instagram, TikTok, Vimeo… sauf médias bannis (Valeurs actuelles, Frontières).
+  Pour ces vidéos : `"source": "<lien de la vidéo>"` + `"citation": "<les mots EXACTS, 4 à 40 mots>"` suffisent (+ `"vers_s"`
+  si tu connais le moment) : le PC d'Hippolyte retrouve la phrase dans les sous-titres, coupe l'extrait à la seconde et
+  cale les sous-titres sur l'orateur ; le reel part au rendu quand l'extrait est prêt (5 à 15 min). Phrase introuvable →
+  tu reçois une tâche pour corriger. **Préférer, dans l'ordre** : la chaîne officielle de la personne ou de son parti, celle
+  d'une institution (Assemblée, Sénat, gouvernement), puis un média ; extraits courts (≤ 12 s), 3 au plus ;
+  credit « Source : <chaîne>, <date> ». Neutralité : même traitement pour chaque camp.
 - **Plan `image`** : `{ "type": "image", "photo": "<URL licence libre>", "credit": "…", "lignes": [...], "voix": "…" }` —
   lieux (hémicycle, ministère, ville), archives, documents publics photographiés (JO, texte de loi, décision).
 - **Chiffres** : affichés à leur valeur définitive (plus de défilement) ; seules les barres s'animent.
