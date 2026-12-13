@@ -42,10 +42,24 @@ jobs:
       #    Propositions/idées de chaque candidat (site officiel du mouvement).
       # Une étape en échec n'annule plus les suivantes (31/10/2026) : le fil des candidats et les positions
       # passaient à la trappe. La tâche reste marquée en échec, l'alerte demeure.
+      # 13/12/2026 : chaque document (page, sous-pages, PDF) de 19 candidats est relu CHAQUE JOUR ; l'IA n'est
+      #    rappelée que si le texte officiel a changé (empreinte), les « ? » des propositions inchangées sont gardés.
       - run: npm run data:sync-candidate-proposals
+        timeout-minutes: 30
+        continue-on-error: true
       # 2bis) Explique chaque proposition (le « ? ») avec chiffres nationaux vérifiés.
       - run: npm run data:explain-proposals
         if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          EXPLAIN_BATCH: "150"
+      # 2ter) Contrôle de TOUS les candidats déclarés (0 €) : programme relu < 8 j, pages des programmes
+      #       repris à la main guettées, parution chez les candidats sans programme, « ? » manquants ou
+      #       défectueux. Écarts → tâche pour Gustave (une fois par semaine et par écart).
+      - run: npx tsx src/scripts/agents/controle-programmes.ts
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        continue-on-error: true
       # 3) Fil d'actualité de chaque candidat : chaque article est lu et contrôlé avant publication.
       - run: npm run automation:presidential-news
         if: ${{ !cancelled() }}

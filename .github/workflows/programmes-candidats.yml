@@ -33,6 +33,13 @@ jobs:
         continue-on-error: true
       - run: npx tsx src/scripts/data/programmes-videos.ts --jours=4
       - run: npx tsx src/scripts/data/explain-proposals.ts --payant
+        env:
+          EXPLAIN_BATCH: "150"
+      # « ? » défectueux (phrases internes au modèle, « le·la candidat·e ») : réécrits par lots (13/12/2026).
+      - run: npx tsx src/scripts/data/explain-proposals.ts --payant --refaire-defauts
+        continue-on-error: true
+        env:
+          EXPLAIN_BATCH: "100"
       # Résumés des vidéos et débats à partir de ce qui y est dit (récap Pro, fiches).
       - run: npx tsx src/scripts/data/resumer-videos.ts --jours=7 --max=12
         continue-on-error: true
