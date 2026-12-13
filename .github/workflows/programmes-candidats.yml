@@ -32,11 +32,13 @@ jobs:
       - run: npx tsx src/scripts/data/retirer-shorts.ts
         continue-on-error: true
       - run: npx tsx src/scripts/data/programmes-videos.ts --jours=4
-      - run: npx tsx src/scripts/data/explain-proposals.ts --payant
+      # Gratuit (Gemini) d'abord, DeepSeek en relais seulement si LLM_SECOURS_PAYANT=1 (13/12/2026 : avec --payant,
+      # chaque « ? » échouait dès que le solde DeepSeek était vide — 368 manquants chez J.-L. Mélenchon).
+      - run: npx tsx src/scripts/data/explain-proposals.ts
         env:
           EXPLAIN_BATCH: "150"
       # « ? » défectueux (phrases internes au modèle, « le·la candidat·e ») : réécrits par lots (13/12/2026).
-      - run: npx tsx src/scripts/data/explain-proposals.ts --payant --refaire-defauts
+      - run: npx tsx src/scripts/data/explain-proposals.ts --refaire-defauts
         continue-on-error: true
         env:
           EXPLAIN_BATCH: "100"
