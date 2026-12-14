@@ -88,7 +88,8 @@ export async function lireFicheSenat(url: string): Promise<FicheSenat | null> {
   }
   // Toutes les commissions citées ; on garde la commission permanente (la commission des affaires
   // européennes s'y ajoute, elle ne la remplace pas). « de l'aménagement » s'écrit sans espace après l'apostrophe.
-  const cs = [...fonctions.matchAll(/(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?(?: g[ée]n[ée]rale?)?)\s+de la (commission (?:(?:des|de la|du)\s|de l['’]).+?)(?=\s+(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?|Questeur|Apparent[ée]e?|Rattach[ée]e?)(?![a-zà-ÿ])|$)/gi)]
+  // La fonction suivante peut commencer par « Premier/Première » (vice-président) ou « Délégué » : elle arrête la commission.
+  const cs = [...fonctions.matchAll(/(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?(?: g[ée]n[ée]rale?)?)\s+de la (commission (?:(?:des|de la|du)\s|de l['’]).+?)(?=\s+(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Premi(?:er|[èe]re)|D[ée]l[ée]gu[ée]e?|Secr[ée]taire|Rapporteure?|Questeur|Apparent[ée]e?|Rattach[ée]e?)(?![a-zà-ÿ])|$)/gi)]
     .map(c => c[1].replace(/^c/, "C").trim());
   const commission = cs.find(c => !/affaires europ[ée]ennes/i.test(c)) ?? cs[0] ?? null;
 
