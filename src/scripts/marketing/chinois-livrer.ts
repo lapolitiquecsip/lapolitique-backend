@@ -9,12 +9,28 @@ import { informer, passage } from "../../lib/qg.js";
  * Appelé par Desktop/motion-lpcs/chinois-lancer.ps1 (tâche Windows du matin), APRÈS 9 h :
  *   --livrer <aujourdhui.json>   { jour, titre, video, whatsapp, legende } → Storage + WhatsApp (vidéo + légende à copier)
  *   --echec "<cause>"            prévient qu'il n'y aura pas de vidéo aujourd'hui (et pourquoi)
+ *   --etape <NN> <etape>         fil de vie (table contenus, 15/12) : ex. « script » quand le rédacteur commence
+ *   --pret <aujourdhui.json>     fil de vie : vidéo montée et contrôlée (étape « pret »)
  * Hippolyte poste à la main sur TikTok à 18 h. Rien de publié automatiquement.
  */
 const AGENT = "tache:pc:chinois-reel";
 const B = supabase.storage.from("publications");
 const pub = (chemin: string) => B.getPublicUrl(chemin).data.publicUrl;
 const jour = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+
+/** Fil de vie du contenu (table contenus, compte « chinois »). Ne bloque jamais la livraison. */
+async function fil(numero: number | null, etape: string, extra: Record<string, unknown> = {}) {
+  const source = numero ? `chinois:jour-${String(numero).padStart(2, "0")}` : `chinois:echec-${jour()}`;
+  const { error } = await supabase.from("contenus").upsert(
+    { compte: "chinois", source, numero, jour: jour(), plateformes: ["tiktok"], etape, ...extra }, { onConflict: "source" });
+  if (error) console.error(`[Chinois] contenus : ${error.message}`);
+}
+const details = (a: any) => ({
+  titre: a.titre || null, format: a.format || null, duree_s: a.duree ? Number(a.duree) : null,
+  sujet: Array.isArray(a.mots) ? a.mots : null,
+  legende: a.legende && existsSync(a.legende) ? readFileSync(a.legende, "utf8").replace(/^\uFEFF/, "").trim() : null,
+  controle: { ok: true, remarques: a.remarques || null, scenes: a.scenes || null },
+});
 
 async function livrer(fichier: string) {
   const a = JSON.parse(readFileSync(fichier, "utf8").replace(/^﻿/, ""));
@@ -42,6 +58,7 @@ async function livrer(fichier: string) {
   });
   // La légende seule, dans son propre message : appui long → Copier.
   await informer({ agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-legende-${jour()}`, texte: legende });
+  await fil(Number(a.jour), "envoye", { ...details(a), fichiers: { video: pub(`${base}/jour-${nn}.mp4`), whatsapp: pub(`${base}/jour-${nn}-whatsapp.mp4`), serveur: a.video } });
   await passage(AGENT, "ok", `Jour ${nn} livré sur WhatsApp.`);
   console.log(`Jour ${nn} livré.`);
 }
@@ -51,9 +68,13 @@ async function echec(cause: string) {
     agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-echec-${jour()}`,
     texte: `🐼 Chinois chaque jour : pas de vidéo prête ce matin.\nCause : ${cause.slice(0, 600)}\nJe réessaie demain ; dis-moi si tu veux que je la relance aujourd'hui.`,
   });
+  await fil(null, "echec", { echec: cause.slice(0, 600) });
   await passage(AGENT, "panne", cause.slice(0, 300));
 }
 
 const i = process.argv.indexOf("--livrer"), e = process.argv.indexOf("--echec");
-(i > 0 ? livrer(process.argv[i + 1]) : e > 0 ? echec(process.argv[e + 1] || "inconnue") : Promise.reject(new Error("--livrer <json> | --echec <cause>")))
+const t = process.argv.indexOf("--etape"), p = process.argv.indexOf("--pret");
+if (t > 0) fil(Number(process.argv[t + 1]), process.argv[t + 2]).then(() => process.exit(0));
+else if (p > 0) { const a = JSON.parse(readFileSync(process.argv[p + 1], "utf8").replace(/^\uFEFF/, "")); fil(Number(a.jour), "pret", details(a)).then(() => process.exit(0)); }
+else (i > 0 ? livrer(process.argv[i + 1]) : e > 0 ? echec(process.argv[e + 1] || "inconnue") : Promise.reject(new Error("--livrer <json> | --echec <cause>")))
   .catch(async err => { console.error(`[Chinois] ${(err as Error).message}`); if (i > 0) await echec(`livraison impossible : ${(err as Error).message}`).catch(() => {}); process.exit(1); });
