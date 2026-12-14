@@ -125,4 +125,7 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(process.exitCode ?? 0)).catch(e => { console.error(String(e?.message ?? e)); process.exit(1); });
+// 14/12/2026 : attendre que stdout soit vidé avant de quitter — sinon, dans un tuyau (« qg en-attente | jq »), Node coupe
+// la sortie à 64 Ko et le JSON reçu est incomplet.
+const quitter = (code: number) => process.stdout.write("", () => process.exit(code));
+main().then(() => quitter(Number(process.exitCode ?? 0))).catch(e => { console.error(String(e?.message ?? e)); quitter(1); });
