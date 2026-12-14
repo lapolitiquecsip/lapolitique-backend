@@ -88,6 +88,9 @@ export const PROGRAMS: Record<string, Programme> = {
     { url: "https://joelcheve.fr/programme/", titre: "Programme 2027-2032 (joelcheve.fr)", type: "page" }] },
   "jean-francois-legendre": { nom: "Jean-François Legendre", docs: [
     { url: "https://www.anousmaintenant.fr/", titre: "Projet du mouvement « À nous maintenant » (4 piliers)", type: "page" }] },
+  // 14/12/2026, accord d'Hippolyte : budget2027.fr (site de Reconquête, « le plan de Sarah Knafo ») compte comme programme de Zemmour.
+  "eric-zemmour": { nom: "Éric Zemmour", docs: [
+    { url: "https://www.budget2027.fr/", titre: "Plan budgétaire de Reconquête présenté par Sarah Knafo (budget2027.fr)", type: "page" }] },
 };
 
 /**
@@ -98,7 +101,6 @@ export const SANS_PROGRAMME: Record<string, { site: string[]; note: string }> = 
   "francois-asselineau": { site: ["https://upr.fr/notre-programme"], note: "« Notre programme présidentiel 2027 sera publié prochainement » (upr.fr)" },
   "xavier-bertrand": { site: ["https://www.nousfrance.fr/"], note: "pages « programme » de Nous France vides" },
   "teddy-riner": { site: ["https://www.riner2027.fr/"], note: "site de campagne sans programme" },
-  "eric-zemmour": { site: ["https://www.parti-reconquete.fr/"], note: "budget2027.fr est présenté comme « le plan de Sarah Knafo », pas comme le programme du candidat" },
   "mira-markovic": { site: ["https://parti-animaliste.fr/programme"], note: "seuls les programmes 2022 et européen 2024 sont en ligne" },
   "augustin-billetdoux": { site: ["https://billetdoux2027.fr/"], note: "site sans programme" },
   "selma-labib": { site: ["https://npa-revolutionnaires.org/"], note: "pas de programme publié" },
