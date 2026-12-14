@@ -5,6 +5,9 @@ import { igGet } from "../../lib/instagram.js";
 import { informer, passage } from "../../lib/qg.js";
 import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib/social/lecteurs.js";
 
+/** Coupe un texte sans casser un emoji (une moitié d'emoji = JSON refusé par Supabase, « Empty or invalid json », 14/12/2026). */
+const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n).join("");
+
 /**
  * L'ANALYSTE (14/12/2026, demande d'Hippolyte) — « je ne dois pas voir plein de données : seulement le résultat de
  * l'analyse, avec des recommandations sur notre stratégie de croissance ». Remplace, pour la lecture d'Hippolyte,
@@ -161,7 +164,7 @@ async function rangerPost(projet: Projet, plateforme: "instagram" | "tiktok", p:
   // Un point par passage les 72 premières heures (courbe de démarrage), puis un par jour.
   const ajouter = !der || p.point.age_h < 72 || p.point.age_h - der.age_h >= 20;
   const { error } = await supabase.from("iris_nos_posts").upsert({
-    projet, plateforme, post_id: p.post_id, url: p.url, publie_le: p.publie_le, format: p.format, legende: p.legende.slice(0, 2200),
+    projet, plateforme, post_id: p.post_id, url: p.url, publie_le: p.publie_le, format: p.format, legende: couper(p.legende, 2200),
     duree_s: p.duree_s, miniature: p.miniature, dernier: p.point, serie: ajouter ? [...serie, p.point].slice(-150) : serie, maj_le: new Date().toISOString(),
   }, { onConflict: "plateforme,post_id" });
   if (error) throw new Error(`iris_nos_posts : ${error.message}`);
@@ -222,7 +225,7 @@ async function enregistrerConcurrent(c: Concurrent, lu: CompteLu, jour: string):
     const inst = { vues: p.vues, likes: p.likes, commentaires: p.commentaires, partages: p.partages, enregistrements: p.enregistrements, age_h: Math.round(age_h * 10) / 10, le: new Date().toISOString(), vitesse: null };
     return {
       plateforme: c.plateforme, post_id: p.post_id, compte: c.id, url: p.url, publie_le: p.publie_le, format: p.format,
-      legende: p.legende.slice(0, 4000), hashtags: p.hashtags.slice(0, 40), duree_s: p.duree_s, miniature: p.miniature,
+      legende: couper(p.legende, 4000), hashtags: p.hashtags.slice(0, 40), duree_s: p.duree_s, miniature: p.miniature,
       dernier: inst, precedent: ancien?.dernier ?? null, par_tranche: { ...(ancien?.par_tranche ?? {}), [tranche(age_h)]: inst },
     };
   });
@@ -302,7 +305,7 @@ async function demarrages(projet: Projet): Promise<number> {
     const x = reference && vues != null ? vues / reference : null;
     const verdict = x == null ? null : x >= 1.3 ? "au-dessus" : x <= 0.75 ? "en dessous" : "dans la norme";
     const reseau = p.plateforme === "tiktok" ? "TikTok" : "Instagram";
-    const titre = (p.legende || "").split("\n")[0].slice(0, 90) || `Post ${reseau}`;
+    const titre = couper((p.legende || "").split("\n")[0], 90) || `Post ${reseau}`;
     const ligneChiffres = x == null
       ? `${nombre(vues)} vues en ${Math.round(age)} h (pas encore assez de posts pour comparer)`
       : `${nombre(vues)} vues en ${Math.round(age)} h, soit ×${x.toFixed(1).replace(".", ",")} notre normale au même âge (${nombre(Math.round(reference!))})`;
@@ -324,7 +327,7 @@ async function planifier(projet: Projet): Promise<string[]> {
   for (const p of await nosPosts(projet, 5)) {
     if (n >= 2) break;
     if (Number(p.dernier?.age_h ?? 0) < 22) continue;
-    if (await confier(projet, "post", p.post_id, `« ${(p.legende || "").split("\n")[0].slice(0, 80)} » (${p.plateforme})`)) { faits.push(`post ${p.post_id}`); n++; }
+    if (await confier(projet, "post", p.post_id, `« ${couper((p.legende || "").split("\n")[0], 80)} » (${p.plateforme})`)) { faits.push(`post ${p.post_id}`); n++; }
   }
   const h = paris();
   // 2. Concurrents : chaque matin dès 8 h (relevé fait), s'il y en a.
@@ -351,7 +354,7 @@ async function releve() {
     resume.push(`${projet} : ${nous.lus} posts relus (${nous.nouveaux} nouveaux), ${conc.lus} concurrents, ${dem} départ(s), confié : ${conf.join(", ") || "rien"}${nous.erreurs.length ? ` — ${nous.erreurs.join(" ; ")}` : ""} (${(nous.usd + conc.usd).toFixed(4)} $)`);
   }
   console.log(resume.join("\n"));
-  await passage(AGENT, "ok", resume.join(" | ").slice(0, 500));
+  await passage(AGENT, "ok", couper(resume.join(" | "), 500));
 }
 
 /* ─────────────────────────────── Le dossier pré-calculé ─────────────────────────────── */
@@ -363,7 +366,7 @@ function chiffresPost(p: any, normales: { v24: number | null; v72: number | null
   return {
     post_id: p.post_id, plateforme: p.plateforme, url: p.url, format: p.format,
     publie: `${t.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "short" })} à ${t.getHours()} h ${String(t.getMinutes()).padStart(2, "0")}`,
-    age_h: Math.round(Number(d.age_h ?? 0)), duree_s: p.duree_s, legende: (p.legende || "").slice(0, 400),
+    age_h: Math.round(Number(d.age_h ?? 0)), duree_s: p.duree_s, legende: couper(p.legende, 400),
     vues: d.vues, vues_24h: v24, vues_72h: v72,
     x_normale_24h: v24 && normales.v24 ? arrondi(v24 / normales.v24, 2) : null,
     x_normale_72h: v72 && normales.v72 ? arrondi(v72 / normales.v72, 2) : null,
@@ -420,7 +423,7 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
       url: p.url, publie: String(p.publie_le).slice(0, 10), vues: p.dernier?.vues, x_sa_normale: med && p.dernier?.vues ? arrondi(p.dernier.vues / med, 1) : null,
       partages_pour_mille: pourMille(p.dernier?.partages, p.dernier?.vues), commentaires_pour_mille: pourMille(p.dernier?.commentaires, p.dernier?.vues),
       enregistrements_pour_mille: pourMille(p.dernier?.enregistrements, p.dernier?.vues), duree_s: p.duree_s,
-      accroche: String(p.legende || "").split("\n")[0].slice(0, 140), legende: String(p.legende || "").slice(0, 300),
+      accroche: couper(String(p.legende || "").split("\n")[0], 140), legende: couper(p.legende, 300),
     });
     return {
       compte: `@${c.pseudo}`, plateforme: c.plateforme, nom: c.nom, abonnes: c.abonnes,
@@ -485,7 +488,7 @@ async function enregistrer(fichier: string) {
   if (whatsapp.split("\n").length > 7 || whatsapp.length > 900) throw new Error("whatsapp trop long : 5 lignes, 700 signes au plus");
   const cible = String(a.cible ?? (a.sorte === "semaine" ? semaineISO() : a.sorte === "concurrents" ? aujourdhui() : ""));
   const { error } = await supabase.from("analyste_notes").upsert({
-    projet, sorte: a.sorte, cible, titre: String(a.titre).slice(0, 160), resume: String(a.resume).slice(0, 600), verdict: a.verdict ?? null,
+    projet, sorte: a.sorte, cible, titre: couper(a.titre, 160), resume: couper(a.resume, 600), verdict: a.verdict ?? null,
     recommandations: recos.slice(0, 8), details: { points: a.points ?? [], concurrents: a.concurrents ?? [], suivi: a.suivi ?? [] }, whatsapp: whatsapp || null,
     cree_le: new Date().toISOString(),
   }, { onConflict: "projet,sorte,cible" });
