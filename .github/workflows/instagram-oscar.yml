@@ -23,6 +23,7 @@ permissions:
   contents: read
 jobs:
   monter:
+    if: false  # 14/12/2026 : montage des reels LPCS EN PAUSE (demande d'Hippolyte). Retirer cette ligne pour relancer.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

@@ -18,7 +18,9 @@ import { disponible, noter, type Poste } from "./budget-claude.js";
  */
 export type ResultatTreg = { ok: true; sortie: any; usd: number } | { ok: false; raison: string; usd: number };
 
-export const tregActif = () => !!process.env.TREG_TOKEN;
+/** 14/12/2026 : Treg EN PAUSE (demande d Hippolyte) : aucun appel payant, chaque appelant passe à son secours. Remettre false pour relancer. */
+export const TREG_EN_PAUSE = true;
+export const tregActif = () => !TREG_EN_PAUSE && !!process.env.TREG_TOKEN;
 const GET = /^(scrapecreators|tikhub)\./;
 
 let depenseOperation = 0;
