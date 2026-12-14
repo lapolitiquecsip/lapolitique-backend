@@ -218,7 +218,44 @@ async function educationObservations(): Promise<Map<string, Observation>> {
   return observations;
 }
 
-async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>, eurostat: Map<string, Observation>, education: Map<string, Observation>) {
+const electricityCodes = ["ene_nucleaire", "ene_renouvelable", "ene_fossile", "ene_co2"];
+
+async function electricityObservations(): Promise<Map<string, Observation>> {
+  const endpoint = "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-cons-def/records";
+  async function records<T>(params: Record<string, string>): Promise<T[]> {
+    const response = await fetch(`${endpoint}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json() as { results: T[] };
+    return data.results;
+  }
+
+  const [last] = await records<{ date_heure: string }>({
+    select: "date_heure",
+    where: "nucleaire is not null",
+    order_by: "date_heure desc",
+    limit: "1",
+  });
+  const period = last?.date_heure.slice(0, 10);
+  const end = Date.parse(period ?? "");
+  if (!Number.isFinite(end)) throw new Error("date de fin indisponible");
+  const start = new Date(end - 365 * 24 * hourMs).toISOString().slice(0, 10);
+  const fields = ["nucleaire", "eolien", "solaire", "hydraulique", "bioenergies", "gaz", "charbon", "fioul"] as const;
+  const [mix] = await records<Record<typeof fields[number] | "co2", number>>({
+    select: [...fields.map(field => `sum(${field}) as ${field}`), "avg(taux_co2) as co2"].join(","),
+    where: `date_heure >= date'${start}'`,
+  });
+  if (!mix || ![...fields.map(field => mix[field]), mix.co2].every(Number.isFinite)) {
+    throw new Error("agrégat incomplet");
+  }
+  const total = fields.reduce((sum, field) => sum + mix[field], 0);
+  if (total <= 0) throw new Error("production totale invalide");
+  const renewable = mix.eolien + mix.solaire + mix.hydraulique + mix.bioenergies;
+  const fossil = mix.gaz + mix.charbon + mix.fioul;
+  const values = [mix.nucleaire / total * 100, renewable / total * 100, fossil / total * 100, mix.co2];
+  return new Map(electricityCodes.map((code, index) => [code, { period, value: Number(values[index].toFixed(1)) }]));
+}
+
+async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>, eurostat: Map<string, Observation>, education: Map<string, Observation>, electricity: Map<string, Observation>) {
   const { data: rows, error } = await db.from("indicators")
     .select("code,label,value,unit,period,source,updated_at")
     .order("code");
@@ -228,7 +265,7 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
   }
   const present = new Set(rows.map(row => row.code));
   const eurostatCodes = new Set([...Object.keys(eurostatSeries), foreignBornCode]);
-  const expectedCodes = new Set([...Object.keys(series), ...eurostatCodes, ...educationCodes]);
+  const expectedCodes = new Set([...Object.keys(series), ...eurostatCodes, ...educationCodes, ...electricityCodes]);
   const pending = rows.filter(row => !expectedCodes.has(row.code)).length;
   console.log(`indicators — ${rows.length} lignes visibles, ${pending} sans comparaison automatique`);
   for (const code of expectedCodes) {
@@ -236,8 +273,8 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
   }
   for (const row of rows) {
     const id = Object.hasOwn(series, row.code) ? series[row.code as keyof typeof series] : undefined;
-    const provider = id ? "INSEE" : eurostatCodes.has(row.code) ? "Eurostat" : educationCodes.has(row.code) ? "DEPP" : null;
-    const source = id ? official.get(id) : eurostat.get(row.code) ?? education.get(row.code);
+    const provider = id ? "INSEE" : eurostatCodes.has(row.code) ? "Eurostat" : educationCodes.has(row.code) ? "DEPP" : electricityCodes.includes(row.code) ? "RTE (ODRE)" : null;
+    const source = id ? official.get(id) : eurostat.get(row.code) ?? education.get(row.code) ?? electricity.get(row.code);
     const label = `indicators.${row.code} (${indicatorsWorkflow})`;
     const detail = `${label} — ${row.label} : ${row.value} ${row.unit} (${row.period}), ${row.source}`;
     if (!provider) {
@@ -300,7 +337,11 @@ async function main() {
     return new Map<string, Observation>();
   });
   const depp = educationObservations();
-  const [official, eurostat, education] = await Promise.all([insee, eurostatObservations(), depp]);
+  const rte = electricityObservations().catch((error: Error) => {
+    warn(`RTE (ODRE) — lecture indisponible (${error.message})`);
+    return new Map<string, Observation>();
+  });
+  const [official, eurostat, education, electricity] = await Promise.all([insee, eurostatObservations(), depp, rte]);
   for (const [code, observation] of education) {
     console.log(`indicators.${code} — DEPP : ${observation.value} (${observation.period})`);
   }
@@ -318,7 +359,7 @@ async function main() {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(15_000) }) },
   });
-  await Promise.all([auditIndicators(db, official, eurostat, education), auditSocialHousing(db), ...checks.map(check => auditTable(db, check))]);
+  await Promise.all([auditIndicators(db, official, eurostat, education, electricity), auditSocialHousing(db), ...checks.map(check => auditTable(db, check))]);
 }
 
 main().then(() => { if (alert) process.exitCode = 1; }).catch(() => {
