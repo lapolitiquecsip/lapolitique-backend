@@ -20,7 +20,7 @@ export const BUDGET_MOIS = Number(process.env.CLAUDE_BUDGET_MOIS || 20);
 // rédaction des posts par Basile (≈ 0,02-0,04 $ le post, une vingtaine par mois).
 // Veille (02/12/2026, Iris 2.0 ; porté à 2 $ le 08/12 pour Iris 3, la chasse aux formats, accord d'Hippolyte) : 1 $ par mois AU PLUS, décision d'Hippolyte — lecture des comptes
 // TikTok et LinkedIn suivis (Treg) ; Instagram passe par l'API officielle, gratuite.
-export const PARTS = { executif: 0.42, digest: 0.50, programmes: 0.05, treg: 0.35, niches: 0.05, reseaux: 0.10, veille: 0.10 } as const;   // 8,40 $ · 10 $ · 1 $ · 7 $ · 1 $ · 2 $ · 2 $
+export const PARTS = { executif: 0.42, digest: 0.50, programmes: 0.05, treg: 0.35, niches: 0.05, reseaux: 0.10, veille: 0.10, analyste: 0.025 } as const;   // analyste (14/12) : 0,50 $ (Treg : concurrents et nos comptes)   // 8,40 $ · 10 $ · 1 $ · 7 $ · 1 $ · 2 $ · 2 $
 // Treg (lecture des pages web, recherche presse, sous-titres : lib/treg.ts ; remplace Agentik le
 // 02/12/2026) n'est pas de l'IA mais se paie aussi : sa part de 7 $ s'ajoute au journal. Les parts se recoupent (somme > 100 %) : c'est le plafond
 // global BUDGET_MOIS qui tranche, dans `disponible`.
