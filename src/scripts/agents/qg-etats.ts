@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
-import { informer } from "../../lib/qg.js";
+import { informer, passage } from "../../lib/qg.js";
 import { ecartMax, passagesPrevus, planningClair } from "../../lib/planning-cron.js";
 
 /**
@@ -196,6 +196,8 @@ async function main() {
     await informer({ agent: "sante", equipe: "direction", texte: lignesMsg.join("\n"), cle: `sante-${new Date().toISOString().slice(0, 16)}` });
   }
   console.log(`[santé] ${n} tâches GitHub, ${nPg} pg_cron ; ${enCours} problèmes en cours (${nouveaux.length} nouveaux, ${regles.length} réglés).`);
+  // Son propre passage (14/12/2026) : le garde du garde (pg_cron sante_garde) surveille « releve:sante ».
+  await passage("releve:sante", "ok", `${n} tâches GitHub, ${nPg} pg_cron ; ${enCours} problème${enCours > 1 ? "s" : ""} en cours`);
 }
 
 main().then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });
