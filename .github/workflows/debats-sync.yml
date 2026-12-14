@@ -3,8 +3,10 @@ name: Débats en séance et questions au Gouvernement (Assemblée)
 # séance ») et surveillée par leurs veilles. L'Assemblée publie ses comptes rendus vers 3 h UTC :
 # seules les séances nouvelles ou modifiées sont relues. Gratuit, sans IA.
 on:
-  schedule:
-    - cron: '20 5 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '20 5 * * *'
   workflow_dispatch:
   push:
     branches: [main]

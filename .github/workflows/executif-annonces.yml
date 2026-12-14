@@ -1,9 +1,11 @@
 name: Annonces du gouvernement (page Exécutif)
 on:
-  schedule:
-    # Six passages par jour, tous en heures creuses DeepSeek (tarif moitié prix : hors 01h-04h et
-    # 06h-10h UTC en semaine) : collecte, tri, analyse des nouvelles annonces.
-    - cron: '20 5,10,13,16,19,22 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # Six passages par jour, tous en heures creuses DeepSeek (tarif moitié prix : hors 01h-04h et
+  # 06h-10h UTC en semaine) : collecte, tri, analyse des nouvelles annonces.
+  # lanceur: '20 5,13,19,22 * * *'  (plafond IA du 14/12/2026 ; avant : '20 5,10,13,16,19,22 * * *')
   workflow_dispatch:
 concurrency:
   group: executif-annonces

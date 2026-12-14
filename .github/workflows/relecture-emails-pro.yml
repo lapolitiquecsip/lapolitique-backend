@@ -4,8 +4,10 @@ name: Relecture des e-mails Pro (Edgar)
 # sont confiés à Edgar (rédacteur en chef, Claude) : véracité fait par fait, intérêt pour CE membre, valeur ajoutée,
 # propositions d'amélioration. Le script ne fait que lire (Resend + profils) et déposer une tâche : 0 €, aucune IA ici.
 on:
-  schedule:
-    - cron: "45 6 * * *"   # 07 h 45 à Paris, après les récapitulatifs du soir et de la nuit
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '45 6 * * *'   # 07 h 45 à Paris, après les récapitulatifs du soir et de la nuit
   workflow_dispatch:
 
 concurrency:

@@ -1,10 +1,12 @@
 name: Content feed (média)
 on:
-  schedule:
-    # En journée, après 07:00 UTC (remise à zéro du quota Gemini gratuit). Le soir, ce
-    # passage « réussissait » sans rien publier : quota déjà vidé par les autres tâches,
-    # le fil d'accueil ne recevait plus que 1 à 15 articles par jour.
-    - cron: '23 9,13,17 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # En journée, après 07:00 UTC (remise à zéro du quota Gemini gratuit). Le soir, ce
+  # passage « réussissait » sans rien publier : quota déjà vidé par les autres tâches,
+  # le fil d'accueil ne recevait plus que 1 à 15 articles par jour.
+  # lanceur: '23 9,13,17 * * *'
   workflow_dispatch:
 concurrency:
   group: content-sync

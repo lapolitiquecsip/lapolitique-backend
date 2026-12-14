@@ -1,8 +1,10 @@
 name: Eurodéputés (Parlement européen)
 on:
-  schedule:
-    - cron: '25 12 * * 4'   # hebdo (jeudi 12h25 UTC, heures creuses) : votes + liste
-    - cron: '45 12 7 * *'   # mensuel (le 7, 12h45 UTC, heures creuses) : bios des nouveaux
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '25 12 * * 4'   # hebdo (jeudi 12h25 UTC, heures creuses) : votes + liste
+  # lanceur: '45 12 7 * *'   # mensuel (le 7, 12h45 UTC, heures creuses) : bios des nouveaux
   workflow_dispatch:
 concurrency:
   group: europe-sync

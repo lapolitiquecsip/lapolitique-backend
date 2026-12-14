@@ -1,10 +1,12 @@
 name: Sénateurs — groupes, commissions et bios
 on:
-  schedule:
-    # Tous les jours, juste après la remise à zéro du quota IA gratuit (07:00 UTC) :
-    # le passage hebdomadaire du dimanche soir trouvait le quota vide et n'écrivait rien.
-    # Sans bio à faire, le passage se limite à relire les fiches senat.fr.
-    - cron: '10 7 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # Tous les jours, juste après la remise à zéro du quota IA gratuit (07:00 UTC) :
+  # le passage hebdomadaire du dimanche soir trouvait le quota vide et n'écrivait rien.
+  # Sans bio à faire, le passage se limite à relire les fiches senat.fr.
+  # lanceur: '10 7 * * *'
   workflow_dispatch:
     inputs:
       force:

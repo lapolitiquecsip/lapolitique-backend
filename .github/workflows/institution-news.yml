@@ -1,7 +1,9 @@
 name: Institution news feed (#4)
 on:
-  schedule:
-    - cron: '13 18 * * *'   # chaque jour ~20h13 Paris (heures creuses DeepSeek)
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '13 18 * * *'   # chaque jour ~20h13 Paris (heures creuses DeepSeek)
   workflow_dispatch:
 concurrency:
   group: institution-news

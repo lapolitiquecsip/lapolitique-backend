@@ -1,12 +1,14 @@
 name: Legislative data sync
 
 on:
-  schedule:
-    # Horaire (et non toutes les 30 min) : le pipeline enchaîne ~14 étapes dont 4 lourdes en IA
-    # (résumés scrutins/auditions, titres, impact citoyen). 30 min ne suffisaient pas → le job
-    # était annulé (timeout) avant la queue (titres d'affichage, reconcile, navette), et l'IA
-    # tournait 48×/j. Horaire = toutes les étapes finissent et coût IA divisé par 2.
-    - cron: "7 * * * *"
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # Horaire (et non toutes les 30 min) : le pipeline enchaîne ~14 étapes dont 4 lourdes en IA
+  # (résumés scrutins/auditions, titres, impact citoyen). 30 min ne suffisaient pas → le job
+  # était annulé (timeout) avant la queue (titres d'affichage, reconcile, navette), et l'IA
+  # tournait 48×/j. Horaire = toutes les étapes finissent et coût IA divisé par 2.
+  # lanceur: '7 5,11,15,19 * * *'  (plafond IA du 14/12/2026 ; avant : '7 * * * *')
   workflow_dispatch:
 
 concurrency:

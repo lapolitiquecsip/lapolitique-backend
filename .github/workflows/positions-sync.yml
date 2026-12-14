@@ -1,7 +1,9 @@
 name: Positions déclaratives des élus (#3.2)
 on:
-  schedule:
-    - cron: '40 23 * * 0'   # chaque dimanche ~01h40 Paris (hebdo, heures creuses DeepSeek)
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '40 23 * * 0'   # chaque dimanche ~01h40 Paris (hebdo, heures creuses DeepSeek)
   workflow_dispatch:
   # Relance dès que ces relevés changent, sans attendre le dimanche suivant.
   push:

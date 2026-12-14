@@ -12,12 +12,14 @@ name: Cycles d'agents (programmes, auditions)
 # comptes rendus de commission, analyses) tournent comme avant, sans modification.
 # Voir docs/agents-cycles.md.
 on:
-  schedule:
-    # 07h20 UTC : juste après la remise à zéro du quota gratuit du modèle (07h00), avant
-    # les tâches de la matinée qui le consomment. Le rédacteur n'a besoin que de peu d'appels.
-    - cron: '20 7 * * *'
-    # 16h40 UTC : second passage des veilleurs, pour une parution de la journée.
-    - cron: '40 16 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # 07h20 UTC : juste après la remise à zéro du quota gratuit du modèle (07h00), avant
+  # les tâches de la matinée qui le consomment. Le rédacteur n'a besoin que de peu d'appels.
+  # lanceur: '20 7 * * *'
+  # 16h40 UTC : second passage des veilleurs, pour une parution de la journée.
+  # lanceur: '40 16 * * *'
   workflow_dispatch:
 concurrency:
   group: agents-cycles

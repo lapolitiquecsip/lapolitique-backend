@@ -1,7 +1,9 @@
 name: Finances des régions (OFGL)
 on:
-  schedule:
-    - cron: '30 4 1 * *'   # mensuel, le 1er du mois
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '30 4 1 * *'   # mensuel, le 1er du mois
   workflow_dispatch:
 concurrency:
   group: regions-finances-sync

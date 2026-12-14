@@ -2,8 +2,10 @@ name: Revue hebdomadaire des élus (sources officielles)
 # Sénat, Assemblée nationale, Parlement européen, répertoire des maires : fonctions à jour, journal
 # des changements, biographies démenties corrigées. Gratuit et sans IA. Le lundi, après les relevés du week-end.
 on:
-  schedule:
-    - cron: '50 7 * * 1'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '50 7 * * 1'
   workflow_dispatch:
   # Relance dès que la revue change : la planification GitHub a parfois plusieurs heures de retard.
   push:

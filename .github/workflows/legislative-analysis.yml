@@ -1,7 +1,9 @@
 name: Legislative analyses
 on:
-  schedule:
-    - cron: '17 0,17,18,19,20,21,22,23 * * *'   # horaire, uniquement en heures creuses DeepSeek (16h30-00h30 UTC)
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '17 0,17,19,21 * * *'   # horaire, uniquement en heures creuses DeepSeek (16h30-00h30 UTC)  (plafond IA du 14/12/2026 ; avant : '17 0,17,18,19,20,21,22,23 * * *')
   workflow_dispatch:
     inputs:
       mode:

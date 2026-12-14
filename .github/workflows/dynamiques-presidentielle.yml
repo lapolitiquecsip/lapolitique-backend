@@ -1,9 +1,11 @@
 name: Présidentielle — sondages, veille presse, temps de parole
 on:
-  schedule:
-    # Sondages (Wikipédia) et panel presse : toutes les deux heures. Sans IA, donc
-    # sans dépendre du quota gratuit.
-    - cron: '25 */2 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # Sondages (Wikipédia) et panel presse : toutes les deux heures. Sans IA, donc
+  # sans dépendre du quota gratuit.
+  # lanceur: '25 */2 * * *'
   workflow_dispatch:
 concurrency:
   group: dynamiques-presidentielle

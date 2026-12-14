@@ -56,7 +56,8 @@ async function etatGithub(depot: string, fichier: string) {
 async function planningGithub(depot: string, fichier: string) {
   const wf = await gh(`https://api.github.com/repos/${DEPOTS[depot]}/actions/workflows/${encodeURIComponent(fichier)}`);
   const yml: string | null = await gh(`https://api.github.com/repos/${DEPOTS[depot]}/contents/.github/workflows/${encodeURIComponent(fichier)}`, true);
-  const crons = yml ? [...yml.matchAll(/^\s*-\s*cron:\s*['"]([^'"]+)['"]/gm)].map(m => m[1]) : [];
+  // Horaires : `- cron:` (GitHub) ou, depuis le 14/12/2026, `# lanceur: '…'` (lancés par le serveur, lpcs-serveur/lanceur.py).
+  const crons = yml ? [...yml.matchAll(/^\s*(?:-\s*cron|#\s*lanceur):\s*['"]([^'"]+)['"]/gm)].map(m => m[1]) : [];
   const prevus = crons.length ? passagesPrevus(crons) : [];
   const ecart = ecartMax(prevus);
   return {

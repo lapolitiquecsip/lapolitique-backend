@@ -1,7 +1,9 @@
 name: Fiches partis (datan + enrichissement)
 on:
-  schedule:
-    - cron: '25 22 * * *'   # chaque jour ~00h25 Paris (heures creuses DeepSeek)
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '25 22 * * *'   # chaque jour ~00h25 Paris (heures creuses DeepSeek)
   workflow_dispatch:
 concurrency:
   group: parties-sync

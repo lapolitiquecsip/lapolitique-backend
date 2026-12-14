@@ -6,13 +6,15 @@ name: Auditions sans compte rendu (transcription)
 # ICI : c'est ce dépôt qui détient la clé de transcription (secret GROQ_API_KEY) et le journal
 # des cycles. Le dépôt du site est public, il se récupère sans jeton.
 on:
-  schedule:
-    # Quatre passages par jour : le service de transcription gratuit accorde deux heures
-    # d'enregistrement par heure, soit une à deux auditions par passage.
-    - cron: '50 7 * * *'
-    - cron: '50 11 * * *'
-    - cron: '50 15 * * *'
-    - cron: '50 19 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # Quatre passages par jour : le service de transcription gratuit accorde deux heures
+  # d'enregistrement par heure, soit une à deux auditions par passage.
+  # lanceur: '50 7 * * *'
+  # lanceur: '50 11 * * *'
+  # lanceur: '50 15 * * *'
+  # lanceur: '50 19 * * *'
   # Un passage dès que ce fichier change : les déclenchements programmés de GitHub sautent
   # parfois des journées entières (aucun passage le 09/11 avant 16 h UTC).
   push:

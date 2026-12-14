@@ -1,10 +1,12 @@
 name: Commune news feed (#1)
 on:
-  schedule:
-    # 7 h 20 UTC, juste après la remise à zéro du quota Gemini gratuit (minuit, heure
-    # du Pacifique). Le soir, les autres tâches d'IA l'ont déjà vidé : de mi-septembre
-    # au 29, ce fil ne recevait presque plus rien.
-    - cron: '20 7 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # 7 h 20 UTC, juste après la remise à zéro du quota Gemini gratuit (minuit, heure
+  # du Pacifique). Le soir, les autres tâches d'IA l'ont déjà vidé : de mi-septembre
+  # au 29, ce fil ne recevait presque plus rien.
+  # lanceur: '20 7 * * *'
   workflow_dispatch:
 concurrency:
   group: commune-news

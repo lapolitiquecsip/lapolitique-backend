@@ -2,8 +2,10 @@ name: Amendements de séance (export officiel AN)
 # Eliasse oublie un examen dès qu'il est terminé : l'export officiel complète la table, attribue
 # le vote aux amendements identiques, puis on relie aux scrutins de la nuit (votes-sync, 22:20 UTC).
 on:
-  schedule:
-    - cron: '15 1 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '15 1 * * *'
   workflow_dispatch:
 concurrency:
   group: amendements-an

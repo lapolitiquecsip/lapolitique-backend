@@ -1,7 +1,9 @@
 name: Local finances (communes & départements)
 on:
-  schedule:
-    - cron: '40 3 * * 3'   # hebdo, hors heures de pointe (mer. 03h40 UTC)
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '40 3 * * 3'   # hebdo, hors heures de pointe (mer. 03h40 UTC)
   workflow_dispatch:
 concurrency:
   group: commune-finances-sync

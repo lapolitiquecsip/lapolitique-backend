@@ -1,11 +1,13 @@
 name: Veille des controverses
 on:
-  schedule:
-    # Personnalités de premier plan (candidats, gouvernement, eurodéputés) : toutes les
-    # 3 heures en journée, après la remise à zéro du quota Gemini gratuit (07:00 UTC).
-    - cron: '15 10,13,16,19,22 * * *'
-    # Tous les élus (députés, sénateurs, départements, grandes villes) : une fois par jour.
-    - cron: '15 7 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # Personnalités de premier plan (candidats, gouvernement, eurodéputés) : toutes les
+  # 3 heures en journée, après la remise à zéro du quota Gemini gratuit (07:00 UTC).
+  # lanceur: '15 10,16,22 * * *'  (plafond IA du 14/12/2026 ; avant : '15 10,13,16,19,22 * * *')
+  # Tous les élus (députés, sénateurs, départements, grandes villes) : une fois par jour.
+  # lanceur: '15 7 * * *'
   workflow_dispatch:
     inputs:
       perimetre:

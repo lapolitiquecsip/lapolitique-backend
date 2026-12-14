@@ -3,10 +3,12 @@ name: Instagram — production (Noémie, Basile, Rose)
 # (Gemini gratuit, quota remis à zéro à 8 h). Toutes les 15 min, 8 h-21 h : refait les posts « ✏️ »
 # et publie ceux validés « ✅ » à l'heure de leur créneau. Voir src/scripts/marketing/instagram-production.ts.
 on:
-  schedule:
-    # 14/12/2026 : préparation des carrousels du jour EN PAUSE (Hippolyte les fait avec ChatGPT). Remettre la ligne pour relancer.
-    # - cron: '10 7 * * *'
-    - cron: '*/15 7-20 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # 14/12/2026 : préparation des carrousels du jour EN PAUSE (Hippolyte les fait avec ChatGPT). Remettre la ligne pour relancer.
+  # - cron: '10 7 * * *'
+  # lanceur: '5 7,10,13,16,19 * * *'  (plafond IA du 14/12/2026 ; avant : '*/15 7-20 * * *')
   workflow_dispatch:
     inputs:
       mode:

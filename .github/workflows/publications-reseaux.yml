@@ -2,9 +2,11 @@ name: Publications Instagram et LinkedIn
 # Le matin : prépare le post du jour dans Notion (statut « À valider »).
 # Toutes les heures en journée : publie uniquement ce qui a été passé à « Validé » à la main.
 on:
-  schedule:
-    - cron: '30 7 * * *'
-    - cron: '5 8-19 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '30 7 * * *'
+  # lanceur: '5 8-19 * * *'
   workflow_dispatch:
     inputs:
       verifier:

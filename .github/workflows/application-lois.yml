@@ -2,8 +2,10 @@ name: Application des lois (décrets, Pro)
 # Baromètre de l'Assemblée nationale, mis à jour vers 05:00 UTC : décrets parus, échéances,
 # puis alertes aux membres Pro qui suivent une loi.
 on:
-  schedule:
-    - cron: '35 6 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '35 6 * * *'
   workflow_dispatch:
   # Relance dès que le relevé ou les alertes changent : la planification GitHub a parfois plusieurs heures de retard.
   push:
