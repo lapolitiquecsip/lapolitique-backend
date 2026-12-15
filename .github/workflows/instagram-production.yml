@@ -8,7 +8,7 @@ on:
   # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
   # 14/12/2026 : préparation des carrousels du jour EN PAUSE (Hippolyte les fait avec ChatGPT). Remettre la ligne pour relancer.
   # - cron: '10 7 * * *'
-  # lanceur: '5 7,10,13,16,19 * * *'  (plafond IA du 14/12/2026 ; avant : '*/15 7-20 * * *')
+  # lanceur: '5 8,10,13,16,19 * * *'  (plafond IA du 14/12/2026 ; avant : '*/15 7-20 * * *')
   workflow_dispatch:
     inputs:
       mode:

@@ -11,7 +11,7 @@ on:
   # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
   # Quatre passages par jour : le service de transcription gratuit accorde deux heures
   # d'enregistrement par heure, soit une à deux auditions par passage.
-  # lanceur: '50 7 * * *'
+  # lanceur: '50 8 * * *'
   # lanceur: '50 11 * * *'
   # lanceur: '50 15 * * *'
   # lanceur: '50 19 * * *'

@@ -6,7 +6,7 @@ on:
   # 7 h 20 UTC, juste après la remise à zéro du quota Gemini gratuit (minuit, heure
   # du Pacifique). Le soir, les autres tâches d'IA l'ont déjà vidé : de mi-septembre
   # au 29, ce fil ne recevait presque plus rien.
-  # lanceur: '20 7 * * *'
+  # lanceur: '20 8 * * *'
   workflow_dispatch:
 concurrency:
   group: commune-news

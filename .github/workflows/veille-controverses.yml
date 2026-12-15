@@ -7,7 +7,7 @@ on:
   # 3 heures en journée, après la remise à zéro du quota Gemini gratuit (07:00 UTC).
   # lanceur: '15 10,16,22 * * *'  (plafond IA du 14/12/2026 ; avant : '15 10,13,16,19,22 * * *')
   # Tous les élus (députés, sénateurs, départements, grandes villes) : une fois par jour.
-  # lanceur: '15 7 * * *'
+  # lanceur: '15 8 * * *'
   workflow_dispatch:
     inputs:
       perimetre:

@@ -6,7 +6,7 @@ on:
   # Tous les jours, juste après la remise à zéro du quota IA gratuit (07:00 UTC) :
   # le passage hebdomadaire du dimanche soir trouvait le quota vide et n'écrivait rien.
   # Sans bio à faire, le passage se limite à relire les fiches senat.fr.
-  # lanceur: '10 7 * * *'
+  # lanceur: '10 8 * * *'
   workflow_dispatch:
     inputs:
       force:

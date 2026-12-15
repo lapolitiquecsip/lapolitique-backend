@@ -30,6 +30,9 @@ const NOMS: Record<string, string> = {
   sans_source: "sans compte rendu ni vidéo", a_revoir: "à revoir par un humain", ecarte: "écarté",
 };
 
+/** Erreurs qui disent « pas d'IA disponible », pas « chaîne cassée ». */
+const IA_INDISPONIBLE = /Solde DeepSeek épuisé|Insufficient Balance|\b402\b|\b429\b|quota|Aucun modèle gratuit|toutes les lignées gratuites/i;
+
 const jours = (d: string) => Math.floor((Date.now() - new Date(d).getTime()) / 864e5);
 
 /**
@@ -166,11 +169,18 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, rapport + "\n");
 
   if (alertes.length && !SANS_ALERTE) {
+    // Un objet arrêté faute d'IA (solde payant vide, quota gratuit du jour épuisé) n'est pas
+    // une panne de la chaîne : il repartira seul au passage suivant. Le 15/12/2026, deux
+    // blocages de ce type faisaient passer Cyrille « en panne » sur WhatsApp. On le signale
+    // (avertissement, cause écrite) sans faire échouer le passage ; le reste échoue comme avant.
+    let pannes = 0;
     for (const a of alertes) {
       await supabase.from("cycle_items").update({ alerte_le: new Date().toISOString() }).eq("cycle", a.cycle).eq("cle", a.cle);
-      console.log(`::error title=Cycle ${a.cycle} bloqué::${a.date_objet ?? ""} ${(a.titre ?? a.cle).slice(0, 120)} — ${a.erreur ?? NOMS[a.etape] ?? a.etape}`);
+      const faute = IA_INDISPONIBLE.test(a.erreur ?? "");
+      if (!faute) pannes++;
+      console.log(`::${faute ? "warning" : "error"} title=Cycle ${a.cycle} ${faute ? "en attente d'IA" : "bloqué"}::${a.date_objet ?? ""} ${(a.titre ?? a.cle).slice(0, 120)} — ${a.erreur ?? NOMS[a.etape] ?? a.etape}`);
     }
-    process.exit(1);
+    if (pannes) process.exit(1);
   }
 }
 

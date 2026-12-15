@@ -7,7 +7,7 @@ on:
   # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
   # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
   # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
-  # lanceur: '10 1,7,13,19 * * *'  (plafond IA du 14/12/2026 ; avant : '10 */3 * * *')
+  # lanceur: '10 1,8,13,19 * * *'  (plafond IA du 14/12/2026 ; avant : '10 */3 * * *')
   workflow_dispatch:
 concurrency:
   group: programmes-candidats
