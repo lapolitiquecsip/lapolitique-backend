@@ -32,7 +32,13 @@ type Membership = {
 type MepDetail = Person & { citizenship: string; hasMembership: Membership[] };
 
 async function fetchData<T>(path: string): Promise<T[]> {
-  const res = await fetch(`${api}/${path}${path.includes('?') ? '&' : '?'}${format}`, { signal: AbortSignal.timeout(30000) });
+  const res = await fetch(`${api}/${path}${path.includes('?') ? '&' : '?'}${format}`, {
+    headers: {
+      'User-Agent': 'LaPolitiqueCestSimple/1.0 (+https://lapolitiquecestsimple.fr)',
+      Accept: 'application/ld+json',
+    },
+    signal: AbortSignal.timeout(30000),
+  });
   if (!res.ok) throw new Error(`Parlement européen : HTTP ${res.status} (${path})`);
   const { data } = await res.json();
   if (!Array.isArray(data)) throw new Error(`Liste invalide du Parlement européen (${path})`);
