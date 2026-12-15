@@ -354,12 +354,12 @@ async function demarrages(projet: Projet): Promise<number> {
     const ligneChiffres = x == null
       ? `${nombre(vues)} vues en ${Math.round(age)} h (pas encore assez de posts pour comparer)`
       : `${nombre(vues)} vues en ${Math.round(age)} h, soit ×${x.toFixed(1).replace(".", ",")} notre normale au même âge (${nombre(Math.round(reference!))})`;
-    const whatsapp = `👀 ${PROJETS[projet].nom} · nouveau post ${reseau} repéré\n« ${titre} »\n${ligneChiffres}.\n${verdict === "au-dessus" ? "Bon départ." : verdict === "en dessous" ? "Départ lent : à confirmer demain." : verdict ? "Départ normal." : ""} Analyse complète lundi, avec toute la semaine.`;
+    const whatsapp = `👀 ${PROJETS[projet].nom} · nouveau post ${reseau} repéré\n« ${titre} »\n${ligneChiffres}.\n${verdict === "au-dessus" ? "Bon départ." : verdict === "en dessous" ? "Départ lent : à confirmer demain." : verdict ? "Départ normal." : ""} Analyse complète dimanche soir, avec toute la semaine.`;
     await supabase.from("analyste_notes").insert({
       projet, sorte: "demarrage", cible: p.post_id, titre: `Départ : « ${titre} »`, resume: ligneChiffres, verdict,
       details: { url: p.url, plateforme: p.plateforme, age_h: Math.round(age * 10) / 10, vues, reference, x: arrondi(x, 2) }, whatsapp,
     });
-    await informer({ agent: "analyste", equipe: "marketing", societe: projet === "chinois" ? "daedalus" : "lpcs", texte: whatsapp, cle: `analyste:demarrage:${p.post_id}` });
+    // 15/12/2026, Hippolyte : « je ne veux pas recevoir ça tous les jours sur WhatsApp » → la note reste dans DAEDALUS seulement.
     n++;
   }
   return n;
