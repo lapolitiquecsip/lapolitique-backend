@@ -105,7 +105,11 @@ export type Tache = {
 export async function tachesAFaire(agents: string[]): Promise<Tache[]> {
   const { data } = await supabase.from("qg_taches").select("*").in("agent", agents).eq("statut", "a_faire").order("cree_le").limit(5);
   const prises: Tache[] = [];
+  // 15/12/2026 : une tâche peut attendre son jour (parametres.pas_avant, ISO) ; pour_le reste l'échéance.
+  const maintenant = Date.now();
   for (const t of (data ?? []) as Tache[]) {
+    const pasAvant = Date.parse(String((t.parametres as any)?.pas_avant ?? ""));
+    if (pasAvant > maintenant) continue;
     const { data: ok } = await supabase.from("qg_taches").update({ statut: "en_cours", maj_le: new Date().toISOString() })
       .eq("id", t.id).eq("statut", "a_faire").select("id").maybeSingle();
     if (ok) prises.push(t);
