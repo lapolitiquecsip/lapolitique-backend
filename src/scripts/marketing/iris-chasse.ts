@@ -885,6 +885,13 @@ async function bilanCompte(): Promise<string | null> {
   try { abonnes.instagram = Number((await igGet(COMPTE_IG, { fields: "followers_count" }) as any).followers_count) || null; } catch { /* sans */ }
   const { data: tt } = await supabase.from("qg_etat").select("valeur").eq("cle", "iris_direct_tiktok").maybeSingle();
   abonnes.tiktok = Number((tt?.valeur as any)?.abonnes) || null;
+  // 15/12 : le direct est en pause avec Treg ; l'Analyste relève nos abonnés toutes les 20 min (analyste_compte).
+  const { data: rel } = await supabase.from("analyste_compte").select("plateforme, abonnes, releve_le").eq("projet", "lpcs")
+    .in("plateforme", ["tiktok", "instagram"]).order("releve_le", { ascending: false }).limit(20);
+  for (const k of ["tiktok", "instagram"] as const) {
+    const r = ((rel ?? []) as any[]).find(x => x.plateforme === k && Number(x.abonnes) > 0);
+    if (r && (k === "tiktok" || abonnes[k] == null)) abonnes[k] = Number(r.abonnes);
+  }
   const { data: veille } = await supabase.from("iris_bilans").select("chiffres").lt("jour", aujourdhui()).order("jour", { ascending: false }).limit(1).maybeSingle();
   const avant: any = (veille?.chiffres as any)?.abonnes ?? {};
   // Le site : visites, inscriptions, paiements venus de chaque réseau HIER (jour UTC).
@@ -1383,7 +1390,16 @@ async function main() {
   if (ARG("--decisions")) { const n = await decisionsSelection(); console.log(`Choix d'Hippolyte traités : ${n}.`); return; }
   if (ARG("--direct")) { await decisionsSelection().catch(e => console.log(`Sélection : ${(e as Error).message}`)); return direct(); }
   if (ARG("--croisement")) { console.log(JSON.stringify(await croisement(), null, 1)); return; }
-  if (ARG("--bilan")) { const t = await bilanCompte(); console.log(t); if (t && !ARG("--muet")) await informer({ agent: AGENT, texte: t, cle: `iris-bilan-${aujourdhui()}` }); return; }
+  if (ARG("--bilan")) {
+    // Bilan du matin SANS la chasse (15/12 : chasse en pause avec Treg) : chiffres sans IA, puis Iris l'explique.
+    const t = await bilanCompte(); console.log(t);
+    if (t && !ARG("--muet")) {
+      await informer({ agent: AGENT, texte: t, cle: `iris-bilan-${aujourdhui()}` });
+      const tache = await confierAnalyse(true);
+      console.log(tache ? `Explication confiée à Iris (tâche ${tache}).` : "Pas de tâche pour Iris.");
+    }
+    return;
+  }
   if (ARG("--chasse")) return chasse();
   console.log("Usage : iris-chasse.ts --chasse | --direct | --dossier | --enregistrer <fichier.json> | --formats");
 }
