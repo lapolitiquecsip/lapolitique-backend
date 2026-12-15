@@ -283,12 +283,35 @@ function abonnesEntre(points: PointCompte[], debut: number, fin: number, marge =
   const ok = points.filter(p => p.abonnes != null);
   // Pas de relevé juste avant le début : le premier relevé qui suit (dans la marge) en tient lieu.
   const a = [...ok].reverse().find(p => Date.parse(p.releve_le) <= debut && debut - Date.parse(p.releve_le) <= marge)
-    ?? ok.find(p => Date.parse(p.releve_le) > debut && Date.parse(p.releve_le) - debut <= marge / 2 && Date.parse(p.releve_le) < fin);
+    ?? ok.find(p => Date.parse(p.releve_le) > debut && Date.parse(p.releve_le) - debut <= Math.min(marge / 2, 3 * 3600e3) && Date.parse(p.releve_le) < fin);
   if (a && Date.parse(a.releve_le) > debut) debut = Date.parse(a.releve_le);
   const b = [...ok].reverse().find(p => Date.parse(p.releve_le) <= fin);
   if (!a || !b || debut - Date.parse(a.releve_le) > marge || fin - Date.parse(b.releve_le) > marge || Date.parse(b.releve_le) <= Date.parse(a.releve_le)) return null;
   return Number(b.abonnes) - Number(a.abonnes);
 }
+
+/** Abonnés gagnés sur exactement N jours : le relevé de départ doit dater de N jours (marge : 1/7 de la durée, 6 h à 48 h).
+ *  Pas de relevé assez ancien = null (jamais un écart sur une durée plus courte présenté comme « 7 j »). Règle du 16/12/2026. */
+const gainSur = (pts: any[], jours: number): number | null => {
+  const ok = pts.filter((p: any) => p.abonnes != null);
+  const der = ok[ok.length - 1];
+  if (!der) return null;
+  const t = Date.now() - jours * 864e5, marge = Math.min(48, Math.max(6, jours * 24 / 7)) * 3600e3;
+  const p = [...ok].reverse().find((x: any) => Date.parse(x.releve_le) <= t);
+  return p && t - Date.parse(p.releve_le) <= marge ? Number(der.abonnes) - Number(p.abonnes) : null;
+};
+/** Écart depuis le tout premier relevé, avec sa date : ce qu'on affiche honnêtement tant qu'il n'y a pas N jours d'historique. */
+const gainDepuisDebut = (pts: any[]) => {
+  const ok = pts.filter((p: any) => p.abonnes != null);
+  return ok.length >= 2 ? { gain: Number(ok[ok.length - 1].abonnes) - Number(ok[0].abonnes), depuis: ok[0].releve_le } : null;
+};
+/** Concurrents (un relevé par jour) : gain sur 7 jours seulement si un relevé date de J-7 ou J-8. */
+const gain7jJours = (r: any[]): number | null => {
+  if (r.length < 2) return null;
+  const j7 = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), j8 = new Date(Date.now() - 8 * 864e5).toISOString().slice(0, 10);
+  const p = [...r].reverse().find((x: any) => String(x.jour) <= j7);
+  return p && String(p.jour) >= j8 ? Number(r[r.length - 1].abonnes) - Number(p.abonnes) : null;
+};
 
 /** Pour chaque post : abonnés gagnés de sa publication au post suivant du même réseau (24 h au plus). Clé « réseau:post_id ». */
 function abonnesApresPosts(posts: any[], points: PointCompte[]): Map<string, number | null> {
@@ -458,8 +481,9 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
     const ps = (points ?? []).filter((x: any) => x.plateforme === plat);
     if (!ps.length) continue;
     const der = ps[ps.length - 1];
-    const a = (jours: number) => { const t = Date.now() - jours * 864e5; const p = [...ps].reverse().find((x: any) => Date.parse(x.releve_le) <= t); return p && der.abonnes != null && p.abonnes != null ? der.abonnes - p.abonnes : null; };
-    compte[plat] = { abonnes: der.abonnes, likes_total: der.likes, videos: der.videos, gagnes_24h: a(1), gagnes_7j: a(7), gagnes_30j: a(30) };
+    const a = (jours: number) => gainSur(ps, jours);
+    // null = pas assez d'historique : Iris ne doit alors rien affirmer sur 7 ou 30 jours (gagnes_depuis donne la vraie durée).
+    compte[plat] = { abonnes: der.abonnes, likes_total: der.likes, videos: der.videos, gagnes_24h: a(1), gagnes_7j: a(7), gagnes_30j: a(30), gagnes_depuis: gainDepuisDebut(ps) };
   }
   // Concurrents : par compte, ce qui compte pour juger une stratégie (rythme, normale, meilleurs posts, évolution).
   const comps = await concurrents(projet);
@@ -487,7 +511,7 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
     return {
       compte: `@${c.pseudo}`, plateforme: c.plateforme, nom: c.nom, abonnes: c.abonnes,
       ...(modele ? { modele: true, ce_qu_hippolyte_en_dit: c.notes } : {}),
-      abonnes_gagnes_7j: r.length >= 2 ? Number(r[r.length - 1].abonnes) - Number(r[0].abonnes) : null,
+      abonnes_gagnes_7j: gain7jJours(r),
       posts_14j: recent.length, posts_14j_avant: avant.length, vues_normales_14j: med, vues_normales_14j_avant: medAvant,
       tendance_vues: med && medAvant ? arrondi(med / medAvant, 2) : null,
       vues_par_abonne: med && c.abonnes ? arrondi(med / c.abonnes, 3) : null,
