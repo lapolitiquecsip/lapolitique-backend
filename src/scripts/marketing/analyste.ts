@@ -508,8 +508,10 @@ async function inscrireConcurrents(projet: Projet, plateforme: Plateforme, pseud
     const pseudo = brut.trim().replace(/^@/, "").replace(/^https?:\/\/(www\.)?(tiktok|instagram)\.com\/@?/, "").replace(/\/.*$/, "");
     if (!pseudo) continue;
     const { data: deja } = await supabase.from("iris_comptes").select("id, projet, categorie, statut").eq("plateforme", plateforme).ilike("pseudo", pseudo).eq("projet", projet).maybeSingle();
-    if (deja) await supabase.from("iris_comptes").update({ categorie: "concurrent", statut: "analyste", maj_le: new Date().toISOString() }).eq("id", deja.id);
-    else await supabase.from("iris_comptes").insert({ projet, plateforme, pseudo, url: urlCompte(plateforme, pseudo), categorie: "concurrent", statut: "analyste", ajoute_par: "hippolyte" });
+    const { error } = deja
+      ? await supabase.from("iris_comptes").update({ categorie: "concurrent", statut: "analyste", maj_le: new Date().toISOString() }).eq("id", deja.id)
+      : await supabase.from("iris_comptes").insert({ projet, plateforme, pseudo, url: urlCompte(plateforme, pseudo), categorie: "concurrent", statut: "analyste", ajoute_par: "hippolyte" });
+    if (error) throw new Error(`@${pseudo} non inscrit : ${error.message}`);
     console.log(`+ ${projet} ${plateforme} @${pseudo}`);
   }
 }
