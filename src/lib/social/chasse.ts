@@ -38,7 +38,7 @@ const dateDe = (v: unknown): string | null => {
 };
 
 /** Parcourt une réponse et rend les objets qui ressemblent à des vidéos (au plus `max`). */
-function objetsVideo(racine: unknown, max = 200): any[] {
+export function objetsVideo(racine: unknown, max = 200): any[] {
   const vus = new Set<any>(), sortie: any[] = [];
   const pile: unknown[] = [racine];
   while (pile.length && sortie.length < max) {
@@ -58,7 +58,7 @@ function objetsVideo(racine: unknown, max = 200): any[] {
   return sortie;
 }
 
-function normaliserTikTok(x: any): VideoTrouvee | null {
+export function normaliserTikTok(x: any): VideoTrouvee | null {
   const st = x.statistics ?? x.stats ?? x;
   const au = x.author ?? x.author_info ?? {};
   const auStats = x.authorStats ?? x.author_stats ?? au.stats ?? {};
@@ -110,15 +110,15 @@ function normaliserInstagram(x: any): VideoTrouvee | null {
 export type Recherche = { videos: VideoTrouvee[]; usd: number; erreur: string | null; outil: string | null; brut?: unknown };
 
 /** Recherche TikTok par mot-clé : TikHub, puis AnyAPI en secours. */
-export async function chercherTikTok(motcle: string): Promise<Recherche> {
+export async function chercherTikTok(motcle: string, poste: "veille" | "analyste" = "veille", jours = 7): Promise<Recherche> {
   let usd = 0, erreur: string | null = null;
   const essais: [string, Record<string, unknown>][] = [
     // publish_time 7 = 7 derniers jours ; sort_type 0 = pertinence (le « plus aimé » ramène de vieux succès).
-    ["tikhub.tiktok.search.videos", { keyword: motcle, count: 30, offset: 0, sort_type: 0, publish_time: 7 }],
+    ["tikhub.tiktok.search.videos", { keyword: motcle, count: 30, offset: 0, sort_type: 0, publish_time: jours }],
     ["anyapi.tiktok.search.videos", { query: motcle, keyword: motcle, count: 30 }],
   ];
   for (const [outil, entree] of essais) {
-    const r = await appelerTreg(outil, entree, { maxUsd: 0.004, poste: "veille" });
+    const r = await appelerTreg(outil, entree, { maxUsd: 0.004, poste });
     usd += r.usd;
     if (r.ok === false) { erreur = `${outil} : ${r.raison}`; if (/budget|pas de jeton/.test(r.raison)) break; continue; }
     const videos = objetsVideo(r.sortie).map(normaliserTikTok).filter((v): v is VideoTrouvee => !!v);

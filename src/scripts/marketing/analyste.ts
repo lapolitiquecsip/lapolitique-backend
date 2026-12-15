@@ -4,6 +4,7 @@ import { supabase } from "../../config/supabase.js";
 import { igGet } from "../../lib/instagram.js";
 import { informer, passage } from "../../lib/qg.js";
 import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib/social/lecteurs.js";
+import { chercherTikTok } from "../../lib/social/chasse.js";
 
 /** Coupe un texte sans casser un emoji (une moitié d'emoji = JSON refusé par Supabase, « Empty or invalid json », 14/12/2026). */
 const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n).join("");
@@ -513,6 +514,56 @@ async function inscrireConcurrents(projet: Projet, plateforme: Plateforme, pseud
   }
 }
 
+/**
+ * Découverte de concurrents (15/12/2026) : quelques recherches TikTok par mots-clés (Treg, poste « analyste »), les
+ * auteurs regroupés, puis chaque candidat lu (abonnés, vues médianes de ses derniers posts). RIEN n'est inscrit :
+ * le résultat va dans qg_etat `analyste_decouverte_<projet>` pour être choisi, puis inscrit par --concurrents.
+ * Entrées (env) : ANALYSTE_PROJET, ANALYSTE_MOTS (« mot1;mot2 »), ANALYSTE_GRAINES (pseudos à lire en plus).
+ */
+async function decouvrir() {
+  const projet = (process.env.ANALYSTE_PROJET ?? VAL("--projet") ?? "") as Projet;
+  if (!PROJETS[projet]) throw new Error("ANALYSTE_PROJET = lpcs | chinois");
+  const mots = String(process.env.ANALYSTE_MOTS ?? "").split(";").map(x => x.trim()).filter(Boolean).slice(0, 10);
+  const graines = String(process.env.ANALYSTE_GRAINES ?? "").split(/[,;\s]+/).map(x => x.trim().replace(/^@/, "").replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/, "").replace(/[/?].*$/, "")).filter(Boolean);
+  let usd = 0;
+  const auteurs = new Map<string, { pseudo: string; nom: string | null; videos: number; vues: number; max: number; mots: Set<string>; exemple: string; region: string | null }>();
+  for (const mot of mots) {
+    const r = await chercherTikTok(mot, "analyste", 30);
+    usd += r.usd;
+    if (r.erreur) console.log(`  « ${mot} » : ${r.erreur}`);
+    for (const v of r.videos) {
+      if (!v.auteur) continue;
+      const k = v.auteur.toLowerCase();
+      const a = auteurs.get(k) ?? { pseudo: v.auteur, nom: v.auteur_nom, videos: 0, vues: 0, max: 0, mots: new Set<string>(), exemple: "", region: v.region };
+      a.videos++; a.vues += v.vues ?? 0; a.max = Math.max(a.max, v.vues ?? 0); a.mots.add(mot);
+      if (!a.exemple || (v.vues ?? 0) >= a.max) a.exemple = `${(v.legende || "").slice(0, 110)}${v.url ? ` — ${v.url}` : ""}`;
+      auteurs.set(k, a);
+    }
+    console.log(`  « ${mot} » : ${r.videos.length} vidéos`);
+  }
+  // Les plus présents d'abord (plusieurs mots-clés, plusieurs vidéos), puis les plus vus ; 20 lus au plus.
+  const tries = [...auteurs.values()].sort((a, b) => b.mots.size - a.mots.size || b.videos - a.videos || b.max - a.max);
+  const aLire = [...new Set([...graines.map(g => g.toLowerCase()), ...tries.slice(0, 20).map(a => a.pseudo.toLowerCase())])].slice(0, 26);
+  const candidats: any[] = [];
+  for (const k of aLire) {
+    const a = auteurs.get(k);
+    const lu = await lireCompte("tiktok", a?.pseudo ?? k, "analyste");
+    usd += lu.usd;
+    const vues = lu.ok ? lu.publications.map((p: any) => Number(p.vues)).filter(n => n > 0).sort((x, y) => x - y) : [];
+    const mediane = vues.length ? vues[Math.floor(vues.length / 2)] : null;
+    const dernier = lu.ok ? lu.publications.map((p: any) => p.publie_le).filter(Boolean).sort().pop() ?? null : null;
+    candidats.push({
+      pseudo: a?.pseudo ?? k, nom: lu.ok ? lu.nom : a?.nom ?? null, graine: graines.some(g => g.toLowerCase() === k),
+      existe: lu.ok, raison: lu.ok ? null : (lu as any).raison, abonnes: lu.ok ? lu.abonnes : null, posts_lus: vues.length, vues_mediane: mediane,
+      dernier_post: dernier, trouve_par: a ? [...a.mots] : [], videos_trouvees: a?.videos ?? 0, meilleure_vue: a?.max ?? null, region: a?.region ?? null, exemple: a?.exemple ?? null,
+    });
+    console.log(`  @${a?.pseudo ?? k} : ${lu.ok ? `${lu.abonnes ?? "?"} abonnés, médiane ${mediane ?? "?"} vues, dernier ${String(dernier ?? "?").slice(0, 10)}` : `illisible (${(lu as any).raison})`}`);
+  }
+  const valeur = { le: new Date().toISOString(), projet, mots, graines, usd: Number(usd.toFixed(4)), candidats };
+  await supabase.from("qg_etat").upsert({ cle: `analyste_decouverte_${projet}`, valeur, maj_le: new Date().toISOString() });
+  console.log(`Découverte ${projet} : ${candidats.length} comptes lus, ${usd.toFixed(4)} $.`);
+}
+
 async function etatGeneral() {
   for (const projet of Object.keys(PROJETS) as Projet[]) {
     const c = await concurrents(projet);
@@ -546,8 +597,9 @@ async function main() {
     return console.log(`- ${projet} ${plateforme} @${pseudo}`);
   }
   if (ARG("--etat")) return etatGeneral();
+  if (ARG("--decouvrir")) return decouvrir();
   if (ARG("--releve")) return releve();
-  console.log("Options : --releve | --dossier | --enregistrer | --concurrents | --retirer | --etat");
+  console.log("Options : --releve | --dossier | --enregistrer | --concurrents | --retirer | --etat | --decouvrir");
 }
 
 main().catch(async e => {

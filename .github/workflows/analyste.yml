@@ -7,10 +7,22 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "releve ou etat"
+        description: "releve, etat ou decouvrir (recherche de concurrents : projet + mots-clés)"
         type: choice
-        options: [releve, etat]
+        options: [releve, etat, decouvrir]
         default: releve
+      projet:
+        description: "decouvrir : lpcs ou chinois"
+        required: false
+        default: ""
+      mots:
+        description: "decouvrir : mots-clés TikTok séparés par ;"
+        required: false
+        default: ""
+      graines:
+        description: "decouvrir : pseudos TikTok à lire en plus (virgules)"
+        required: false
+        default: ""
 concurrency:
   group: analyste-${{ inputs.mode }}
   cancel-in-progress: false
@@ -30,3 +42,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
       - run: npx tsx src/scripts/marketing/analyste.ts --${{ inputs.mode }}
+        env:
+          ANALYSTE_PROJET: ${{ inputs.projet }}
+          ANALYSTE_MOTS: ${{ inputs.mots }}
+          ANALYSTE_GRAINES: ${{ inputs.graines }}
