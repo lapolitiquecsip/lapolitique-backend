@@ -274,7 +274,7 @@ async function tacheOuverte(projet: Projet, sorte: string, cible: string) {
 const CONSIGNE: Record<string, string> = {
   post: "analyse COMPLÈTE d'un de nos posts (24 h après sa publication)",
   concurrents: "analyse des CONCURRENTS du jour (ce qu'ils font, est-ce bien, devons-nous le faire)",
-  semaine: "STRATÉGIE DE LA SEMAINE (continuer, arrêter, essayer)",
+  semaine: "BILAN ET STRATÉGIE DE LA SEMAINE : CHACUN de nos posts des 7 derniers jours (nos_posts) comparé à notre normale ET aux posts des concurrents de la même semaine (concurrents[].posts_semaine) — ce qui marche chez eux et pas chez nous (sujet, accroche, format, durée, heure), ce que nous faisons mieux, ce qu'il faut améliorer post par post ; puis la stratégie (continuer, arrêter, essayer), 3 recommandations au plus",
 };
 
 async function confier(projet: Projet, sorte: "post" | "concurrents" | "semaine", cible: string, quoi: string) {
@@ -310,7 +310,7 @@ async function demarrages(projet: Projet): Promise<number> {
     const ligneChiffres = x == null
       ? `${nombre(vues)} vues en ${Math.round(age)} h (pas encore assez de posts pour comparer)`
       : `${nombre(vues)} vues en ${Math.round(age)} h, soit ×${x.toFixed(1).replace(".", ",")} notre normale au même âge (${nombre(Math.round(reference!))})`;
-    const whatsapp = `👀 ${PROJETS[projet].nom} · nouveau post ${reseau} repéré\n« ${titre} »\n${ligneChiffres}.\n${verdict === "au-dessus" ? "Bon départ." : verdict === "en dessous" ? "Départ lent : à confirmer demain." : verdict ? "Départ normal." : ""} Analyse complète demain.`;
+    const whatsapp = `👀 ${PROJETS[projet].nom} · nouveau post ${reseau} repéré\n« ${titre} »\n${ligneChiffres}.\n${verdict === "au-dessus" ? "Bon départ." : verdict === "en dessous" ? "Départ lent : à confirmer demain." : verdict ? "Départ normal." : ""} Analyse complète lundi, avec toute la semaine.`;
     await supabase.from("analyste_notes").insert({
       projet, sorte: "demarrage", cible: p.post_id, titre: `Départ : « ${titre} »`, resume: ligneChiffres, verdict,
       details: { url: p.url, plateforme: p.plateforme, age_h: Math.round(age * 10) / 10, vues, reference, x: arrondi(x, 2) }, whatsapp,
@@ -323,17 +323,10 @@ async function demarrages(projet: Projet): Promise<number> {
 
 async function planifier(projet: Projet): Promise<string[]> {
   const faits: string[] = [];
-  // 1. Chaque post de moins de 5 jours, à partir de 22 h : analyse complète (2 par passage au plus).
-  let n = 0;
-  for (const p of await nosPosts(projet, 5)) {
-    if (n >= 2) break;
-    if (Number(p.dernier?.age_h ?? 0) < 22) continue;
-    if (await confier(projet, "post", p.post_id, `« ${couper((p.legende || "").split("\n")[0], 80)} » (${p.plateforme})`)) { faits.push(`post ${p.post_id}`); n++; }
-  }
+  // 15/12/2026, choix d'Hippolyte : UNE analyse par semaine (plus d'analyse par post à 24 h ni de concurrents chaque
+  // matin). Le lundi dès 9 h : tous nos posts de la semaine comparés à ceux des concurrents, puis la stratégie.
+  // Les relevés (nos posts, concurrents 1×/jour) et la note de départ sans IA continuent chaque jour.
   const h = paris();
-  // 2. Concurrents : chaque matin dès 8 h (relevé fait), s'il y en a.
-  if (h.getHours() >= 8 && (await concurrents(projet)).length && await confier(projet, "concurrents", aujourdhui(), "")) faits.push("concurrents");
-  // 3. Stratégie de la semaine : le lundi dès 9 h.
   if (h.getDay() === 1 && h.getHours() >= 9 && await confier(projet, "semaine", semaineISO(), "")) faits.push("semaine");
   return faits;
 }
@@ -436,6 +429,9 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
       duree_mediane_s: mediane(recent.map((p: any) => p.duree_s)), heure_habituelle: mediane(heures),
       meilleurs: top.map(fiche), moins_bons: flop.map(fiche),
       nouveaux_depuis_hier: recent.filter((p: any) => Date.now() - Date.parse(p.publie_le) < 36 * 3600e3).map(fiche),
+      // Analyse hebdomadaire : leurs posts des 7 derniers jours (10 au plus, les plus vus d'abord).
+      posts_semaine: sorte === "semaine" ? recent.filter((p: any) => Date.now() - Date.parse(p.publie_le) < 7 * 864e5)
+        .sort((a: any, b: any) => (b.dernier?.vues ?? 0) - (a.dernier?.vues ?? 0)).slice(0, 10).map(fiche) : undefined,
     };
   });
   const { data: notes } = await supabase.from("analyste_notes").select("sorte, cible, titre, resume, verdict, recommandations, cree_le").eq("projet", projet).neq("sorte", "demarrage").order("cree_le", { ascending: false }).limit(8);

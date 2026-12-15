@@ -1393,11 +1393,8 @@ async function main() {
   if (ARG("--bilan")) {
     // Bilan du matin SANS la chasse (15/12 : chasse en pause avec Treg) : chiffres sans IA, puis Iris l'explique.
     const t = await bilanCompte(); console.log(t);
-    if (t && !ARG("--muet")) {
-      await informer({ agent: AGENT, texte: t, cle: `iris-bilan-${aujourdhui()}` });
-      const tache = await confierAnalyse(true);
-      console.log(tache ? `Explication confiée à Iris (tâche ${tache}).` : "Pas de tâche pour Iris.");
-    }
+    // Chiffres seuls, sans IA : l'explication se fait une fois par semaine (analyse du lundi de l'Analyste, 15/12).
+    if (t && !ARG("--muet")) await informer({ agent: AGENT, texte: t, cle: `iris-bilan-${aujourdhui()}` });
     return;
   }
   if (ARG("--chasse")) return chasse();
