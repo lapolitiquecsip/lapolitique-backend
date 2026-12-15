@@ -156,7 +156,13 @@ ${texte}`);
 async function planifier() {
   // Dimanche dès 20 h (Paris) : l'agenda de la semaine suivante se corrige sur les résultats.
   const paris = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Paris" }));
-  if (paris.getDay() === 0 && paris.getHours() >= 20) await reviser().catch(e => console.log(`Révision : ${(e as Error).message}`));
+  // 15/12/2026 : c'est désormais Iris qui fait l'agenda de la semaine suivante (bilan du dimanche soir de l'Analyste,
+  // qg_etat agenda_iris_lpcs). La révision automatique par règles ne sert plus que si l'Analyste n'a rien écrit lundi 6 h.
+  if (paris.getDay() === 1 && paris.getHours() >= 6) {
+    const { data: plan } = await supabase.from("qg_etat").select("valeur").eq("cle", "agenda_iris_lpcs").maybeSingle();
+    const lundi = paris.toLocaleDateString("sv-SE");
+    if (!((plan?.valeur as any)?.du >= lundi)) await reviser().catch(e => console.log(`Révision : ${(e as Error).message}`));
+  }
   const publies = await rattacherPublications();
   const ouverts = await ouvrirCreneaux();
   const maintenant = Date.now();

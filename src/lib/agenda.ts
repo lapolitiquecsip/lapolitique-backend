@@ -31,10 +31,21 @@ export async function calendrier(): Promise<Record<string, CreneauType[]>> {
 /** Les créneaux du calendrier entre deux instants. */
 export async function creneauxEntre(debut: number, fin: number): Promise<Creneau[]> {
   const cal = await calendrier();
+  // 15/12/2026 (Hippolyte) : chaque dimanche soir, Iris écrit l'agenda de la semaine suivante d'après son bilan
+  // (qg_etat agenda_iris_lpcs). Sur les jours qu'il couvre, il remplace le calendrier type.
+  const { data: plan } = await supabase.from("qg_etat").select("valeur").eq("cle", "agenda_iris_lpcs").maybeSingle();
+  const iris = (plan?.valeur ?? null) as { du?: string; au?: string; posts?: any[] } | null;
   const liste: Creneau[] = [];
   for (let t = debut - 864e5; t <= fin + 864e5; t += 864e5) {
     const jour = jourParis(t), nom = nomJour(jour);
-    for (const c of cal[nom] ?? []) {
+    const duPlan = iris?.du && iris?.au && jour >= iris.du && jour <= iris.au;
+    const types: CreneauType[] = duPlan
+      ? (iris!.posts ?? []).filter((p: any) => p.jour === jour).map((p: any) => ({
+          heure: p.heure, format: p.format === "carrousel" ? "carrousel" : "reel", contenu: String(p.sujet ?? p.quoi ?? "").slice(0, 300),
+          pilier: p.pilier ?? undefined, plateformes: p.plateformes?.length ? p.plateformes : ["instagram", "tiktok"],
+        }))
+      : cal[nom] ?? [];
+    for (const c of types) {
       const iso = parisVersIso(jour, c.heure);
       const x = Date.parse(iso);
       if (x >= debut && x <= fin && !liste.some(l => l.iso === iso)) liste.push({ ...c, iso, jour: nom });

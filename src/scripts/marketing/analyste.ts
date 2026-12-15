@@ -5,6 +5,7 @@ import { igGet } from "../../lib/instagram.js";
 import { informer, passage } from "../../lib/qg.js";
 import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib/social/lecteurs.js";
 import { chercherTikTok } from "../../lib/social/chasse.js";
+import { ouvrirCreneaux, parisVersIso } from "../../lib/agenda.js";
 
 /** Coupe un texte sans casser un emoji (une moitié d'emoji = JSON refusé par Supabase, « Empty or invalid json », 14/12/2026). */
 const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n).join("");
@@ -15,12 +16,14 @@ const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n
  * les listes de vidéos brutes de la chasse d'Iris.
  *
  * Deux projets : « lpcs » (Instagram + TikTok de La Politique c'est Simple) et « chinois » (TikTok
- * @chinois_chaque_jour, lu par l'API OFFICIELLE de TikTok une fois le compte connecté — décision d'Hippolyte).
+ * @chinois_chaque_jour, lu sur sa page publique comme LPCS depuis le 15/12 : pas d'appli développeur TikTok).
  *
  *   --releve      (toutes les 20 min, pg_cron → analyste.yml) : nos comptes (posts + abonnés) ; les concurrents
- *                 une fois par jour (Treg, poste « analyste », 0,50 $/mois au plus) ; détecte chaque nouveau post
- *                 (note « démarrage » chiffrée sans IA vers 2 h, analyse complète confiée à Iris vers 24 h) ;
- *                 confie l'analyse des concurrents chaque matin et la stratégie de la semaine le lundi.
+ *                 une fois par jour (crawl4ai gratuit, Treg poste « analyste » en secours) ; note « démarrage » chiffrée
+ *                 sans IA vers 2 h ; le DIMANCHE dès 20 h, confie à Iris le bilan de la semaine de chaque projet
+ *                 (nos posts vs concurrents, abonnés gagnés, quoi copier / améliorer) ET l'agenda de la semaine suivante.
+ *   --plan-du-jour <projet>   l'entrée du jour de l'agenda d'Iris (lue par le rédacteur du Chinois).
+ *   --concurrent-modele <projet> <plateforme> <pseudo> [texte]   marque le compte à reproduire.
  *   --dossier --projet X --sorte post|concurrents|semaine [--cible ID] --sortie f.json
  *                 le dossier PRÉ-CALCULÉ qu'Iris lit (normales, taux, écarts : pas de données brutes à trier).
  *   --enregistrer f.json   l'analyse écrite par Iris (partie L de sa consigne) → analyste_notes + WhatsApp court.
@@ -66,9 +69,14 @@ async function etat<T = any>(cle: string): Promise<T> {
 }
 const poserEtat = (cle: string, valeur: unknown) => supabase.from("qg_etat").upsert({ cle, valeur, maj_le: new Date().toISOString() });
 
-/** Nos comptes par projet. LPCS : pseudo TikTok réglable (qg_etat iris_nos_comptes) ; Chinois : API officielle. */
+/** Nos comptes par projet. LPCS : pseudo TikTok réglable (qg_etat iris_nos_comptes).
+ *  Chinois : 15/12, Hippolyte renonce à l'appli développeur TikTok (« trop dur ») → lu comme LPCS, page publique
+ *  (crawl4ai gratuit d'abord, Treg poste « analyste » en secours). L'API officielle reste prise si un jeton existe un jour. */
 async function nosComptes(projet: Projet): Promise<NotreCompte[]> {
-  if (projet === "chinois") return [{ plateforme: "tiktok", pseudo: "chinois_chaque_jour", lecture: "tiktok_officiel" }];
+  if (projet === "chinois") {
+    const { data: jeton } = await supabase.from("jetons_reseaux").select("compte").eq("plateforme", "tiktok_chinois").maybeSingle();
+    return [{ plateforme: "tiktok", pseudo: "chinois_chaque_jour", lecture: jeton ? "tiktok_officiel" : "tiktok_treg" }];
+  }
   const v = await etat<any>("iris_nos_comptes");
   return [
     { plateforme: "instagram", pseudo: v.instagram || "lapolitiquecestsimple", lecture: "instagram_officiel" },
@@ -172,13 +180,13 @@ async function rangerPost(projet: Projet, plateforme: "instagram" | "tiktok", p:
   return !avant;
 }
 
-/** Faut-il relire ce compte maintenant ? (officiel et Instagram : à chaque passage ; TikTok par Treg : 2 h si un post a moins de 72 h, sinon 8 h). */
+/** Faut-il relire ce compte maintenant ? (officiel et Instagram : à chaque passage ; TikTok par Treg : 3 h si un post a moins de 72 h, sinon 8 h). */
 async function aRelire(projet: Projet, c: NotreCompte): Promise<boolean> {
   if (c.lecture !== "tiktok_treg") return true;
   const e = await etat<any>(`analyste_lu_${projet}_${c.plateforme}`);
   const { data } = await supabase.from("iris_nos_posts").select("publie_le").eq("projet", projet).eq("plateforme", c.plateforme).order("publie_le", { ascending: false }).limit(1);
   const recent = data?.[0] && Date.now() - Date.parse(data[0].publie_le) < 72 * 3600e3;
-  return !e.le || Date.now() - Date.parse(e.le) > (recent ? 2 : 8) * 3600e3;
+  return !e.le || Date.now() - Date.parse(e.le) > (recent ? 3 : 8) * 3600e3;
 }
 
 async function releverNous(projet: Projet): Promise<{ nouveaux: number; lus: number; usd: number; erreurs: string[] }> {
@@ -200,10 +208,10 @@ async function releverNous(projet: Projet): Promise<{ nouveaux: number; lus: num
 
 /* ─────────────────────────────── Concurrents ─────────────────────────────── */
 
-type Concurrent = { id: string; plateforme: Plateforme; pseudo: string; nom: string | null; abonnes: number | null };
+type Concurrent = { id: string; plateforme: Plateforme; pseudo: string; nom: string | null; abonnes: number | null; notes?: string | null };
 
 async function concurrents(projet: Projet): Promise<Concurrent[]> {
-  const { data } = await supabase.from("iris_comptes").select("id, plateforme, pseudo, nom, abonnes").eq("projet", projet).eq("categorie", "concurrent").eq("statut", "analyste");
+  const { data } = await supabase.from("iris_comptes").select("id, plateforme, pseudo, nom, abonnes, notes").eq("projet", projet).eq("categorie", "concurrent").eq("statut", "analyste");
   return (data ?? []) as Concurrent[];
 }
 
@@ -260,6 +268,42 @@ function aLAge(serie: Point[], age: number, cle: "vues" | "portee" = "vues"): nu
   return m ? Number(m[cle]) : null;
 }
 
+type PointCompte = { plateforme: string; releve_le: string; abonnes: number | null };
+const dateISO = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** Le lundi (date de Paris) de la semaine en cours, et celui de la semaine suivante. */
+function lundis() {
+  const d = paris(), l = new Date(d); l.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const s = new Date(l); s.setDate(l.getDate() + 7);
+  const fin = new Date(s); fin.setDate(s.getDate() + 6);
+  return { cette_semaine: dateISO(l), suivante: dateISO(s), fin_suivante: dateISO(fin) };
+}
+
+/** Abonnés gagnés entre deux instants, lus sur les relevés du compte (null si les relevés sont trop espacés pour conclure). */
+function abonnesEntre(points: PointCompte[], debut: number, fin: number, marge = 12 * 3600e3): number | null {
+  const ok = points.filter(p => p.abonnes != null);
+  // Pas de relevé juste avant le début : le premier relevé qui suit (dans la marge) en tient lieu.
+  const a = [...ok].reverse().find(p => Date.parse(p.releve_le) <= debut && debut - Date.parse(p.releve_le) <= marge)
+    ?? ok.find(p => Date.parse(p.releve_le) > debut && Date.parse(p.releve_le) - debut <= marge / 2 && Date.parse(p.releve_le) < fin);
+  if (a && Date.parse(a.releve_le) > debut) debut = Date.parse(a.releve_le);
+  const b = [...ok].reverse().find(p => Date.parse(p.releve_le) <= fin);
+  if (!a || !b || debut - Date.parse(a.releve_le) > marge || fin - Date.parse(b.releve_le) > marge || Date.parse(b.releve_le) <= Date.parse(a.releve_le)) return null;
+  return Number(b.abonnes) - Number(a.abonnes);
+}
+
+/** Pour chaque post : abonnés gagnés de sa publication au post suivant du même réseau (24 h au plus). Clé « réseau:post_id ». */
+function abonnesApresPosts(posts: any[], points: PointCompte[]): Map<string, number | null> {
+  const m = new Map<string, number | null>();
+  for (const plat of ["tiktok", "instagram"]) {
+    const ps = posts.filter(p => p.plateforme === plat).sort((a, b) => String(a.publie_le).localeCompare(String(b.publie_le)));
+    const pts = points.filter(p => p.plateforme === plat);
+    ps.forEach((p, i) => {
+      const t = Date.parse(p.publie_le), suivant = ps[i + 1] ? Date.parse(ps[i + 1].publie_le) : Infinity;
+      m.set(`${plat}:${p.post_id}`, abonnesEntre(pts, t, Math.min(suivant, t + 24 * 3600e3, Date.now())));
+    });
+  }
+  return m;
+}
+
 async function noteExiste(projet: Projet, sorte: string, cible: string) {
   const { data } = await supabase.from("analyste_notes").select("id").eq("projet", projet).eq("sorte", sorte).eq("cible", cible).maybeSingle();
   return !!data;
@@ -274,7 +318,7 @@ async function tacheOuverte(projet: Projet, sorte: string, cible: string) {
 const CONSIGNE: Record<string, string> = {
   post: "analyse COMPLÈTE d'un de nos posts (24 h après sa publication)",
   concurrents: "analyse des CONCURRENTS du jour (ce qu'ils font, est-ce bien, devons-nous le faire)",
-  semaine: "BILAN ET STRATÉGIE DE LA SEMAINE : CHACUN de nos posts des 7 derniers jours (nos_posts) comparé à notre normale ET aux posts des concurrents de la même semaine (concurrents[].posts_semaine) — ce qui marche chez eux et pas chez nous (sujet, accroche, format, durée, heure), ce que nous faisons mieux, ce qu'il faut améliorer post par post ; puis la stratégie (continuer, arrêter, essayer), 3 recommandations au plus",
+  semaine: "BILAN DU DIMANCHE SOIR (partie L, sorte « semaine ») : CHACUN de nos posts de la semaine, réseau par réseau (nos_posts, avec abonnes_gagnes_apres), comparé à notre normale ET aux posts des concurrents de la même semaine (concurrents[].posts_semaine ; le compte marqué « modele » est celui qu'Hippolyte veut reproduire) ; les abonnés gagnés sur la semaine (bilan_semaine) ; puis ce qu'il faut COPIER chez les concurrents, AMÉLIORER chez nous, CONTINUER, ARRÊTER ; ENFIN l'AGENDA des posts de la semaine suivante (semaine_prochaine) tiré de ces leçons",
 };
 
 async function confier(projet: Projet, sorte: "post" | "concurrents" | "semaine", cible: string, quoi: string) {
@@ -323,11 +367,11 @@ async function demarrages(projet: Projet): Promise<number> {
 
 async function planifier(projet: Projet): Promise<string[]> {
   const faits: string[] = [];
-  // 15/12/2026, choix d'Hippolyte : UNE analyse par semaine (plus d'analyse par post à 24 h ni de concurrents chaque
-  // matin). Le lundi dès 9 h : tous nos posts de la semaine comparés à ceux des concurrents, puis la stratégie.
+  // 15/12/2026, choix d'Hippolyte : UNE analyse par semaine, le DIMANCHE SOIR (dès 20 h), par projet : tous nos posts
+  // de la semaine comparés à ceux des concurrents, ce qu'il faut copier / améliorer, puis l'agenda de la semaine suivante.
   // Les relevés (nos posts, concurrents 1×/jour) et la note de départ sans IA continuent chaque jour.
   const h = paris();
-  if (h.getDay() === 1 && h.getHours() >= 9 && await confier(projet, "semaine", semaineISO(), "")) faits.push("semaine");
+  if (h.getDay() === 0 && h.getHours() >= 20 && await confier(projet, "semaine", semaineISO(), "")) faits.push("semaine");
   return faits;
 }
 
@@ -353,7 +397,7 @@ async function releve() {
 
 /* ─────────────────────────────── Le dossier pré-calculé ─────────────────────────────── */
 
-function chiffresPost(p: any, normales: { v24: number | null; v72: number | null }) {
+function chiffresPost(p: any, normales: { v24: number | null; v72: number | null }, abonnesApres: number | null = null) {
   const d: Point = p.dernier ?? {};
   const v24 = aLAge(p.serie ?? [], 24), v72 = aLAge(p.serie ?? [], 72);
   const t = paris(new Date(p.publie_le));
@@ -368,17 +412,20 @@ function chiffresPost(p: any, normales: { v24: number | null; v72: number | null
     partages_pour_mille: pourMille(d.partages, d.vues), commentaires_pour_mille: pourMille(d.commentaires, d.vues),
     enregistrements_pour_mille: pourMille(d.enregistrements, d.vues), abonnements: d.abonnements ?? null,
     visionnage_moyen_s: d.visionnage_ms ? arrondi(d.visionnage_ms / 1000, 1) : null, portee: d.portee ?? null,
+    abonnes_gagnes_apres: abonnesApres,
   };
 }
 
 async function dossier(projet: Projet, sorte: string, cible: string) {
   const posts = await nosPosts(projet, 45);
+  const { data: points } = await supabase.from("analyste_compte").select("plateforme, releve_le, abonnes, likes, videos").eq("projet", projet).gte("releve_le", new Date(Date.now() - 50 * 864e5).toISOString()).order("releve_le");
+  const apres = abonnesApresPosts(posts, (points ?? []) as PointCompte[]);
   const parPlateforme: Record<string, any> = {};
   for (const plat of ["tiktok", "instagram"]) {
     const ps = posts.filter(p => p.plateforme === plat);
     if (!ps.length) continue;
     const normales = { v24: mediane(ps.map(p => aLAge(p.serie ?? [], 24))), v72: mediane(ps.map(p => aLAge(p.serie ?? [], 72))) };
-    const lignes = ps.map(p => chiffresPost(p, normales));
+    const lignes = ps.map(p => chiffresPost(p, normales, apres.get(`${plat}:${p.post_id}`) ?? null));
     parPlateforme[plat] = {
       normales: {
         vues_24h: normales.v24, vues_72h: normales.v72,
@@ -390,9 +437,23 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
       cadence_7j: ps.filter(p => Date.now() - Date.parse(p.publie_le) < 7 * 864e5).length,
     };
   }
-  // Le compte dans le temps.
-  const { data: points } = await supabase.from("analyste_compte").select("plateforme, releve_le, abonnes, likes, videos").eq("projet", projet).gte("releve_le", new Date(Date.now() - 35 * 864e5).toISOString()).order("releve_le");
+  // Le compte dans le temps, et le bilan de la semaine (lundi 0 h → maintenant) face à la semaine d'avant.
   const compte: Record<string, any> = {};
+  const L = lundis(), debut = Date.parse(parisVersIso(L.cette_semaine, "00:00")), avant = debut - 7 * 864e5;
+  const bilanSemaine: Record<string, any> = { du: L.cette_semaine };
+  for (const plat of ["tiktok", "instagram"]) {
+    const pts = ((points ?? []) as PointCompte[]).filter(x => x.plateforme === plat);
+    const ps = posts.filter(p => p.plateforme === plat);
+    if (!pts.length && !ps.length) continue;
+    const dans = (a: number, b: number) => ps.filter(p => Date.parse(p.publie_le) >= a && Date.parse(p.publie_le) < b);
+    const cette = dans(debut, Date.now()), prec = dans(avant, debut);
+    const vues = (l: any[]) => l.reduce((t, p) => t + Number(p.dernier?.vues ?? 0), 0);
+    bilanSemaine[plat] = {
+      abonnes_gagnes: abonnesEntre(pts, debut, Date.now(), 36 * 3600e3), abonnes_gagnes_semaine_precedente: abonnesEntre(pts, avant, debut, 36 * 3600e3),
+      posts: cette.length, posts_semaine_precedente: prec.length, vues_total: vues(cette), vues_total_semaine_precedente: vues(prec),
+      vues_mediane: mediane(cette.map(p => p.dernier?.vues)), vues_mediane_semaine_precedente: mediane(prec.map(p => p.dernier?.vues)),
+    };
+  }
   for (const plat of ["tiktok", "instagram"]) {
     const ps = (points ?? []).filter((x: any) => x.plateforme === plat);
     if (!ps.length) continue;
@@ -402,6 +463,8 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
   }
   // Concurrents : par compte, ce qui compte pour juger une stratégie (rythme, normale, meilleurs posts, évolution).
   const comps = await concurrents(projet);
+  const { data: rel } = comps.length ? await supabase.from("iris_releves_comptes").select("compte, jour, abonnes").in("compte", comps.map(c => c.id))
+    .gte("jour", new Date(Date.now() - 9 * 864e5).toISOString().slice(0, 10)).order("jour") : { data: [] as any[] };
   const { data: pubs } = comps.length ? await supabase.from("iris_publications").select("compte, url, publie_le, legende, duree_s, dernier, hashtags")
     .in("compte", comps.map(c => c.id)).gte("publie_le", new Date(Date.now() - 28 * 864e5).toISOString()) : { data: [] as any[] };
   const conc = comps.map(c => {
@@ -419,8 +482,12 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
       enregistrements_pour_mille: pourMille(p.dernier?.enregistrements, p.dernier?.vues), duree_s: p.duree_s,
       accroche: couper(String(p.legende || "").split("\n")[0], 140), legende: couper(p.legende, 300),
     });
+    const r = (rel ?? []).filter((x: any) => x.compte === c.id && x.abonnes != null);
+    const modele = /^\s*mod[eè]le/i.test(String(c.notes ?? ""));
     return {
       compte: `@${c.pseudo}`, plateforme: c.plateforme, nom: c.nom, abonnes: c.abonnes,
+      ...(modele ? { modele: true, ce_qu_hippolyte_en_dit: c.notes } : {}),
+      abonnes_gagnes_7j: r.length >= 2 ? Number(r[r.length - 1].abonnes) - Number(r[0].abonnes) : null,
       posts_14j: recent.length, posts_14j_avant: avant.length, vues_normales_14j: med, vues_normales_14j_avant: medAvant,
       tendance_vues: med && medAvant ? arrondi(med / medAvant, 2) : null,
       vues_par_abonne: med && c.abonnes ? arrondi(med / c.abonnes, 3) : null,
@@ -444,8 +511,16 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
   const base: any = {
     projet, nom: PROJETS[projet].nom, contexte: PROJETS[projet].contexte, sorte, cible, genere_le: new Date().toISOString(),
     lecture: "Chiffres déjà calculés. « x_normale » = ce post ÷ la médiane de nos posts au même âge. Taux « pour mille » = pour 1 000 vues. Les concurrents sont comparés à leur propre normale.",
-    notre_compte: compte, nos_posts: parPlateforme, concurrents: conc, programme, analyses_precedentes: notes ?? [],
+    notre_compte: compte, bilan_semaine: bilanSemaine, nos_posts: parPlateforme, concurrents: conc, programme, analyses_precedentes: notes ?? [],
   };
+  if (sorte === "semaine") {
+    base.semaine_prochaine = { du: L.suivante, au: L.fin_suivante };
+    const precedent = await etat<any>(`agenda_iris_${projet}`);
+    base.agenda_precedent = precedent.posts ? precedent : null;
+    base.agenda_regles = projet === "lpcs"
+      ? "Formats : reel | carrousel ; réseaux : instagram et/ou tiktok. Au plus 2 posts par jour (13 h et 18 h environ). Hippolyte fait lui-même les posts (motion design, carrousels avec ChatGPT) : chaque entrée dit QUOI faire et COMMENT (accroche, durée, style), assez précis pour qu'il le fasse sans réfléchir."
+      : "Une vidéo TikTok par jour (format « video », 18:00 sauf raison chiffrée), 7 entrées. Le rédacteur automatique du compte suit l'entrée du jour : sujet = le caractère ou le mot (avec son pinyin), quoi = l'angle et l'accroche, dans la ligne imposée (« Le chinois c'est facile, en une vidéo tu vas apprendre… »).";
+  }
   if (sorte === "post") {
     const p = posts.find(x => x.post_id === cible);
     if (p) {
@@ -466,7 +541,36 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
 
 /* ─────────────────────────────── Enregistrer l'analyse d'Iris ─────────────────────────────── */
 
-const ACTIONS = new Set(["continuer", "arreter", "essayer", "copier", "eviter", "tester"]);
+const ACTIONS = new Set(["continuer", "arreter", "essayer", "copier", "ameliorer", "eviter", "tester"]);
+
+/** L'agenda écrit par Iris avec le bilan du dimanche : vérifié, puis appliqué (LPCS : créneaux de l'agenda ; Chinois : sujet du jour du rédacteur). */
+function verifierAgenda(projet: Projet, brut: unknown): any[] {
+  if (!Array.isArray(brut) || !brut.length) throw new Error("bilan de la semaine sans « agenda » : l'agenda de la semaine suivante est obligatoire");
+  const { suivante, fin_suivante } = lundis();
+  const posts = brut.map((x: any) => ({
+    jour: String(x.jour ?? ""), heure: String(x.heure ?? "").replace(/h/i, ":").replace(/^(\d):/, "0$1:"),
+    format: String(x.format ?? (projet === "chinois" ? "video" : "reel")).toLowerCase(),
+    plateformes: projet === "chinois" ? ["tiktok"] : (Array.isArray(x.plateformes) ? x.plateformes : ["instagram", "tiktok"]).map((r: string) => String(r).toLowerCase()).filter((r: string) => r === "instagram" || r === "tiktok"),
+    sujet: couper(String(x.sujet ?? "").trim(), 200), quoi: couper(String(x.quoi ?? "").trim(), 500), pourquoi: couper(String(x.pourquoi ?? "").trim(), 300),
+    pilier: x.pilier ? String(x.pilier) : undefined,
+  }));
+  const formats = projet === "chinois" ? ["video"] : ["reel", "carrousel"];
+  const faux = posts.find(p => !/^\d{4}-\d{2}-\d{2}$/.test(p.jour) || p.jour < suivante || p.jour > fin_suivante || !/^\d{2}:\d{2}$/.test(p.heure) || !formats.includes(p.format) || !p.plateformes.length || !p.sujet || !p.quoi);
+  if (faux) throw new Error(`entrée d'agenda refusée (jour entre ${suivante} et ${fin_suivante}, heure HH:MM, format ${formats.join("|")}, sujet et quoi obligatoires) : ${JSON.stringify(faux)}`);
+  return posts.sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
+}
+
+async function appliquerAgenda(projet: Projet, semaine: string, posts: any[]) {
+  const { suivante, fin_suivante } = lundis();
+  await poserEtat(`agenda_iris_${projet}`, { du: suivante, au: fin_suivante, semaine, posts, cree_le: new Date().toISOString() });
+  if (projet !== "lpcs") return;
+  // Les créneaux pas encore lancés de cette semaine-là sont refaits d'après l'agenda d'Iris (lib/agenda.ts le lit).
+  const { error } = await supabase.from("agenda_posts").delete().eq("statut", "prevu")
+    .gte("creneau", parisVersIso(suivante, "00:00")).lte("creneau", parisVersIso(fin_suivante, "23:59"))
+    .gt("creneau", new Date(Date.now() + 6 * 3600e3).toISOString());
+  if (error) throw new Error(`agenda_posts : ${error.message}`);
+  await ouvrirCreneaux(9);
+}
 
 async function enregistrer(fichier: string) {
   const a: any = JSON.parse(readFileSync(fichier.replace(/^~/, process.env.HOME || "~"), "utf8"));
@@ -481,20 +585,22 @@ async function enregistrer(fichier: string) {
   const fautives = recos.filter((r: any) => !ACTIONS.has(r.action) || !r.quoi || !r.preuve);
   if (fautives.length) throw new Error(`recommandation sans action valable (${[...ACTIONS].join(", ")}), sans « quoi » ou sans « preuve » chiffrée : ${JSON.stringify(fautives[0])}`);
   if (!recos.length) throw new Error("au moins une recommandation (Hippolyte veut savoir quoi faire)");
+  const agenda = a.sorte === "semaine" ? verifierAgenda(projet, a.agenda) : null;
   let whatsapp = String(a.whatsapp ?? "").trim();
   if (whatsapp.split("\n").length > 7 || whatsapp.length > 900) throw new Error("whatsapp trop long : 5 lignes, 700 signes au plus");
   const cible = String(a.cible ?? (a.sorte === "semaine" ? semaineISO() : a.sorte === "concurrents" ? aujourdhui() : ""));
   const { error } = await supabase.from("analyste_notes").upsert({
     projet, sorte: a.sorte, cible, titre: couper(a.titre, 160), resume: couper(a.resume, 600), verdict: a.verdict ?? null,
-    recommandations: recos.slice(0, 8), details: { points: a.points ?? [], concurrents: a.concurrents ?? [], suivi: a.suivi ?? [] }, whatsapp: whatsapp || null,
+    recommandations: recos.slice(0, 10), details: { points: a.points ?? [], concurrents: a.concurrents ?? [], suivi: a.suivi ?? [], ...(agenda ? { agenda } : {}) }, whatsapp: whatsapp || null,
     cree_le: new Date().toISOString(),
   }, { onConflict: "projet,sorte,cible" });
   if (error) throw new Error(`analyste_notes : ${error.message}`);
+  if (agenda) await appliquerAgenda(projet, cible, agenda);
   if (whatsapp) {
     const tete = `🧠 Analyste · ${PROJETS[projet].nom}`;
     await informer({ agent: "analyste", equipe: "marketing", societe: projet === "chinois" ? "daedalus" : "lpcs", texte: `${tete}\n${whatsapp}\n(Le détail dans DAEDALUS › Projets › ${PROJETS[projet].nom} › Analyste)`, cle: `analyste:${projet}:${a.sorte}:${cible}` });
   }
-  console.log(`Analyse enregistrée : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s))${whatsapp ? ", WhatsApp envoyé" : ""}.`);
+  console.log(`Analyse enregistrée : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s))${agenda ? `, agenda de ${agenda.length} post(s) appliqué` : ""}${whatsapp ? ", WhatsApp envoyé" : ""}.`);
 }
 
 /* ─────────────────────────────── Liste des concurrents ─────────────────────────────── */
@@ -593,6 +699,23 @@ async function main() {
     const [projet, plateforme, pseudo] = process.argv.slice(i + 1, i + 4);
     await supabase.from("iris_comptes").update({ statut: "pause", maj_le: new Date().toISOString() }).eq("projet", projet).eq("plateforme", plateforme).ilike("pseudo", pseudo.replace(/^@/, "")).eq("categorie", "concurrent");
     return console.log(`- ${projet} ${plateforme} @${pseudo}`);
+  }
+  if (ARG("--plan-du-jour")) {
+    // Pour le rédacteur du Chinois (chinois-lancer.sh) : l'entrée d'aujourd'hui de l'agenda d'Iris, ou rien.
+    const projet = (VAL("--plan-du-jour") || "chinois") as Projet;
+    const plan = await etat<any>(`agenda_iris_${projet}`);
+    const x = (plan.posts ?? []).find((p: any) => p.jour === aujourdhui());
+    if (x) console.log(`L'agenda de la semaine (bilan d'Iris du dimanche, d'après nos chiffres et ceux des concurrents) prévoit pour aujourd'hui : SUJET « ${x.sujet} » — ${x.quoi}${x.pourquoi ? ` (pourquoi : ${x.pourquoi})` : ""}. Suis-le, sauf s'il a déjà été traité un jour précédent (alors prends le plus proche dans le même esprit et dis-le dans le journal).`);
+    return;
+  }
+  if (ARG("--concurrent-modele")) {
+    // Marque LE compte qu'Hippolyte veut reproduire (iris_comptes.notes commence par « MODÈLE »).
+    const i = process.argv.indexOf("--concurrent-modele");
+    const [projet, plateforme, pseudo, ...texte] = process.argv.slice(i + 1);
+    const { error } = await supabase.from("iris_comptes").update({ notes: `MODÈLE — ${texte.join(" ") || "le style qu'Hippolyte veut reproduire"}`, maj_le: new Date().toISOString() })
+      .eq("projet", projet).eq("plateforme", plateforme).ilike("pseudo", String(pseudo).replace(/^@/, "")).eq("categorie", "concurrent");
+    if (error) throw new Error(error.message);
+    return console.log(`Modèle : ${projet} ${plateforme} @${pseudo}`);
   }
   if (ARG("--etat")) return etatGeneral();
   if (ARG("--decouvrir")) return decouvrir();
