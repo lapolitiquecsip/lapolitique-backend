@@ -285,7 +285,7 @@ async function main() {
   for (const n of notifs) parMembre.set(n.user_id, [...(parMembre.get(n.user_id) || []), n]);
   let ids = [...parMembre.keys()];
 
-  const { data: profils } = await supabase.from("profiles").select("id, display_name, subscription_tier").in("id", ids);
+  const { data: profils } = await supabase.from("profiles").select("id, display_name, subscription_tier, niveau_offert").in("id", ids);
   const profil = new Map((profils || []).map((p: any) => [p.id, p]));
   const { data: prefs } = await supabase.from("user_preferences").select("user_id, notify_email, email_min_importance, rythmes").in("user_id", ids);
   // Votes déjà servis par une alerte de texte (qui donne le vote des élus et des partis suivis) :
@@ -309,6 +309,9 @@ async function main() {
   let envoyes = 0, ignores = 0; const traites: string[] = [];
   for (const [id, toutes] of parMembre) {
     const p = pref.get(id); const pro = !!SEUL || profil.get(id)?.subscription_tier === "pro";
+    // Compte gratuit : pas d'alerte immédiate ; ses alertes attendent son brief du samedi (recap-hebdo).
+    const pf = profil.get(id);
+    if (!SEUL && pf && !["pro", "elite"].includes(pf.subscription_tier) && !pf.niveau_offert) continue;
     const dejaServis = toutes.filter(a => (a.type === "vote" || a.type === "vote_parti") && a.scrutin_id && couverts.has(`${id}|${a.scrutin_id}`));
     traites.push(...dejaServis.map(a => a.id));
     const alertes = toutes.filter(a => !dejaServis.includes(a));

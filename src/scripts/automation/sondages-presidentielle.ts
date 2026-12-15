@@ -15,6 +15,7 @@ import { acheteurDe, silenceSondages } from "../../lib/sondage-notice.js";
  *
  * Un nouveau sondage de premier tour déclenche une alerte dans l'espace des abonnés.
  * SONDAGES_SANS_ALERTE=1 : import initial, sans alerte.
+ * SONDAGES_PURGE=1 : efface toutes les lignes absentes de la liste, même nombreuses (après une correction de lecture).
  */
 
 const PAGE = "Liste_de_sondages_sur_l'élection_présidentielle_française_de_2027";
@@ -44,6 +45,7 @@ function grille($: cheerio.CheerioAPI, table: any, liens: string[][] = []): stri
       const notice = $c.find('a[href*="commission-des-sondages.fr"]').first().attr("href") || "";
       // Plusieurs candidats dans une même cellule (colonne « Autres ») : séparés par un filet.
       $c.find("hr").replaceWith(" ¦ ");
+      $c.find("br").replaceWith(" ");   // « Elabe<br>pour BFM TV » → « Elabe pour BFM TV »
       const texte = $c.text().replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
       const rs = Math.max(1, parseInt($c.attr("rowspan") || "1", 10) || 1);
       const cs = Math.max(1, parseInt($c.attr("colspan") || "1", 10) || 1);
@@ -170,9 +172,9 @@ async function main() {
     const liensNotice: string[][] = [];
     const g = grille($, el, liensNotice);
     if (g.length < 4) return;
-    // Ligne d'en-tête des noms courts : la première qui contient « (PARTI) » ou, au
-    // second tour, la deuxième ligne.
-    const iEntete = g.findIndex((r, i) => i > 0 && r.slice(3).some(x => /\(/.test(x || "")));
+    // Ligne d'en-tête des noms courts : la première où plusieurs cellules portent
+    // « Nom(PARTI) » — jamais une ligne de résultats (« 8Hollande (PS) » commence par un chiffre).
+    const iEntete = g.findIndex(r => (r || []).slice(3).filter(x => /^[^\d<—\s].*\(/.test(x || "")).length >= 2);
     if (iEntete < 0) return;
     const entete = g[iEntete];
     const tour: 1 | 2 = section2 ? 2 : 1;
@@ -183,8 +185,11 @@ async function main() {
 
     for (let r = iEntete + 1; r < g.length; r++) {
       const row = g[r]; if (!row || row.length < 5) continue;
-      const institut = (row[0] || "").trim();
+      // « Elabe pour BFM TV et… » : l'institut seul (l'acheteur vient de la notice officielle).
+      const institut = (row[0] || "").split(/\s+pour\s+/i)[0].trim();
       if (!institut || /sondeur/i.test(institut)) continue;
+      // Ligne de note sur toute la largeur (« X déclare sa candidature le… ») : pas un sondage.
+      if (row.filter(Boolean).every(x => x === row[0])) continue;
       const d = dates(row[1] || "", anneeCourante, plafond);
       if (!d) continue;
       // Ordre antichronologique : la ligne suivante n'est pas plus récente que celle-ci.
@@ -197,7 +202,8 @@ async function main() {
         if (!col || /^(blanc|abst|nsp)/i.test(norm(col))) continue;
         // « Autres » regroupe des petits candidats nommés dans la cellule (Lisnard, Ruffin…).
         const autres = /^autres?$/i.test(col);
-        for (const brut of (row[c] || "").split("¦").map(x => x.trim())) {
+        // « 1,5Polony1,5Riner » : plusieurs candidats collés dans la cellule « Autres ».
+        for (const brut of (row[c] || "").split(/¦|(?<=\p{L})\s*(?=<?\d)/u).map(x => x.trim()).filter(Boolean)) {
           const pct = nombre(brut);
           if (pct == null) continue;
           // « 36Bardella » : la colonne (CandidatRN) porte le nom du candidat testé.
@@ -213,6 +219,9 @@ async function main() {
       }
       const resultats = [...vus.values()].sort((a, b) => b.pct - a.pct);
       if (resultats.length < 2) continue;
+      // En-tête décalée (page en cours d'édition) : des « noms » comme « 32 » ou « 8Hollande ».
+      // Toute la ligne est alors mal lue : on l'écarte.
+      if (resultats.some(x => /^\d/.test(x.nom) || !/[a-zà-ÿ]{3}/i.test(x.nom))) continue;
       const total = resultats.reduce((s, x) => s + x.pct, 0);
       if (total < 60 || total > 140) continue;   // ligne de notes ou mal lue
 
@@ -241,8 +250,12 @@ async function main() {
     return;
   }
 
-  const { data: existants } = await supabase.from("sondages").select("cle");
-  const connues = new Set((existants || []).map(e => e.cle));
+  const existants: { cle: string }[] = [];
+  for (let de = 0; ; de += 1000) {
+    const { data } = await supabase.from("sondages").select("cle").eq("source_url", SOURCE).order("cle").range(de, de + 999);
+    existants.push(...(data || [])); if (!data || data.length < 1000) break;
+  }
+  const connues = new Set(existants.map(e => e.cle));
   const sansAlerte = process.env.SONDAGES_SANS_ALERTE === "1";
   const rows = uniques.map(l => ({ ...l, source_url: SOURCE, maj_le: new Date().toISOString(), ...(connues.has(l.cle) ? {} : { notifie: sansAlerte }) }));
   for (let i = 0; i < rows.length; i += 200) {
@@ -250,6 +263,14 @@ async function main() {
     if (error) throw error;
   }
   console.log(`[Sondages] ${rows.filter(r => !connues.has(r.cle)).length} nouvelle(s) hypothèse(s).`);
+  // Lignes qui ne sont plus dans la liste (mal lues autrefois, ou retirées par Wikipédia) :
+  // effacées, si la lecture du jour est complète (jamais plus de la moitié d'un coup).
+  const lues = new Set(rows.map(r => r.cle));
+  const perimees = existants.map(e => e.cle).filter(c => !lues.has(c));
+  if (perimees.length && (perimees.length <= rows.length / 2 || process.env.SONDAGES_PURGE === "1")) {
+    for (let i = 0; i < perimees.length; i += 100) await supabase.from("sondages").delete().eq("source_url", SOURCE).in("cle", perimees.slice(i, i + 100));
+    console.log(`[Sondages] ${perimees.length} ligne(s) absente(s) de la liste effacée(s).`);
+  } else if (perimees.length) console.warn(`[Sondages] ${perimees.length} ligne(s) absente(s) de la liste : trop pour effacer sans contrôle.`);
 
   await commanditaires();
   await alerter();
@@ -289,6 +310,10 @@ async function alerter() {
     .eq("notifie", false).eq("tour", 1).gte("date_fin", depuis).order("hypothese");
   const parSondage = new Map<string, any[]>();
   for (const s of nouveaux || []) { const k = `${s.institut}|${s.date_fin}`; parSondage.set(k, [...(parSondage.get(k) || []), s]); }
+  // Déjà annoncé sous un ancien libellé (« Elabepour BFM TV… » avant la correction de lecture) : pas de deuxième alerte.
+  const { data: annonces } = await supabase.from("user_notifications").select("dedup_key").eq("type", "sondage").gte("event_at", depuis).limit(5000);
+  const dejaAnnonces = new Set((annonces || []).map(a => { const [i, d] = String(a.dedup_key).replace(/^sondage:/, "").split("|"); return `${norm(i).split(" pour ")[0].replace(/pour .*$/, "").trim()}|${d}`; }));
+  for (const k of [...parSondage.keys()]) { const [i, d] = k.split("|"); if (dejaAnnonces.has(`${norm(i)}|${d}`)) parSondage.delete(k); }
   if (!parSondage.size) { await marquer(); return; }
 
   const { data: abonnes } = await supabase.from("profiles").select("id").in("subscription_tier", ["elite", "pro"]);
