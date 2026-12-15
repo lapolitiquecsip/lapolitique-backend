@@ -86,8 +86,12 @@ export async function lireFicheSenat(url: string): Promise<FicheSenat | null> {
       lien = /^apparent/i.test(m[1]) ? "apparente" : /^rattach/i.test(m[1]) ? "rattache" : "membre";
     }
   }
-  const c = fonctions.match(/(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?(?: g[ée]n[ée]rale?)?)\s+de la (commission (?:des|de la|de l'|du)\s.+?)(?=\s+(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?|Questeur|Apparent[ée]e?|Rattach[ée]e?)(?![a-zà-ÿ])|$)/i);
-  const commission = c ? c[1].replace(/^c/, "C").trim() : null;
+  // Toutes les commissions citées ; on garde la commission permanente (la commission des affaires
+  // européennes s'y ajoute, elle ne la remplace pas). « de l'aménagement » s'écrit sans espace après l'apostrophe.
+  // La fonction suivante peut commencer par « Premier/Première » (vice-président) ou « Délégué » : elle arrête la commission.
+  const cs = [...fonctions.matchAll(/(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?(?: g[ée]n[ée]rale?)?)\s+de la (commission (?:(?:des|de la|du)\s|de l['’]).+?)(?=\s+(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Premi(?:er|[èe]re)|D[ée]l[ée]gu[ée]e?|Secr[ée]taire|Rapporteure?|Questeur|Apparent[ée]e?|Rattach[ée]e?)(?![a-zà-ÿ])|$)/gi)]
+    .map(c => c[1].replace(/^c/, "C").trim());
+  const commission = cs.find(c => !/affaires europ[ée]ennes/i.test(c)) ?? cs[0] ?? null;
 
   // Corps de la fiche : de l'en-tête « Sénateur/Sénatrice de … » à « Page mise à jour ».
   const debut = l.findIndex(x => /^S[ée]nat(eur|rice) (de|du|des|d’|d')/i.test(x));
