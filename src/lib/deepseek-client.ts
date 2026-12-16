@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { verrouDeepSeek } from './deepseek-verrou.js';
 
 // ============================================================================
 // Client LLM multi-provider : GRATUIT d'abord, DeepSeek en SECOURS payant.
@@ -237,6 +238,7 @@ export class ResilientDeepSeek {
   private async callProvider(
     client: OpenAI, queue: RequestQueue, params: DeepSeekMessageParams, timeoutMs: number, label: string,
   ): Promise<DeepSeekMessage> {
+    if (label === 'DEEPSEEK') verrouDeepSeek();
     if (label === 'DEEPSEEK') params = { ...params, model: modeleDeepSeek(params.model) };
     const exec = async (): Promise<DeepSeekMessage> => {
       let attempt = 0, delay = 2000;

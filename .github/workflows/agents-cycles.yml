@@ -34,7 +34,6 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       PROGRAMMES_PUBLICATION_AUTO: ${{ vars.PROGRAMMES_PUBLICATION_AUTO || '1' }}
       # Voie de secours des pages de programme refusées aux serveurs de GitHub (lecture-officielle.ts).
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

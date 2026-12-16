@@ -24,7 +24,8 @@ def clean_env(key: str, required: bool = True) -> str:
 SUPABASE_URL = clean_env("SUPABASE_URL").rstrip("/")
 SRK = clean_env("SUPABASE_SERVICE_ROLE_KEY")
 DEEPSEEK_KEY = clean_env("DEEPSEEK_API_KEY", required=False)
-ds = OpenAI(api_key=DEEPSEEK_KEY, base_url="https://api.deepseek.com") if DEEPSEEK_KEY else None
+from deepseek_verrou import deepseek_autorise
+ds = OpenAI(api_key=DEEPSEEK_KEY, base_url="https://api.deepseek.com") if DEEPSEEK_KEY and deepseek_autorise() else None
 # 16/12/2026 : gratuit d'abord (Gemini, cascade de modèles comme src/lib/deepseek-client.ts), DeepSeek payant en secours.
 # Avant, DeepSeek seul : clé révoquée (401) = passage en échec chaque nuit.
 FREE_KEY = clean_env("LLM_FREE_API_KEY", required=False)

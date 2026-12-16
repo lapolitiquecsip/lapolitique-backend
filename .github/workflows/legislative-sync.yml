@@ -65,7 +65,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 8
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       # Résumés IA des auditions/travaux de commission (comptes rendus écrits officiels).
       - id: commissions
@@ -73,7 +72,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 15   # 2 à 8 min mesurées le 15/12 : 8 était trop juste
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       # Recalcule le taux de présence des sénateurs après mise à jour des scrutins.
       - id: presence_senateurs
@@ -97,7 +95,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 8
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       # Résumé « impact citoyen » des lois promulguées (pour le livre du Journal Officiel).
       - id: impact_citoyen
@@ -105,7 +102,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 8
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       - id: reconcile
         run: npm run automation:legislative:reconcile
