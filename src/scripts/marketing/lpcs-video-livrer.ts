@@ -38,6 +38,8 @@ async function livrer(fichier: string) {
     `🎬 Vidéo LPCS du jour : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`,
     "Découpage écrit par Opus, chaque chiffre vérifié dans son programme officiel. À valider, puis à poster à la main (TikTok + Instagram).",
     ...(a.voix_secours ? ["⚠️ Voix gratuite de secours : ElevenLabs a refusé (crédits du mois épuisés ?)."] : []),
+    // Critique avant rendu (16/12) : ce qu'elle voyait encore de bloquant après la correction des scènes.
+    ...(Array.isArray(a.critique) && a.critique.length ? [`⚠️ À regarder avant de poster (critique de mise en page) : ${a.critique.slice(0, 3).join(" · ")}`] : []),
     `Version pleine qualité : ${pub(`${base}/${a.slug}.mp4`)}`,
     "",
     "Légende à copier :",

@@ -47,6 +47,8 @@ async function livrer(fichier: string) {
   const texte = [
     `🐼 Chinois chaque jour · Jour ${nn}${a.titre ? ` : ${a.titre}` : ""}`,
     `À poster sur TikTok à 18 h. La vidéo est juste au-dessus. Version pleine qualité : ${pub(`${base}/jour-${nn}.mp4`)}`,
+    // Critique avant rendu (16/12) : ce qu'elle voyait encore de bloquant après la correction des scènes.
+    ...(Array.isArray(a.critique) && a.critique.length ? ["", `⚠️ À regarder avant de poster (critique de mise en page) : ${a.critique.slice(0, 3).join(" · ")}`] : []),
     "",
     "Légende à copier :",
     legende,
