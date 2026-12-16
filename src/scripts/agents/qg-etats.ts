@@ -44,10 +44,16 @@ async function etatGithub(depot: string, fichier: string) {
   if (!runs.length) return null;
   const d = runs[0];
   const echecs = runs.filter((x: any) => x.conclusion === "failure").length;
-  const e: Etat = d.conclusion === "success" ? (echecs >= 2 ? "attention" : "ok") : d.conclusion === "failure" ? "panne" : "attention";
+  // 16/12/2026 : une tâche mensuelle réparée restait « à surveiller » des mois à cause d'échecs anciens
+  // (Marius, Diane, Mathilde). Après un passage réussi, on ne compte que les échecs des 7 derniers jours,
+  // et deux réussites de suite valent « réparée ».
+  const recents = runs.filter((x: any) => Date.now() - Date.parse(x.created_at) < 7 * 864e5);
+  const echecsRecents = recents.filter((x: any) => x.conclusion === "failure").length;
+  const repare = runs.length >= 2 && runs[0].conclusion === "success" && runs[1].conclusion === "success";
+  const e: Etat = d.conclusion === "success" ? (echecsRecents >= 2 && !repare ? "attention" : "ok") : d.conclusion === "failure" ? "panne" : "attention";
   const message = e === "ok" ? null
     : d.conclusion === "failure" ? `Dernier passage en échec${echecs > 1 ? ` (${echecs} sur les ${runs.length} derniers)` : ""}`
-    : d.conclusion === "success" ? `${echecs} échecs sur les ${runs.length} derniers passages`
+    : d.conclusion === "success" ? `${echecsRecents} échecs en 7 jours (dernier passage réussi)`
     : `Dernier passage : ${d.conclusion}`;
   return { dernier_passage: d.updated_at as string, dernier_etat: e, dernier_message: message };
 }

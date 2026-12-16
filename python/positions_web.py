@@ -23,8 +23,13 @@ def clean_env(key: str, required: bool = True) -> str:
 
 SUPABASE_URL = clean_env("SUPABASE_URL").rstrip("/")
 SRK = clean_env("SUPABASE_SERVICE_ROLE_KEY")
-DEEPSEEK_KEY = clean_env("DEEPSEEK_API_KEY")
-ds = OpenAI(api_key=DEEPSEEK_KEY, base_url="https://api.deepseek.com")
+DEEPSEEK_KEY = clean_env("DEEPSEEK_API_KEY", required=False)
+ds = OpenAI(api_key=DEEPSEEK_KEY, base_url="https://api.deepseek.com") if DEEPSEEK_KEY else None
+# 16/12/2026 : gratuit d'abord (Gemini, cascade de modèles comme src/lib/deepseek-client.ts), DeepSeek payant en secours.
+# Avant, DeepSeek seul : clé révoquée (401) = passage en échec chaque nuit.
+FREE_KEY = clean_env("LLM_FREE_API_KEY", required=False)
+gratuit = OpenAI(api_key=FREE_KEY, base_url=os.getenv("LLM_FREE_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta/openai/") if FREE_KEY else None
+FREE_MODELS = [m.strip() for m in (os.getenv("LLM_FREE_MODELS") or "gemini-3.6-flash,gemini-3.5-flash,gemini-flash-latest,gemini-3.1-flash-lite,gemini-flash-lite-latest").split(",") if m.strip()]
 
 
 def deepseek_has_budget() -> bool:
@@ -40,7 +45,9 @@ def deepseek_has_budget() -> bool:
         return True  # vérif réseau échouée → on laisse tenter
 
 
-if not deepseek_has_budget():
+if ds and not deepseek_has_budget():
+    ds = None  # DeepSeek à sec : on garde le gratuit
+if not gratuit and not ds:
     print("=" * 72)
     print("[BUDGET] SOLDE DEEPSEEK EPUISE — extraction des positions web IGNOREE pour ce run.")
     print("[BUDGET] Recharger https://platform.deepseek.com/top_up pour reactiver l'IA.")
@@ -109,16 +116,23 @@ def extract_positions(name, text):
         "summary : 1 phrase factuelle et neutre citant ce que dit le texte (vide si inconnu).\n"
         'Réponds en français en JSON : { "positions": { "<slug>": { "stance": "...", "summary": "..." } } }'
     )
-    resp = ds.chat.completions.create(
-        model="deepseek-v4-flash",
-        max_tokens=2500,
-        response_format={"type": "json_object"},
-        messages=[
-            {"role": "system", "content": sys},
-            {"role": "user", "content": f"Candidat : {name}\n\nPROPOSITIONS :\n{issues_txt}\n\nTEXTE :\n{text[:45000]}"},
-        ],
-    )
-    raw = resp.choices[0].message.content or ""
+    messages = [
+        {"role": "system", "content": sys},
+        {"role": "user", "content": f"Candidat : {name}\n\nPROPOSITIONS :\n{issues_txt}\n\nTEXTE :\n{text[:45000]}"},
+    ]
+    raw = ""
+    essais = [(gratuit, m, 8000) for m in FREE_MODELS if gratuit] + ([(ds, "deepseek-v4-flash", 2500)] if ds else [])
+    for client, modele, jetons in essais:
+        try:
+            resp = client.chat.completions.create(model=modele, max_tokens=jetons, response_format={"type": "json_object"}, messages=messages)
+            raw = resp.choices[0].message.content or ""
+            if raw.strip():
+                break
+        except Exception as e:  # quota (429), modèle saturé (503), clé refusée (401) : on passe au suivant
+            print(f"  {modele} indisponible : {str(e)[:120]}")
+    if not raw.strip():
+        print(f"::warning::aucune IA disponible pour {name} (gratuit saturé, DeepSeek refusé) : candidat sauté")
+        return {}
     try:
         return json.loads(raw[raw.index("{"): raw.rindex("}") + 1]).get("positions", {})
     except Exception:

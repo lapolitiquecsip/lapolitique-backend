@@ -25,7 +25,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 95   # 16/12 : marges des étapes élargies + 2e tentative réseau (passage habituel ~45 min)
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -44,9 +44,11 @@ jobs:
         timeout-minutes: 10
       # Textes du Sénat
       - id: textes_senat
-        run: npm run automation:senate
+        # 16/12 : senat.fr parfois injoignable une minute (« fetch failed ») → 2e tentative 2 min plus tard
+        run: |
+          npm run automation:senate || (echo "::warning::senat.fr : 2e tentative dans 2 min" && sleep 120 && npm run automation:senate)
         continue-on-error: true
-        timeout-minutes: 25   # ~13 min d'habitude (mesuré du 04 au 05/12)
+        timeout-minutes: 35   # ~14-15 min d'habitude (mesuré du 04/12 au 15/12)
       # Amendements du Sénat (archive AMELI > 250 Mo, téléchargée seulement quand elle change)
       - id: amendements_senat
         run: npm run automation:senate:amendments
@@ -69,7 +71,7 @@ jobs:
       - id: commissions
         run: npm run data:sync-commission-reports -- --limit=25
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 15   # 2 à 8 min mesurées le 15/12 : 8 était trop juste
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
@@ -77,12 +79,14 @@ jobs:
       - id: presence_senateurs
         run: npm run data:sync-senator-participation
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 12   # 4 à 5 min mesurées le 15/12 : 5 était trop juste
       # Votes de l'Assemblée nationale
       - id: votes_an
-        run: npm run automation:votes
+        # 16/12 : connexion de l'AN parfois coupée (« other side closed ») → 2e tentative 1 min plus tard
+        run: |
+          npm run automation:votes || (echo "::warning::AN : 2e tentative dans 1 min" && sleep 60 && npm run automation:votes)
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 20
       - id: initiatives
         run: npm run data:sync-initiative-counts
         continue-on-error: true
