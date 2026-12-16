@@ -47,6 +47,8 @@ async function livrer(fichier: string) {
   const texte = [
     `🐼 Chinois chaque jour · Jour ${nn}${a.titre ? ` : ${a.titre}` : ""}`,
     `À poster sur TikTok à 18 h. La vidéo est juste au-dessus. Version pleine qualité : ${pub(`${base}/jour-${nn}.mp4`)}`,
+    "",
+    "💬 Ton avis ? Réponds « avis » + ce que tu en penses (ex. « avis trop lent, super le quiz ») : il sera rattaché aux scènes pour les prochaines vidéos.",
     // Critique avant rendu (16/12) : ce qu'elle voyait encore de bloquant après la correction des scènes.
     ...(Array.isArray(a.critique) && a.critique.length ? ["", `⚠️ À regarder avant de poster (critique de mise en page) : ${a.critique.slice(0, 3).join(" · ")}`] : []),
     "",
@@ -58,6 +60,11 @@ async function livrer(fichier: string) {
     images: [{ url: pub(`${base}/jour-${nn}-whatsapp.mp4`), legende: `Jour ${nn}${a.titre ? ` · ${a.titre}` : ""}` }],
     texte,
   });
+  // Pour l'avis d'Hippolyte (16/12) : la vidéo du jour et ses scènes types, lues par la fonction qg.
+  if (Array.isArray(a.scenes)) {
+    const valeur = { projet: "chinois", video: jour(), titre: `Jour ${nn}${a.titre ? ` · ${a.titre}` : ""}`, scenes: a.scenes, le: new Date().toISOString() };
+    for (const cle of ["derniere_video", "derniere_video_chinois"]) await supabase.from("qg_etat").upsert({ cle, valeur, maj_le: valeur.le });
+  }
   // La légende seule, dans son propre message : appui long → Copier.
   await informer({ agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-legende-${jour()}`, texte: legende });
   await fil(Number(a.jour), "envoye", { ...details(a), fichiers: { video: pub(`${base}/jour-${nn}.mp4`), whatsapp: pub(`${base}/jour-${nn}-whatsapp.mp4`), serveur: a.video } });

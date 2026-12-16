@@ -23,6 +23,12 @@ async function fil(source: string, etape: string, extra: Record<string, unknown>
   if (error) console.error(`[LPCS vidéo] contenus : ${error.message}`);
 }
 
+/** Pour l'avis d'Hippolyte (16/12, « avis … » sur WhatsApp) : la vidéo du jour et ses scènes types, lues par la fonction qg. */
+async function derniereVideo(v: { projet: string; video: string; titre: string; scenes: string[] }) {
+  const valeur = { ...v, le: new Date().toISOString() };
+  for (const cle of ["derniere_video", `derniere_video_${v.projet}`]) await supabase.from("qg_etat").upsert({ cle, valeur, maj_le: valeur.le });
+}
+
 async function livrer(fichier: string) {
   const a = JSON.parse(readFileSync(fichier, "utf8").replace(/^﻿/, ""));
   for (const k of ["date", "video", "whatsapp", "legende", "slug"]) if (!a[k]) throw new Error(`aujourdhui.json : « ${k} » manque`);
@@ -38,6 +44,7 @@ async function livrer(fichier: string) {
     `🎬 Vidéo LPCS du jour : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`,
     "Découpage écrit par Opus, chaque chiffre vérifié dans son programme officiel. À valider, puis à poster à la main (TikTok + Instagram).",
     ...(a.voix_secours ? ["⚠️ Voix gratuite de secours : ElevenLabs a refusé (crédits du mois épuisés ?)."] : []),
+    "💬 Ton avis ? Réponds « avis » + ce que tu en penses (ex. « avis trop lent au début, super la carte ») : il sera rattaché aux scènes pour les prochaines vidéos.",
     // Critique avant rendu (16/12) : ce qu'elle voyait encore de bloquant après la correction des scènes.
     ...(Array.isArray(a.critique) && a.critique.length ? [`⚠️ À regarder avant de poster (critique de mise en page) : ${a.critique.slice(0, 3).join(" · ")}`] : []),
     `Version pleine qualité : ${pub(`${base}/${a.slug}.mp4`)}`,
@@ -56,6 +63,7 @@ async function livrer(fichier: string) {
     titre: a.titre || null, format: "et-s-il-etait-elu", duree_s: a.duree ? Number(a.duree) : null, sujet: [a.slug], legende,
     fichiers: { video: pub(`${base}/${a.slug}.mp4`), whatsapp: pub(`${base}/${a.slug}-whatsapp.mp4`), serveur: a.video },
   });
+  if (Array.isArray(a.scenes)) await derniereVideo({ projet: "lpcs", video: a.date, titre: a.titre || a.nom, scenes: a.scenes });
   await passage(AGENT, "ok", `${a.nom} livré sur WhatsApp.`);
   console.log(`${a.nom} livré.`);
 }
