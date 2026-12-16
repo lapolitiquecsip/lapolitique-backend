@@ -214,8 +214,10 @@ async function rangerPost(projet: Projet, plateforme: "instagram" | "tiktok", p:
 
 /** Faut-il relire ce compte maintenant ? (officiel et Instagram : à chaque passage ; TikTok par Treg : 3 h si un post a moins de 72 h, sinon 8 h). */
 async function aRelire(projet: Projet, c: NotreCompte): Promise<boolean> {
-  if (c.lecture !== "tiktok_treg") return true;
+  if (c.lecture === "tiktok_officiel" || c.lecture === "instagram_officiel") return true;
   const e = await etat<any>(`analyste_lu_${projet}_${c.plateforme}`);
+  // 17/12 : une lecture ratée se retente 40 min plus tard (avant : 3 à 8 h d'aveuglement pour une seule panne).
+  if (e.le && e.ok === false) return Date.now() - Date.parse(e.le) > 40 * 60e3;
   const { data } = await supabase.from("iris_nos_posts").select("publie_le").eq("projet", projet).eq("plateforme", c.plateforme).order("publie_le", { ascending: false }).limit(1);
   const recent = data?.[0] && Date.now() - Date.parse(data[0].publie_le) < 72 * 3600e3;
   return !e.le || Date.now() - Date.parse(e.le) > (recent ? 3 : 8) * 3600e3;
