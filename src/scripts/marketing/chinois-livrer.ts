@@ -19,6 +19,10 @@ const pub = (chemin: string) => B.getPublicUrl(chemin).data.publicUrl;
 const jour = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
 
 /** Fil de vie du contenu (table contenus, compte « chinois »). Ne bloque jamais la livraison. */
+// Studio DAEDALUS (16/12) : une version corrigée à la demande d'Hippolyte → RETOUCHE=<n°>, RETOUCHE_DEMANDE=<sa demande>.
+const RN = process.env.RETOUCHE ? Number(process.env.RETOUCHE) : 0;
+const SUF = RN ? `-v${RN}` : "";
+const DEMANDE = (process.env.RETOUCHE_DEMANDE ?? "").slice(0, 300);
 async function fil(numero: number | null, etape: string, extra: Record<string, unknown> = {}) {
   const source = numero ? `chinois:jour-${String(numero).padStart(2, "0")}` : `chinois:echec-${jour()}`;
   const { error } = await supabase.from("contenus").upsert(
@@ -40,13 +44,14 @@ async function livrer(fichier: string) {
   const legende = readFileSync(a.legende, "utf8").replace(/^﻿/, "").trim();
   const base = `chinois/${jour()}`;
   const nn = String(a.jour).padStart(2, "0");
-  for (const [f, nom] of [[a.video, `jour-${nn}.mp4`], [a.whatsapp, `jour-${nn}-whatsapp.mp4`]] as const) {
+  for (const [f, nom] of [[a.video, `jour-${nn}${SUF}.mp4`], [a.whatsapp, `jour-${nn}${SUF}-whatsapp.mp4`]] as const) {
     const { error } = await B.upload(`${base}/${nom}`, readFileSync(f), { contentType: "video/mp4", upsert: true });
     if (error) throw new Error(`Storage : ${error.message}`);
   }
   const texte = [
-    `🐼 Chinois chaque jour · Jour ${nn}${a.titre ? ` : ${a.titre}` : ""}`,
-    `À poster sur TikTok à 18 h. La vidéo est juste au-dessus. Version pleine qualité : ${pub(`${base}/jour-${nn}.mp4`)}`,
+    RN ? `🛠️ Chinois · Jour ${nn} corrigé (version ${RN})${a.titre ? ` : ${a.titre}` : ""}` : `🐼 Chinois chaque jour · Jour ${nn}${a.titre ? ` : ${a.titre}` : ""}`,
+    ...(RN ? [`Ta demande (studio DAEDALUS) : « ${DEMANDE} ». Si ça te va, poste celle-ci.`] : []),
+    `À poster sur TikTok à 18 h. La vidéo est juste au-dessus. Version pleine qualité : ${pub(`${base}/jour-${nn}${SUF}.mp4`)}`,
     "",
     "💬 Ton avis ? Réponds « avis » + ce que tu en penses (ex. « avis trop lent, super le quiz ») : il sera rattaché aux scènes pour les prochaines vidéos.",
     // Critique avant rendu (16/12) : ce qu'elle voyait encore de bloquant après la correction des scènes.
@@ -56,8 +61,8 @@ async function livrer(fichier: string) {
     legende,
   ].join("\n");
   await informer({
-    agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-jour-${jour()}`,
-    images: [{ url: pub(`${base}/jour-${nn}-whatsapp.mp4`), legende: `Jour ${nn}${a.titre ? ` · ${a.titre}` : ""}` }],
+    agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-jour-${jour()}${SUF}`,
+    images: [{ url: pub(`${base}/jour-${nn}${SUF}-whatsapp.mp4`), legende: `Jour ${nn}${a.titre ? ` · ${a.titre}` : ""}` }],
     texte,
   });
   // Pour l'avis d'Hippolyte (16/12) : la vidéo du jour et ses scènes types, lues par la fonction qg.
@@ -66,8 +71,8 @@ async function livrer(fichier: string) {
     for (const cle of ["derniere_video", "derniere_video_chinois"]) await supabase.from("qg_etat").upsert({ cle, valeur, maj_le: valeur.le });
   }
   // La légende seule, dans son propre message : appui long → Copier.
-  await informer({ agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-legende-${jour()}`, texte: legende });
-  await fil(Number(a.jour), "envoye", { ...details(a), fichiers: { video: pub(`${base}/jour-${nn}.mp4`), whatsapp: pub(`${base}/jour-${nn}-whatsapp.mp4`), serveur: a.video } });
+  await informer({ agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-legende-${jour()}${SUF}`, texte: legende });
+  await fil(Number(a.jour), "envoye", { ...details(a), fichiers: { video: pub(`${base}/jour-${nn}${SUF}.mp4`), whatsapp: pub(`${base}/jour-${nn}${SUF}-whatsapp.mp4`), serveur: a.video, dossier: a.episode ?? null, version: RN || 1 } });
   await passage(AGENT, "ok", `Jour ${nn} livré sur WhatsApp.`);
   console.log(`Jour ${nn} livré.`);
 }

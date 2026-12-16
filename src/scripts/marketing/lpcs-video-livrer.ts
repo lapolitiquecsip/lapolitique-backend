@@ -15,6 +15,10 @@ const AGENT = "serveur:lpcs-video-livraison";
 const B = supabase.storage.from("publications");
 const pub = (chemin: string) => B.getPublicUrl(chemin).data.publicUrl;
 const jour = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+// Studio DAEDALUS (16/12) : une version corrigée à la demande d'Hippolyte → RETOUCHE=<n°>, RETOUCHE_DEMANDE=<sa demande>.
+const RN = process.env.RETOUCHE ? Number(process.env.RETOUCHE) : 0;
+const SUF = RN ? `-v${RN}` : "";
+const DEMANDE = (process.env.RETOUCHE_DEMANDE ?? "").slice(0, 300);
 
 /** Fil de vie du contenu (table contenus, compte « lpcs »). Ne bloque jamais la livraison. */
 async function fil(source: string, etape: string, extra: Record<string, unknown> = {}) {
@@ -36,32 +40,34 @@ async function livrer(fichier: string) {
   if (statSync(a.whatsapp).size > 15.8e6) throw new Error(`la version WhatsApp fait ${(statSync(a.whatsapp).size / 1e6).toFixed(1)} Mo (16 Mo au plus)`);
   const legende = readFileSync(a.legende, "utf8").replace(/^﻿/, "").trim();
   const base = `lpcs-videos/${a.date}`;
-  for (const [f, nom] of [[a.video, `${a.slug}.mp4`], [a.whatsapp, `${a.slug}-whatsapp.mp4`]] as const) {
+  for (const [f, nom] of [[a.video, `${a.slug}${SUF}.mp4`], [a.whatsapp, `${a.slug}${SUF}-whatsapp.mp4`]] as const) {
     const { error } = await B.upload(`${base}/${nom}`, readFileSync(f), { contentType: "video/mp4", upsert: true });
     if (error) throw new Error(`Storage : ${error.message}`);
   }
   const texte = [
-    `🎬 Vidéo LPCS du jour : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`,
-    "Découpage écrit par Opus, chaque chiffre vérifié dans son programme officiel. À valider, puis à poster à la main (TikTok + Instagram).",
+    RN ? `🛠️ Vidéo LPCS corrigée (version ${RN}) : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`
+       : `🎬 Vidéo LPCS du jour : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`,
+    RN ? `Ta demande (studio DAEDALUS) : « ${DEMANDE} ». Chiffres revérifiés dans le programme officiel. Si ça te va, poste celle-ci.`
+       : "Découpage écrit par Opus, chaque chiffre vérifié dans son programme officiel. À valider, puis à poster à la main (TikTok + Instagram).",
     ...(a.voix_secours ? ["⚠️ Voix gratuite de secours : ElevenLabs a refusé (crédits du mois épuisés ?)."] : []),
     "💬 Ton avis ? Réponds « avis » + ce que tu en penses (ex. « avis trop lent au début, super la carte ») : il sera rattaché aux scènes pour les prochaines vidéos.",
     // Critique avant rendu (16/12) : ce qu'elle voyait encore de bloquant après la correction des scènes.
     ...(Array.isArray(a.critique) && a.critique.length ? [`⚠️ À regarder avant de poster (critique de mise en page) : ${a.critique.slice(0, 3).join(" · ")}`] : []),
-    `Version pleine qualité : ${pub(`${base}/${a.slug}.mp4`)}`,
+    `Version pleine qualité : ${pub(`${base}/${a.slug}${SUF}.mp4`)}`,
     "",
     "Légende à copier :",
     legende,
   ].join("\n");
   await informer({
-    agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-${a.date}`,
-    images: [{ url: pub(`${base}/${a.slug}-whatsapp.mp4`), legende: a.titre || a.nom }],
+    agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-${a.date}${SUF}`,
+    images: [{ url: pub(`${base}/${a.slug}${SUF}-whatsapp.mp4`), legende: a.titre || a.nom }],
     texte,
   });
   // La légende seule, dans son propre message : appui long → Copier.
-  await informer({ agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-legende-${a.date}`, texte: legende });
+  await informer({ agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-legende-${a.date}${SUF}`, texte: legende });
   await fil(`lpcs-video:${a.date}`, "envoye", {
-    titre: a.titre || null, format: "et-s-il-etait-elu", duree_s: a.duree ? Number(a.duree) : null, sujet: [a.slug], legende,
-    fichiers: { video: pub(`${base}/${a.slug}.mp4`), whatsapp: pub(`${base}/${a.slug}-whatsapp.mp4`), serveur: a.video },
+    titre: a.titre || null, format: a.format || "et-s-il-etait-elu", duree_s: a.duree ? Number(a.duree) : null, sujet: [a.slug], legende,
+    fichiers: { video: pub(`${base}/${a.slug}${SUF}.mp4`), whatsapp: pub(`${base}/${a.slug}${SUF}-whatsapp.mp4`), serveur: a.video, dossier: a.dossier ?? null, version: RN || 1 },
   });
   if (Array.isArray(a.scenes)) await derniereVideo({ projet: "lpcs", video: a.date, titre: a.titre || a.nom, scenes: a.scenes });
   await passage(AGENT, "ok", `${a.nom} livré sur WhatsApp.`);
