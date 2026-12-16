@@ -29,7 +29,7 @@ const ARG = (n: string) => process.argv.includes(n);
 const apres = (n: string, k = 1) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + k] : undefined; };
 const PROJETS: Projet[] = ["lpcs", "chinois"];
 const NOM: Record<Projet, string> = { lpcs: "LPCS", chinois: "Chinois" };
-const OBLIGATOIRES = new Set(["accroche", "fin"]);   // jamais mises de côté : la vidéo ne peut pas s'en passer
+const OBLIGATOIRES = new Set(["accroche", "fin", "fin_site", "fin_avis"]);   // jamais mises de côté : la vidéo ne peut pas s'en passer
 
 async function lire<T>(cle: string, defaut: T): Promise<T> {
   const { data } = await supabase.from("qg_etat").select("valeur").eq("cle", cle).maybeSingle();
