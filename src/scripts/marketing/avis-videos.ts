@@ -47,7 +47,7 @@ Les scènes de la vidéo, dans l'ordre (scène type) : ${(a.scenes ?? []).map((s
 
 Découpe l'avis en remarques. Rattache chacune à UNE scène type de la liste (écris son nom exact) si elle vise une scène (« la carte », « le quiz », « le bulletin de paie », « au début » = la 1re scène, « la fin »…), sinon à "general" (rythme, voix, musique, durée, sujet, ton, accroche en général…). Sens : "positif", "negatif" ou "neutre". « quoi » = la remarque reformulée en une phrase courte et actionnable pour le rédacteur (« trop lent : couper les silences », « la carte animée plaît : en mettre plus »). N'invente rien qui n'est pas dans l'avis.
 Réponds par UN tableau JSON, rien d'autre : [{"recette": "...", "sens": "...", "quoi": "..."}]`;
-  const r = spawnSync(`${homedir()}/.local/bin/claude`, ["-p", "--model", "claude-sonnet-5-5", "--tools", ""], {
+  const r = spawnSync(`${homedir()}/bin/claude`, ["-p", "--model", "claude-sonnet-5-5", "--tools", ""], {
     input: consigne, encoding: "utf8", timeout: 300_000, env: { ...process.env, CLAUDE_CONFIG_DIR: `${homedir()}/.claude-c2` },
   });
   try {
