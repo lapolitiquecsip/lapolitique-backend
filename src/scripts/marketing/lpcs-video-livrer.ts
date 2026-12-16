@@ -1,0 +1,72 @@
+import "dotenv/config";
+import { readFileSync, statSync, existsSync } from "node:fs";
+import { supabase } from "../../config/supabase.js";
+import { informer, passage } from "../../lib/qg.js";
+
+/**
+ * Vidéos LPCS « Et s'il était élu ? » (16/12/2026, « Branche la chaîne sur le serveur »).
+ * Appelé par ~/lpcs/lpcs-studio/lpcs-lancer.sh sur le serveur, après 9 h :
+ *   --livrer <aujourdhui.json>   { date, titre, nom, slug, video, whatsapp, legende, duree } → Storage + WhatsApp
+ *   --echec "<cause>"            prévient qu'il n'y aura pas de vidéo aujourd'hui (et pourquoi)
+ * Le découpage est écrit par Claude Opus (gagnant du test à l'aveugle du 16/12) puis vérifié sans IA : aucun chiffre
+ * absent du programme officiel. Hippolyte valide et poste à la main. Rien n'est publié automatiquement.
+ */
+const AGENT = "serveur:lpcs-video-livraison";
+const B = supabase.storage.from("publications");
+const pub = (chemin: string) => B.getPublicUrl(chemin).data.publicUrl;
+const jour = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+
+/** Fil de vie du contenu (table contenus, compte « lpcs »). Ne bloque jamais la livraison. */
+async function fil(source: string, etape: string, extra: Record<string, unknown> = {}) {
+  const { error } = await supabase.from("contenus").upsert(
+    { compte: "lpcs", source, jour: jour(), plateformes: ["tiktok", "instagram"], etape, ...extra }, { onConflict: "source" });
+  if (error) console.error(`[LPCS vidéo] contenus : ${error.message}`);
+}
+
+async function livrer(fichier: string) {
+  const a = JSON.parse(readFileSync(fichier, "utf8").replace(/^﻿/, ""));
+  for (const k of ["date", "video", "whatsapp", "legende", "slug"]) if (!a[k]) throw new Error(`aujourdhui.json : « ${k} » manque`);
+  for (const f of [a.video, a.whatsapp]) if (!existsSync(f)) throw new Error(`fichier absent : ${f}`);
+  if (statSync(a.whatsapp).size > 15.8e6) throw new Error(`la version WhatsApp fait ${(statSync(a.whatsapp).size / 1e6).toFixed(1)} Mo (16 Mo au plus)`);
+  const legende = readFileSync(a.legende, "utf8").replace(/^﻿/, "").trim();
+  const base = `lpcs-videos/${a.date}`;
+  for (const [f, nom] of [[a.video, `${a.slug}.mp4`], [a.whatsapp, `${a.slug}-whatsapp.mp4`]] as const) {
+    const { error } = await B.upload(`${base}/${nom}`, readFileSync(f), { contentType: "video/mp4", upsert: true });
+    if (error) throw new Error(`Storage : ${error.message}`);
+  }
+  const texte = [
+    `🎬 Vidéo LPCS du jour : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`,
+    "Découpage écrit par Opus, chaque chiffre vérifié dans son programme officiel. À valider, puis à poster à la main (TikTok + Instagram).",
+    `Version pleine qualité : ${pub(`${base}/${a.slug}.mp4`)}`,
+    "",
+    "Légende à copier :",
+    legende,
+  ].join("\n");
+  await informer({
+    agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-${a.date}`,
+    images: [{ url: pub(`${base}/${a.slug}-whatsapp.mp4`), legende: a.titre || a.nom }],
+    texte,
+  });
+  // La légende seule, dans son propre message : appui long → Copier.
+  await informer({ agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-legende-${a.date}`, texte: legende });
+  await fil(`lpcs-video:${a.date}`, "envoye", {
+    titre: a.titre || null, format: "et-s-il-etait-elu", duree_s: a.duree ? Number(a.duree) : null, sujet: [a.slug], legende,
+    fichiers: { video: pub(`${base}/${a.slug}.mp4`), whatsapp: pub(`${base}/${a.slug}-whatsapp.mp4`), serveur: a.video },
+  });
+  await passage(AGENT, "ok", `${a.nom} livré sur WhatsApp.`);
+  console.log(`${a.nom} livré.`);
+}
+
+async function echec(cause: string) {
+  await informer({
+    agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-echec-${jour()}`,
+    texte: `🎬 Vidéo LPCS : pas de vidéo prête ce matin.\nCause : ${cause.slice(0, 600)}\nJe réessaie demain ; dis-moi si tu veux que je la relance aujourd'hui.`,
+  });
+  await fil(`lpcs-video:echec-${jour()}`, "echec", { echec: cause.slice(0, 600) });
+  await passage(AGENT, "panne", cause.slice(0, 300));
+}
+
+const i = process.argv.indexOf("--livrer"), e = process.argv.indexOf("--echec");
+(i > 0 ? livrer(process.argv[i + 1]) : e > 0 ? echec(process.argv[e + 1] || "inconnue") : Promise.reject(new Error("--livrer <json> | --echec <cause>")))
+  .then(() => process.exit(0))
+  .catch(async err => { console.error(`[LPCS vidéo] ${(err as Error).message}`); if (i > 0) await echec(`livraison impossible : ${(err as Error).message}`).catch(() => {}); process.exit(1); });
