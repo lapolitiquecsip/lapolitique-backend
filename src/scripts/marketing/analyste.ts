@@ -542,6 +542,10 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
     base.semaine_prochaine = { du: L.suivante, au: L.fin_suivante };
     const precedent = await etat<any>(`agenda_iris_${projet}`);
     base.agenda_precedent = precedent.posts ? precedent : null;
+    // Captures de la rétention TikTok envoyées par Hippolyte sur WhatsApp le dimanche (16/12) : la courbe « qui décroche à
+    // quelle seconde », que l'API ne donne pas. Seulement celles de la semaine en cours.
+    const ret = await etat<any>(`retention_${projet}`);
+    base.captures_retention = ret.semaine === L.cette_semaine && ret.images?.length ? ret.images : [];
     base.agenda_regles = projet === "lpcs"
       ? "Formats : video | reel | carrousel ; réseaux : instagram et/ou tiktok. Au plus 2 posts par jour (13 h et 18 h environ). "
         + "« video » = la vidéo motion design fabriquée AUTOMATIQUEMENT chaque nuit sur le serveur (une par jour, 7 entrées « video » : une par jour) : "
@@ -699,6 +703,20 @@ async function decouvrir() {
   console.log(`Découverte ${projet} : ${candidats.length} comptes lus, ${usd.toFixed(4)} $.`);
 }
 
+/** Dimanche 17 h (minuterie du serveur) : demande à Hippolyte les captures de rétention TikTok de la semaine, et ouvre
+ *  3 h pendant lesquelles une image légendée « lpcs » ou « chinois » leur est rangée (fonction qg). */
+async function rappelRetention() {
+  const fin = new Date(Date.now() + 3.5 * 3600e3).toISOString();
+  await poserEtat("retention_attente", { depuis: new Date().toISOString(), jusqu_a: fin });
+  await informer({
+    agent: "analyste", societe: "lpcs", cle: `retention-rappel-${aujourdhui()}`,
+    texte: "📉 Captures de rétention TikTok (2 min) pour le bilan d'Iris de 20 h.\n"
+      + "Dans TikTok : ouvre chaque vidéo de la semaine → ••• → Statistiques → fais une capture de la courbe de rétention (« Rétention des spectateurs », avec le % regardé en entier).\n"
+      + "Envoie-les ici avec la légende « lpcs » ou « chinois » (tu peux ajouter le sujet : « chinois 多少钱 »). Jusqu'à 20 h 30.",
+  });
+  console.log("Rappel envoyé, fenêtre jusqu'à", fin);
+}
+
 async function etatGeneral() {
   for (const projet of Object.keys(PROJETS) as Projet[]) {
     const c = await concurrents(projet);
@@ -751,6 +769,7 @@ async function main() {
     return console.log(`Modèle : ${projet} ${plateforme} @${pseudo}`);
   }
   if (ARG("--etat")) return etatGeneral();
+  if (ARG("--rappel-retention")) return rappelRetention();
   if (ARG("--decouvrir")) return decouvrir();
   if (ARG("--releve")) return releve();
   console.log("Options : --releve | --dossier | --enregistrer | --concurrents | --retirer | --etat | --decouvrir");
