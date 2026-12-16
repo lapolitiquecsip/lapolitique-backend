@@ -33,9 +33,11 @@ const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n
  *   --etat        ce qui est connecté, suivi, analysé.
  */
 
-type Projet = "lpcs" | "chinois";
+// 17/12/2026 : les projets ne sont plus écrits en dur — ce sont les comptes de DAEDALUS (table comptes, statut ≠ arrêté).
+// Créer un compte dans DAEDALUS (réseaux + concurrents) suffit : relevés, départs, bilan du dimanche et agenda le prennent seuls.
+type Projet = string;
 type Point = { le: string; age_h: number; vues: number | null; portee?: number | null; likes: number | null; commentaires: number | null; partages: number | null; enregistrements: number | null; abonnements?: number | null; visionnage_ms?: number | null };
-type NotreCompte = { plateforme: "instagram" | "tiktok"; pseudo: string; lecture: "instagram_officiel" | "tiktok_officiel" | "tiktok_treg" };
+type NotreCompte = { plateforme: "instagram" | "tiktok"; pseudo: string; lecture: "instagram_officiel" | "instagram_public" | "tiktok_officiel" | "tiktok_treg" };
 
 const ARG = (n: string) => process.argv.includes(n);
 const VAL = (n: string) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
@@ -44,8 +46,11 @@ const AGENT = "tache:back:analyste.yml";
 const COMPTE_IG = process.env.INSTAGRAM_USER_ID || "17841472097024685";
 const FONCTIONS = `${process.env.SUPABASE_URL}/functions/v1`;
 
-/** Ce que l'analyste doit savoir de chaque projet pour juger (cible, objectif, ton). */
-const PROJETS: Record<Projet, { nom: string; contexte: string }> = {
+/** Ce que l'analyste doit savoir de chaque projet pour juger (cible, objectif, ton). Textes d'origine de LPCS et Chinois ;
+ *  pour un nouveau compte, le contexte vient de sa fiche DAEDALUS (ligne éditoriale, niche, public). */
+type FicheProjet = { nom: string; contexte: string; reseaux: { plateforme: string; pseudo: string }[]; formats: string[]; concurrents: { plateforme: string; pseudo: string }[]; statut: string; ligne_agenda: string | null };
+const PROJETS: Record<Projet, FicheProjet> = {};
+const CONTEXTES: Record<string, { nom: string; contexte: string }> = {
   lpcs: {
     nom: "La Politique c'est Simple",
     contexte: "Média citoyen neutre : la politique française expliquée simplement à partir des sources officielles (lois, votes des élus, programmes des candidats à la présidentielle 2027). Public : 18-35 ans sur TikTok et Instagram. Objectif : abonnés ET visites du site (lien en bio → page Présidentielle 2027 → essai Premium 7 jours). Jamais militant, jamais de fausse information.",
@@ -55,6 +60,28 @@ const PROJETS: Record<Projet, { nom: string; contexte: string }> = {
     contexte: "Compte TikTok @chinois_chaque_jour : une vidéo motion design par jour pour apprendre le chinois (un caractère ou un mot, sa décomposition, sa prononciation et ses tons). Accroche imposée : « Le chinois c'est facile, en une vidéo tu vas apprendre… ». Voix posée, DA « Encre & soleil », panda mascotte. Public : francophones débutants. Objectif : abonnés et habitude quotidienne (revenir chaque jour).",
   },
 };
+
+const sansAccents = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const pseudoPropre = (x: unknown) => String(x ?? "").trim().replace(/^@/, "").replace(/^https?:\/\/(www\.)?(tiktok|instagram)\.com\/@?/, "").replace(/[/?].*$/, "");
+/** Charge les projets depuis la table comptes (DAEDALUS). Sans réseau renseigné, un compte n'est pas suivi. */
+async function chargerProjets() {
+  const { data, error } = await supabase.from("comptes").select("slug, nom, statut, niche, public_cible, ligne_editoriale, reseaux, formats, fabrication, concurrents").neq("statut", "arrete");
+  if (error) throw new Error(`comptes : ${error.message}`);
+  for (const f of (data ?? []) as any[]) {
+    const reseaux = (Array.isArray(f.reseaux) ? f.reseaux : []).map((r: any) => ({ plateforme: String(r.plateforme ?? "").toLowerCase(), pseudo: pseudoPropre(r.pseudo ?? r.url) }))
+      .filter((r: any) => (r.plateforme === "instagram" || r.plateforme === "tiktok") && r.pseudo);
+    if (!reseaux.length) continue;
+    const base = CONTEXTES[f.slug];
+    const contexte = base?.contexte ?? [f.ligne_editoriale, f.niche && `Niche : ${f.niche}.`, f.public_cible && `Public : ${f.public_cible}.`].filter(Boolean).join(" ");
+    const fab = f.fabrication ?? {};
+    PROJETS[f.slug] = {
+      nom: base?.nom ?? f.nom ?? f.slug, contexte: contexte || f.nom, reseaux, statut: f.statut,
+      formats: Array.isArray(fab.formats_agenda) && fab.formats_agenda.length ? fab.formats_agenda.map((x: any) => String(x).toLowerCase()) : (f.slug === "lpcs" ? ["video", "reel", "carrousel"] : ["video"]),
+      concurrents: (Array.isArray(f.concurrents) ? f.concurrents : []).map((c: any) => ({ plateforme: String(c.plateforme ?? "tiktok").toLowerCase(), pseudo: pseudoPropre(c.pseudo ?? c.url) })).filter((c: any) => c.pseudo),
+      ligne_agenda: typeof fab.consigne_agenda === "string" ? fab.consigne_agenda : null,
+    };
+  }
+}
 
 const paris = (d = new Date()) => new Date(d.toLocaleString("en-US", { timeZone: "Europe/Paris" }));
 const aujourdhui = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
@@ -74,9 +101,13 @@ const poserEtat = (cle: string, valeur: unknown) => supabase.from("qg_etat").ups
  *  Chinois : 15/12, Hippolyte renonce à l'appli développeur TikTok (« trop dur ») → lu comme LPCS, page publique
  *  (crawl4ai gratuit d'abord, Treg poste « analyste » en secours). L'API officielle reste prise si un jeton existe un jour. */
 async function nosComptes(projet: Projet): Promise<NotreCompte[]> {
-  if (projet === "chinois") {
-    const { data: jeton } = await supabase.from("jetons_reseaux").select("compte").eq("plateforme", "tiktok_chinois").maybeSingle();
-    return [{ plateforme: "tiktok", pseudo: "chinois_chaque_jour", lecture: jeton ? "tiktok_officiel" : "tiktok_treg" }];
+  if (projet !== "lpcs") {
+    // Tout autre compte : ses réseaux de la fiche DAEDALUS. TikTok officiel si un jeton « tiktok_<slug> » existe, sinon page
+    // publique (crawl4ai gratuit, Treg en secours) ; Instagram : lecture publique gratuite (business_discovery, compte pro).
+    const { data: jeton } = await supabase.from("jetons_reseaux").select("compte").eq("plateforme", `tiktok_${projet}`).maybeSingle();
+    return (PROJETS[projet]?.reseaux ?? []).map(r => r.plateforme === "tiktok"
+      ? { plateforme: "tiktok" as const, pseudo: r.pseudo, lecture: jeton ? "tiktok_officiel" as const : "tiktok_treg" as const }
+      : { plateforme: "instagram" as const, pseudo: r.pseudo, lecture: "instagram_public" as const });
   }
   const v = await etat<any>("iris_nos_comptes");
   return [
@@ -155,13 +186,13 @@ async function lireInstagramOfficiel(): Promise<Lecture> {
   } catch (e) { return { ok: false, raison: (e as Error).message.slice(0, 160), usd: 0 }; }
 }
 
-async function lireTikTokTreg(pseudo: string): Promise<Lecture> {
-  const c = await lireCompte("tiktok", pseudo, "analyste");
+async function lireTikTokTreg(pseudo: string, plateforme: "tiktok" | "instagram" = "tiktok"): Promise<Lecture> {
+  const c = await lireCompte(plateforme, pseudo, "analyste");
   if (c.ok === false) return { ok: false, raison: c.raison, usd: c.usd };
   return {
     ok: true, abonnes: c.abonnes, likes: null, videos: c.nb_posts, usd: c.usd,
     posts: c.publications.filter(p => p.publie_le).map(p => ({
-      post_id: p.post_id, url: p.url, publie_le: p.publie_le!, format: "video", legende: p.legende, duree_s: p.duree_s, miniature: p.miniature,
+      post_id: p.post_id, url: p.url, publie_le: p.publie_le!, format: plateforme === "tiktok" ? "video" : (p.format || "image"), legende: p.legende, duree_s: p.duree_s, miniature: p.miniature,
       point: point(p.publie_le!, { vues: p.vues, likes: p.likes, commentaires: p.commentaires, partages: p.partages, enregistrements: p.enregistrements }),
     })),
   };
@@ -194,7 +225,8 @@ async function releverNous(projet: Projet): Promise<{ nouveaux: number; lus: num
   let nouveaux = 0, lus = 0, usd = 0; const erreurs: string[] = [];
   for (const c of await nosComptes(projet)) {
     if (!(await aRelire(projet, c))) continue;
-    const l = c.lecture === "tiktok_officiel" ? await lireTikTokOfficiel(projet) : c.lecture === "instagram_officiel" ? await lireInstagramOfficiel() : await lireTikTokTreg(c.pseudo);
+    const l = c.lecture === "tiktok_officiel" ? await lireTikTokOfficiel(projet) : c.lecture === "instagram_officiel" ? await lireInstagramOfficiel()
+      : c.lecture === "instagram_public" ? await lireTikTokTreg(c.pseudo, "instagram") : await lireTikTokTreg(c.pseudo);
     usd += l.usd;
     await poserEtat(`analyste_lu_${projet}_${c.plateforme}`, { le: new Date().toISOString(), ok: l.ok, raison: l.ok === false ? l.raison : null });
     if (l.ok === false) { erreurs.push(`${c.plateforme} : ${l.raison}`); continue; }
@@ -202,9 +234,57 @@ async function releverNous(projet: Projet): Promise<{ nouveaux: number; lus: num
     const { data: dernier } = await supabase.from("analyste_compte").select("releve_le, abonnes").eq("projet", projet).eq("plateforme", c.plateforme).order("releve_le", { ascending: false }).limit(1);
     if (!dernier?.[0] || Date.now() - Date.parse(dernier[0].releve_le) > 55 * 60e3 || dernier[0].abonnes !== l.abonnes)
       await supabase.from("analyste_compte").insert({ projet, plateforme: c.plateforme, pseudo: c.pseudo, abonnes: l.abonnes, likes: l.likes, videos: l.videos, source: c.lecture });
-    for (const p of l.posts) { if (await rangerPost(projet, c.plateforme, p)) nouveaux++; lus++; }
+    for (const p of [...l.posts].sort((x, y) => String(x.publie_le).localeCompare(String(y.publie_le)))) {
+      if (await rangerPost(projet, c.plateforme, p)) nouveaux++;
+      lus++;
+      if (p.publie_le && Date.parse(p.publie_le) > Date.now() - 8 * 864e5) await marquerPublie(projet, c.plateforme, p).catch(e => console.error(`marquerPublie : ${(e as Error).message}`));
+    }
   }
   return { nouveaux, lus, usd, erreurs };
+}
+
+/** 17/12 : un post repéré sur notre compte = la vidéo envoyée sur WhatsApp a été postée → le contenu passe « publié » tout seul
+ *  (plus d'alerte « envoyé mais pas marqué publié » quand Hippolyte a posté sans cliquer). Le plus ancien « envoyé » des 4 jours
+ *  précédant le post, sur une plateforme prévue et pas encore remplie. */
+async function marquerPublie(projet: Projet, plateforme: "instagram" | "tiktok", p: PostLu) {
+  if (!p.publie_le || !p.post_id) return;
+  // Déjà rattaché à un contenu ? (on repasse sur les posts récents à chaque relevé, sans jamais compter deux fois)
+  const { data: deja } = await supabase.from("contenus").select("id").eq("compte", projet).eq(`publications->${plateforme}->>post_id`, p.post_id).limit(1);
+  if (deja?.length) return;
+  const jour = new Date(p.publie_le).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+  const depuis = new Date(Date.parse(p.publie_le) - 4 * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+  const { data } = await supabase.from("contenus").select("id, jour, etape, plateformes, publications, legende, publie_le").eq("compte", projet)
+    .in("etape", ["envoye", "pret", "publie"]).gte("jour", depuis).lte("jour", jour).order("jour").limit(10);
+  // Garde-fou : si les deux légendes existent, elles doivent se ressembler (Hippolyte colle la légende fournie) ;
+  // un post fait à la main sur un autre sujet ne coche donc jamais une vidéo du jour.
+  const mots = (t: string) => new Set(sansAccents(t.slice(0, 220).toLowerCase()).match(/[a-z0-9]{4,}/g) ?? []);
+  const proche = (a?: string | null, b?: string | null) => {
+    if (!a || !b) return true;
+    const A = mots(a), B = mots(b); if (A.size < 3 || B.size < 3) return true;
+    return [...A].filter(m => B.has(m)).length / Math.min(A.size, B.size) >= 0.35;
+  };
+  const c = (data ?? []).find((x: any) => (!x.plateformes?.length || x.plateformes.includes(plateforme)) && !x.publications?.[plateforme] && proche(x.legende, p.legende));
+  if (!c) return;
+  const publications = { ...(c.publications ?? {}), [plateforme]: { url: p.url, post_id: p.post_id, le: p.publie_le, par: "relevé automatique" } };
+  const maj: Record<string, unknown> = { etape: "publie", publications };
+  if (!c.publie_le) maj.publie_le = p.publie_le;
+  await supabase.from("contenus").update(maj).eq("id", c.id);
+  console.log(`  ✓ ${projet} : contenu du ${c.jour} marqué publié (${plateforme}, ${p.url})`);
+}
+
+/** Les concurrents écrits dans la fiche DAEDALUS (champ « concurrents ») sont inscrits tout seuls pour l'analyste. */
+async function synchroniserConcurrents(projet: Projet) {
+  for (const f of PROJETS[projet]?.concurrents ?? []) {
+    const { data: lignes } = await supabase.from("iris_comptes").select("id, projet, categorie, statut").eq("plateforme", f.plateforme).ilike("pseudo", f.pseudo).limit(1);
+    const l: any = lignes?.[0];
+    if (!l) { await inscrireConcurrents(projet, f.plateforme as Plateforme, [f.pseudo]); continue; }
+    // Déjà connu (veille d'Iris, ou concurrent d'un autre compte) : on le met en suivi ; il reste partagé (voir concurrents()).
+    const maj: Record<string, unknown> = {};
+    if (!l.projet) maj.projet = projet;
+    if (l.projet === projet || !l.projet) { if (l.categorie !== "concurrent") maj.categorie = "concurrent"; if (l.statut !== "analyste") maj.statut = "analyste"; }
+    else if (l.statut !== "analyste" || l.categorie !== "concurrent") { maj.categorie = "concurrent"; maj.statut = "analyste"; }
+    if (Object.keys(maj).length) await supabase.from("iris_comptes").update({ ...maj, maj_le: new Date().toISOString() }).eq("id", l.id);
+  }
 }
 
 /* ─────────────────────────────── Concurrents ─────────────────────────────── */
@@ -213,7 +293,16 @@ type Concurrent = { id: string; plateforme: Plateforme; pseudo: string; nom: str
 
 async function concurrents(projet: Projet): Promise<Concurrent[]> {
   const { data } = await supabase.from("iris_comptes").select("id, plateforme, pseudo, nom, abonnes, notes").eq("projet", projet).eq("categorie", "concurrent").eq("statut", "analyste");
-  return (data ?? []) as Concurrent[];
+  const liste = (data ?? []) as Concurrent[];
+  // 17/12 : un concurrent peut servir à plusieurs comptes (une ligne par pseudo dans iris_comptes) : ceux de la fiche
+  // DAEDALUS déjà suivis pour un autre compte sont ajoutés ici, lus une seule fois par jour pour tout le monde.
+  const vus = new Set(liste.map(c => `${c.plateforme}:${c.pseudo.toLowerCase()}`));
+  for (const f of PROJETS[projet]?.concurrents ?? []) {
+    if (vus.has(`${f.plateforme}:${f.pseudo.toLowerCase()}`)) continue;
+    const { data: autre } = await supabase.from("iris_comptes").select("id, plateforme, pseudo, nom, abonnes, notes").eq("plateforme", f.plateforme).ilike("pseudo", f.pseudo).limit(1);
+    if (autre?.[0]) { liste.push(autre[0] as Concurrent); vus.add(`${f.plateforme}:${f.pseudo.toLowerCase()}`); }
+  }
+  return liste;
 }
 
 /** Même rangement que la veille d'Iris (iris_publications, iris_releves) : un instantané par relevé. */
@@ -402,7 +491,9 @@ async function planifier(projet: Projet): Promise<string[]> {
 async function releve() {
   const h = paris();
   const resume: string[] = [];
-  for (const projet of Object.keys(PROJETS) as Projet[]) {
+  const seul = VAL("--projet");   // --releve --projet <slug> : un seul compte (à la création d'un compte, sans attendre le passage suivant)
+  for (const projet of (seul ? [seul].filter(p => PROJETS[p]) : Object.keys(PROJETS)) as Projet[]) {
+    await synchroniserConcurrents(projet).catch(e => console.error(`concurrents ${projet} : ${(e as Error).message}`));
     const nous = await releverNous(projet).catch(e => ({ nouveaux: 0, lus: 0, usd: 0, erreurs: [(e as Error).message] }));
     // Concurrents : une fois par jour, dès 6 h.
     let conc = { lus: 0, nouvelles: 0, usd: 0, erreurs: [] as string[] };
@@ -532,7 +623,7 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
   if (projet === "lpcs") {
     const { data: ag } = await supabase.from("agenda_posts").select("creneau, format, contenu, sujet, statut, plateformes").gte("creneau", new Date().toISOString()).lte("creneau", new Date(Date.now() + 7 * 864e5).toISOString()).order("creneau");
     programme = ag ?? [];
-  } else programme = (await etat<any>("analyste_programme_chinois")).texte ?? "Une vidéo par jour à 18 h (créneaux de DAEDALUS).";
+  } else programme = (await etat<any>(`analyste_programme_${projet}`)).texte ?? "Une vidéo par jour à 18 h (créneaux de DAEDALUS).";
   const base: any = {
     projet, nom: PROJETS[projet].nom, contexte: PROJETS[projet].contexte, sorte, cible, genere_le: new Date().toISOString(),
     lecture: "Chiffres déjà calculés. « x_normale » = ce post ÷ la médiane de nos posts au même âge. Taux « pour mille » = pour 1 000 vues. Les concurrents sont comparés à leur propre normale.",
@@ -559,7 +650,9 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
         + "NOUVEAUX FORMATS : si nos chiffres, la rétention ou les concurrents montrent qu'un format qui n'existe pas encore marcherait mieux, PROPOSE-LE dans ton bilan (paragraphe « Nouveau format à construire » : quoi, pourquoi chiffré, exemple de vidéo) mais ne le mets PAS dans l'agenda : il est d'abord construit et testé dans la semaine (Hippolyte valide), puis tu pourras le demander le dimanche suivant. "
         + "Il n'utilise que des mesures sourcées des programmes officiels (ou le scrutin officiel) et reste neutre (même traitement pour chaque candidat et chaque groupe). "
         + "« reel » et « carrousel » = faits à la main par Hippolyte (carrousels avec ChatGPT) : dis QUOI faire et COMMENT (accroche, durée, style), assez précis pour qu'il le fasse sans réfléchir."
-      : "Une vidéo TikTok par jour (format « video », 18:00 sauf raison chiffrée), 7 entrées. Le rédacteur automatique du compte suit l'entrée du jour : sujet = le caractère ou le mot (avec son pinyin), quoi = l'angle et l'accroche, dans la ligne imposée (« Le chinois c'est facile, en une vidéo tu vas apprendre… »).";
+      : projet === "chinois"
+      ? "Une vidéo TikTok par jour (format « video », 18:00 sauf raison chiffrée), 7 entrées. Le rédacteur automatique du compte suit l'entrée du jour : sujet = le caractère ou le mot (avec son pinyin), quoi = l'angle et l'accroche, dans la ligne imposée (« Le chinois c'est facile, en une vidéo tu vas apprendre… »)."
+      : (PROJETS[projet].ligne_agenda ?? `Formats possibles : ${PROJETS[projet].formats.join(" | ")} ; réseaux : ${[...new Set(PROJETS[projet].reseaux.map(r => r.plateforme))].join(" et/ou ")}. Une entrée par jour (7 entrées), à l'heure que nos chiffres justifient. « sujet » = le thème précis du post, « quoi » = l'angle, l'accroche et la durée, assez précis pour être fabriqué sans réfléchir.`);
   }
   if (sorte === "post") {
     const p = posts.find(x => x.post_id === cible);
@@ -583,18 +676,20 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
 
 const ACTIONS = new Set(["continuer", "arreter", "essayer", "copier", "ameliorer", "eviter", "tester"]);
 
+const reseauxDe = (projet: Projet) => [...new Set((PROJETS[projet]?.reseaux ?? []).map(r => r.plateforme))];
+
 /** L'agenda écrit par Iris avec le bilan du dimanche : vérifié, puis appliqué (LPCS : créneaux de l'agenda ; Chinois : sujet du jour du rédacteur). */
 function verifierAgenda(projet: Projet, brut: unknown): any[] {
   if (!Array.isArray(brut) || !brut.length) throw new Error("bilan de la semaine sans « agenda » : l'agenda de la semaine suivante est obligatoire");
   const { suivante, fin_suivante } = lundis();
   const posts = brut.map((x: any) => ({
     jour: String(x.jour ?? ""), heure: String(x.heure ?? "").replace(/h/i, ":").replace(/^(\d):/, "0$1:"),
-    format: String(x.format ?? (projet === "chinois" ? "video" : "reel")).toLowerCase(),
-    plateformes: projet === "chinois" ? ["tiktok"] : (Array.isArray(x.plateformes) ? x.plateformes : ["instagram", "tiktok"]).map((r: string) => String(r).toLowerCase()).filter((r: string) => r === "instagram" || r === "tiktok"),
+    format: String(x.format ?? PROJETS[projet].formats[0]).toLowerCase(),
+    plateformes: (Array.isArray(x.plateformes) ? x.plateformes : reseauxDe(projet)).map((r: string) => String(r).toLowerCase()).filter((r: string) => reseauxDe(projet).includes(r)),
     sujet: couper(String(x.sujet ?? "").trim(), 200), quoi: couper(String(x.quoi ?? "").trim(), 500), pourquoi: couper(String(x.pourquoi ?? "").trim(), 300),
     pilier: x.pilier ? String(x.pilier) : undefined,
   }));
-  const formats = projet === "chinois" ? ["video"] : ["video", "reel", "carrousel"];
+  const formats = PROJETS[projet].formats;
   const faux = posts.find(p => !/^\d{4}-\d{2}-\d{2}$/.test(p.jour) || p.jour < suivante || p.jour > fin_suivante || !/^\d{2}:\d{2}$/.test(p.heure) || !formats.includes(p.format) || !p.plateformes.length || !p.sujet || !p.quoi);
   if (faux) throw new Error(`entrée d'agenda refusée (jour entre ${suivante} et ${fin_suivante}, heure HH:MM, format ${formats.join("|")}, sujet et quoi obligatoires) : ${JSON.stringify(faux)}`);
   return posts.sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
@@ -638,7 +733,7 @@ async function enregistrer(fichier: string) {
   if (agenda) await appliquerAgenda(projet, cible, agenda);
   if (whatsapp) {
     const tete = `🧠 Analyste · ${PROJETS[projet].nom}`;
-    await informer({ agent: "analyste", equipe: "marketing", societe: projet === "chinois" ? "daedalus" : "lpcs", texte: `${tete}\n${whatsapp}\n(Le détail dans DAEDALUS › Projets › ${PROJETS[projet].nom} › Analyste)`, cle: `analyste:${projet}:${a.sorte}:${cible}` });
+    await informer({ agent: "analyste", equipe: "marketing", societe: projet === "lpcs" ? "lpcs" : "daedalus", texte: `${tete}\n${whatsapp}\n(Le détail dans DAEDALUS › Projets › ${PROJETS[projet].nom} › Analyste)`, cle: `analyste:${projet}:${a.sorte}:${cible}` });
   }
   console.log(`Analyse enregistrée : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s))${agenda ? `, agenda de ${agenda.length} post(s) appliqué` : ""}${whatsapp ? ", WhatsApp envoyé" : ""}.`);
 }
@@ -666,7 +761,7 @@ async function inscrireConcurrents(projet: Projet, plateforme: Plateforme, pseud
  */
 async function decouvrir() {
   const projet = (process.env.ANALYSTE_PROJET ?? VAL("--projet") ?? "") as Projet;
-  if (!PROJETS[projet]) throw new Error("ANALYSTE_PROJET = lpcs | chinois");
+  if (!PROJETS[projet]) throw new Error(`ANALYSTE_PROJET = ${Object.keys(PROJETS).join(" | ")}`);
   const mots = String(process.env.ANALYSTE_MOTS ?? "").split(";").map(x => x.trim()).filter(Boolean).slice(0, 10);
   const graines = String(process.env.ANALYSTE_GRAINES ?? "").split(/[,;\s]+/).map(x => x.trim().replace(/^@/, "").replace(/^https?:\/\/(www\.)?tiktok\.com\/@?/, "").replace(/[/?].*$/, "")).filter(Boolean);
   let usd = 0;
@@ -723,7 +818,8 @@ async function rappelRetention() {
 }
 
 async function etatGeneral() {
-  for (const projet of Object.keys(PROJETS) as Projet[]) {
+  const seul = VAL("--projet");   // --releve --projet <slug> : un seul compte (à la création d'un compte, sans attendre le passage suivant)
+  for (const projet of (seul ? [seul].filter(p => PROJETS[p]) : Object.keys(PROJETS)) as Projet[]) {
     const c = await concurrents(projet);
     const { count } = await supabase.from("analyste_notes").select("id", { count: "exact", head: true }).eq("projet", projet);
     const lus = await Promise.all((await nosComptes(projet)).map(async x => [x.plateforme, await etat<any>(`analyste_lu_${projet}_${x.plateforme}`)] as const));
@@ -732,9 +828,10 @@ async function etatGeneral() {
 }
 
 async function main() {
+  await chargerProjets();
   if (ARG("--dossier")) {
     const projet = VAL("--projet") as Projet, sorte = VAL("--sorte") || "concurrents", cible = VAL("--cible") || "";
-    if (!PROJETS[projet]) throw new Error("--projet lpcs|chinois");
+    if (!PROJETS[projet]) throw new Error(`--projet ${Object.keys(PROJETS).join("|")}`);
     const d = await dossier(projet, sorte, cible);
     const sortie = VAL("--sortie");
     if (sortie) { writeFileSync(sortie.replace(/^~/, process.env.HOME || "~"), JSON.stringify(d, null, 1)); console.log(`Dossier écrit : ${sortie}`); }
@@ -745,7 +842,7 @@ async function main() {
   if (ARG("--concurrents")) {
     const i = process.argv.indexOf("--concurrents");
     const [projet, plateforme, liste] = process.argv.slice(i + 1, i + 4);
-    if (!PROJETS[projet as Projet] || !["tiktok", "instagram"].includes(plateforme) || !liste) throw new Error("--concurrents <lpcs|chinois> <tiktok|instagram> <pseudo1,pseudo2>");
+    if (!PROJETS[projet as Projet] || !["tiktok", "instagram"].includes(plateforme) || !liste) throw new Error(`--concurrents <${Object.keys(PROJETS).join("|")}> <tiktok|instagram> <pseudo1,pseudo2>`);
     return inscrireConcurrents(projet as Projet, plateforme as Plateforme, liste.split(","));
   }
   if (ARG("--retirer")) {

@@ -36,7 +36,7 @@ export const plafondAtteint = () => {
 
 /** `poste` : la part du budget qui paie (« treg » par défaut ; « veille » pour Iris, 1 $ par mois). */
 export async function appelerTreg(outil: string, input: Record<string, unknown>, { maxUsd = 0.05, poste = "treg" as Poste } = {}): Promise<ResultatTreg> {
-  if (!tregActif(poste)) return { ok: false, raison: TREG_EN_PAUSE ? "Treg en pause" : "pas de jeton", usd: 0 };
+  if (!tregActif(poste)) return { ok: false, raison: !process.env.TREG_TOKEN ? "pas de jeton Treg" : "Treg en pause", usd: 0 };
   const operation = Number(process.env.TREG_PLAFOND_OPERATION || 0);
   if (operation ? depenseOperation >= operation : (await disponible(poste)) < maxUsd) return { ok: false, raison: `budget « ${poste} » épuisé`, usd: 0 };
   const get = GET.test(outil);
