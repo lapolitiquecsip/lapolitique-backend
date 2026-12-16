@@ -41,7 +41,9 @@ export async function creneauxEntre(debut: number, fin: number): Promise<Creneau
     const duPlan = iris?.du && iris?.au && jour >= iris.du && jour <= iris.au;
     const types: CreneauType[] = duPlan
       ? (iris!.posts ?? []).filter((p: any) => p.jour === jour).map((p: any) => ({
-          heure: p.heure, format: p.format === "carrousel" ? "carrousel" : "reel", contenu: String(p.sujet ?? p.quoi ?? "").slice(0, 300),
+          heure: p.heure, format: p.format === "carrousel" ? "carrousel" : "reel",
+          // « video » (16/12/2026) = la vidéo motion design fabriquée la nuit par le serveur et envoyée sur WhatsApp à 9 h 10.
+          contenu: `${p.format === "video" ? "Vidéo auto (WhatsApp 9 h 10) : " : ""}${String(p.sujet ?? p.quoi ?? "")}`.slice(0, 300),
           pilier: p.pilier ?? undefined, plateformes: p.plateformes?.length ? p.plateformes : ["instagram", "tiktok"],
         }))
       : cal[nom] ?? [];

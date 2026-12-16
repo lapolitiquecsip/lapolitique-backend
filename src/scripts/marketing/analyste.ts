@@ -22,7 +22,8 @@ const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n
  *                 une fois par jour (crawl4ai gratuit, Treg poste « analyste » en secours) ; note « démarrage » chiffrée
  *                 sans IA vers 2 h ; le DIMANCHE dès 20 h, confie à Iris le bilan de la semaine de chaque projet
  *                 (nos posts vs concurrents, abonnés gagnés, quoi copier / améliorer) ET l'agenda de la semaine suivante.
- *   --plan-du-jour <projet>   l'entrée du jour de l'agenda d'Iris (lue par le rédacteur du Chinois).
+ *   --plan-du-jour <projet> [--json]   l'entrée du jour de l'agenda d'Iris (lue par le rédacteur du Chinois et, pour LPCS,
+ *                 l'entrée « video » lue par ~/lpcs/lpcs-studio/scripts/lpcs/sujet.py).
  *   --concurrent-modele <projet> <plateforme> <pseudo> [texte]   marque le compte à reproduire.
  *   --dossier --projet X --sorte post|concurrents|semaine [--cible ID] --sortie f.json
  *                 le dossier PRÉ-CALCULÉ qu'Iris lit (normales, taux, écarts : pas de données brutes à trier).
@@ -542,7 +543,13 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
     const precedent = await etat<any>(`agenda_iris_${projet}`);
     base.agenda_precedent = precedent.posts ? precedent : null;
     base.agenda_regles = projet === "lpcs"
-      ? "Formats : reel | carrousel ; réseaux : instagram et/ou tiktok. Au plus 2 posts par jour (13 h et 18 h environ). Hippolyte fait lui-même les posts (motion design, carrousels avec ChatGPT) : chaque entrée dit QUOI faire et COMMENT (accroche, durée, style), assez précis pour qu'il le fasse sans réfléchir."
+      ? "Formats : video | reel | carrousel ; réseaux : instagram et/ou tiktok. Au plus 2 posts par jour (13 h et 18 h environ). "
+        + "« video » = la vidéo motion design fabriquée AUTOMATIQUEMENT chaque nuit sur le serveur (une par jour, 7 entrées « video » : une par jour) : "
+        + "un bonhomme « TOI » face à une personnalité politique (sa vraie tête), une scène illustrée par mesure, 45 à 75 s, voix off. "
+        + "Le Réalisateur (Claude Opus) suit ton entrée du jour : « sujet » = la personnalité (candidat déclaré à 2027) et/ou le thème (retraite, impôts, logement, école…) ; "
+        + "« quoi » = l'angle, le ton de l'accroche (par défaut : à charge et au tutoiement « tu » dès le premier mot ; change-le si nos chiffres montrent mieux), la durée visée. "
+        + "Il n'utilise que des mesures sourcées des programmes officiels et reste neutre (même traitement pour chaque candidat). "
+        + "« reel » et « carrousel » = faits à la main par Hippolyte (carrousels avec ChatGPT) : dis QUOI faire et COMMENT (accroche, durée, style), assez précis pour qu'il le fasse sans réfléchir."
       : "Une vidéo TikTok par jour (format « video », 18:00 sauf raison chiffrée), 7 entrées. Le rédacteur automatique du compte suit l'entrée du jour : sujet = le caractère ou le mot (avec son pinyin), quoi = l'angle et l'accroche, dans la ligne imposée (« Le chinois c'est facile, en une vidéo tu vas apprendre… »).";
   }
   if (sorte === "post") {
@@ -578,7 +585,7 @@ function verifierAgenda(projet: Projet, brut: unknown): any[] {
     sujet: couper(String(x.sujet ?? "").trim(), 200), quoi: couper(String(x.quoi ?? "").trim(), 500), pourquoi: couper(String(x.pourquoi ?? "").trim(), 300),
     pilier: x.pilier ? String(x.pilier) : undefined,
   }));
-  const formats = projet === "chinois" ? ["video"] : ["reel", "carrousel"];
+  const formats = projet === "chinois" ? ["video"] : ["video", "reel", "carrousel"];
   const faux = posts.find(p => !/^\d{4}-\d{2}-\d{2}$/.test(p.jour) || p.jour < suivante || p.jour > fin_suivante || !/^\d{2}:\d{2}$/.test(p.heure) || !formats.includes(p.format) || !p.plateformes.length || !p.sujet || !p.quoi);
   if (faux) throw new Error(`entrée d'agenda refusée (jour entre ${suivante} et ${fin_suivante}, heure HH:MM, format ${formats.join("|")}, sujet et quoi obligatoires) : ${JSON.stringify(faux)}`);
   return posts.sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
@@ -728,7 +735,9 @@ async function main() {
     // Pour le rédacteur du Chinois (chinois-lancer.sh) : l'entrée d'aujourd'hui de l'agenda d'Iris, ou rien.
     const projet = (VAL("--plan-du-jour") || "chinois") as Projet;
     const plan = await etat<any>(`agenda_iris_${projet}`);
-    const x = (plan.posts ?? []).find((p: any) => p.jour === aujourdhui());
+    // LPCS (16/12/2026) : seule l'entrée « video » du jour concerne la chaîne automatique ; --json pour sujet.py.
+    const x = (plan.posts ?? []).find((p: any) => p.jour === aujourdhui() && (projet !== "lpcs" || p.format === "video"));
+    if (x && ARG("--json")) { console.log(JSON.stringify(x)); return; }
     if (x) console.log(`L'agenda de la semaine (bilan d'Iris du dimanche, d'après nos chiffres et ceux des concurrents) prévoit pour aujourd'hui : SUJET « ${x.sujet} » — ${x.quoi}${x.pourquoi ? ` (pourquoi : ${x.pourquoi})` : ""}. Suis-le, sauf s'il a déjà été traité un jour précédent (alors prends le plus proche dans le même esprit et dis-le dans le journal).`);
     return;
   }
