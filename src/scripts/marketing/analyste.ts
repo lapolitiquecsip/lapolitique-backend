@@ -552,7 +552,11 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
         + "un bonhomme « TOI » face à une personnalité politique (sa vraie tête), une scène illustrée par mesure, 45 à 75 s, voix off. "
         + "Le Réalisateur (Claude Opus) suit ton entrée du jour : « sujet » = la personnalité (candidat déclaré à 2027) et/ou le thème (retraite, impôts, logement, école…) ; "
         + "« quoi » = l'angle, le ton de l'accroche (par défaut : à charge et au tutoiement « tu » dès le premier mot ; change-le si nos chiffres montrent mieux), la durée visée. "
-        + "Il n'utilise que des mesures sourcées des programmes officiels et reste neutre (même traitement pour chaque candidat). "
+        + "Trois FORMATS au choix (écris le mot dans « sujet » ou « quoi ») : 1) « Et s'il était élu ? » (défaut) ; "
+        + "2) « Duel » / « face-à-face » : deux candidats nommés (ou un seul + le suivant dans les sondages), mesure contre mesure sur les mêmes sujets, égalité stricte ; "
+        + "3) « Le vote » : un texte voté à l'Assemblée ces 14 derniers jours (le plus proche du thème donné, sinon le plus large), avec l'hémicycle, les chiffres exacts et ce que ça change pour toi. "
+        + "30 types de scènes disponibles (dont vrai ou faux, révélation à gratter, duel, hémicycle, ticket de caisse, notification, citation exacte) : tu peux demander une mécanique précise dans « quoi ». "
+        + "Il n'utilise que des mesures sourcées des programmes officiels (ou le scrutin officiel) et reste neutre (même traitement pour chaque candidat et chaque groupe). "
         + "« reel » et « carrousel » = faits à la main par Hippolyte (carrousels avec ChatGPT) : dis QUOI faire et COMMENT (accroche, durée, style), assez précis pour qu'il le fasse sans réfléchir."
       : "Une vidéo TikTok par jour (format « video », 18:00 sauf raison chiffrée), 7 entrées. Le rédacteur automatique du compte suit l'entrée du jour : sujet = le caractère ou le mot (avec son pinyin), quoi = l'angle et l'accroche, dans la ligne imposée (« Le chinois c'est facile, en une vidéo tu vas apprendre… »).";
   }
