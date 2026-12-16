@@ -25,15 +25,16 @@ const SUF = RN ? `-v${RN}` : "";
 const DEMANDE = (process.env.RETOUCHE_DEMANDE ?? "").slice(0, 300);
 async function fil(numero: number | null, etape: string, extra: Record<string, unknown> = {}) {
   const source = numero ? `chinois:jour-${String(numero).padStart(2, "0")}` : `chinois:echec-${jour()}`;
-  const { error } = await supabase.from("contenus").upsert(
-    { compte: "chinois", source, numero, jour: jour(), plateformes: ["tiktok"], etape, ...extra }, { onConflict: "source" });
+  const ligne: Record<string, unknown> = { compte: "chinois", source, numero, jour: jour(), plateformes: ["tiktok"], etape, ...extra };
+  if (RN) delete ligne.etape;   // une version corrigée ne fait pas reculer l'étape (déjà publiée, etc.)
+  const { error } = await supabase.from("contenus").upsert(ligne, { onConflict: "source" });
   if (error) console.error(`[Chinois] contenus : ${error.message}`);
 }
 const details = (a: any) => ({
   titre: a.titre || null, format: a.format || null, duree_s: a.duree ? Number(a.duree) : null,
   sujet: Array.isArray(a.mots) ? a.mots : null,
   legende: a.legende && existsSync(a.legende) ? readFileSync(a.legende, "utf8").replace(/^\uFEFF/, "").trim() : null,
-  controle: { ok: true, remarques: a.remarques || null, scenes: a.scenes || null },
+  controle: { ok: true, remarques: a.remarques || null, scenes: a.scenes || null, moteur: a.moteur || null },
 });
 
 async function livrer(fichier: string) {
@@ -42,7 +43,8 @@ async function livrer(fichier: string) {
   for (const f of [a.video, a.whatsapp]) if (!existsSync(f)) throw new Error(`fichier absent : ${f}`);
   if (statSync(a.whatsapp).size > 15.8e6) throw new Error(`la version WhatsApp fait ${(statSync(a.whatsapp).size / 1e6).toFixed(1)} Mo (16 Mo au plus)`);
   const legende = readFileSync(a.legende, "utf8").replace(/^﻿/, "").trim();
-  const base = `chinois/${jour()}`;
+  const J = RN && a.date ? String(a.date) : jour();   // une correction garde la date de la vidéo d'origine
+  const base = `chinois/${J}`;
   const nn = String(a.jour).padStart(2, "0");
   for (const [f, nom] of [[a.video, `jour-${nn}${SUF}.mp4`], [a.whatsapp, `jour-${nn}${SUF}-whatsapp.mp4`]] as const) {
     const { error } = await B.upload(`${base}/${nom}`, readFileSync(f), { contentType: "video/mp4", upsert: true });
@@ -61,18 +63,18 @@ async function livrer(fichier: string) {
     legende,
   ].join("\n");
   await informer({
-    agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-jour-${jour()}${SUF}`,
+    agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-jour-${J}${SUF}`,
     images: [{ url: pub(`${base}/jour-${nn}${SUF}-whatsapp.mp4`), legende: `Jour ${nn}${a.titre ? ` · ${a.titre}` : ""}` }],
     texte,
   });
   // Pour l'avis d'Hippolyte (16/12) : la vidéo du jour et ses scènes types, lues par la fonction qg.
   if (Array.isArray(a.scenes)) {
-    const valeur = { projet: "chinois", video: jour(), titre: `Jour ${nn}${a.titre ? ` · ${a.titre}` : ""}`, scenes: a.scenes, le: new Date().toISOString() };
+    const valeur = { projet: "chinois", video: J, titre: `Jour ${nn}${a.titre ? ` · ${a.titre}` : ""}`, scenes: a.scenes, le: new Date().toISOString() };
     for (const cle of ["derniere_video", "derniere_video_chinois"]) await supabase.from("qg_etat").upsert({ cle, valeur, maj_le: valeur.le });
   }
   // La légende seule, dans son propre message : appui long → Copier.
-  await informer({ agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-legende-${jour()}${SUF}`, texte: legende });
-  await fil(Number(a.jour), "envoye", { ...details(a), fichiers: { video: pub(`${base}/jour-${nn}${SUF}.mp4`), whatsapp: pub(`${base}/jour-${nn}${SUF}-whatsapp.mp4`), serveur: a.video, dossier: a.episode ?? null, version: RN || 1 } });
+  await informer({ agent: "chinois", equipe: "marketing", societe: "daedalus", cle: `chinois-legende-${J}${SUF}`, texte: legende });
+  await fil(Number(a.jour), "envoye", { jour: J, ...details(a), fichiers: { video: pub(`${base}/jour-${nn}${SUF}.mp4`), whatsapp: pub(`${base}/jour-${nn}${SUF}-whatsapp.mp4`), serveur: a.video, dossier: a.episode ?? null, version: RN || 1 } });
   await passage(AGENT, "ok", `Jour ${nn} livré sur WhatsApp.`);
   console.log(`Jour ${nn} livré.`);
 }

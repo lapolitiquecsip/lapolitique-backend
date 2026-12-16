@@ -22,8 +22,9 @@ const DEMANDE = (process.env.RETOUCHE_DEMANDE ?? "").slice(0, 300);
 
 /** Fil de vie du contenu (table contenus, compte « lpcs »). Ne bloque jamais la livraison. */
 async function fil(source: string, etape: string, extra: Record<string, unknown> = {}) {
-  const { error } = await supabase.from("contenus").upsert(
-    { compte: "lpcs", source, jour: jour(), plateformes: ["tiktok", "instagram"], etape, ...extra }, { onConflict: "source" });
+  const ligne: Record<string, unknown> = { compte: "lpcs", source, jour: jour(), plateformes: ["tiktok", "instagram"], etape, ...extra };
+  if (RN) delete ligne.etape;   // une version corrigée ne fait pas reculer l'étape (déjà publiée, etc.)
+  const { error } = await supabase.from("contenus").upsert(ligne, { onConflict: "source" });
   if (error) console.error(`[LPCS vidéo] contenus : ${error.message}`);
 }
 
@@ -66,7 +67,7 @@ async function livrer(fichier: string) {
   // La légende seule, dans son propre message : appui long → Copier.
   await informer({ agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-legende-${a.date}${SUF}`, texte: legende });
   await fil(`lpcs-video:${a.date}`, "envoye", {
-    titre: a.titre || null, format: a.format || "et-s-il-etait-elu", duree_s: a.duree ? Number(a.duree) : null, sujet: [a.slug], legende,
+    jour: a.date, titre: a.titre || null, format: a.format || "et-s-il-etait-elu", duree_s: a.duree ? Number(a.duree) : null, sujet: [a.slug], legende,
     fichiers: { video: pub(`${base}/${a.slug}${SUF}.mp4`), whatsapp: pub(`${base}/${a.slug}${SUF}-whatsapp.mp4`), serveur: a.video, dossier: a.dossier ?? null, version: RN || 1 },
   });
   if (Array.isArray(a.scenes)) await derniereVideo({ projet: "lpcs", video: a.date, titre: a.titre || a.nom, scenes: a.scenes });
