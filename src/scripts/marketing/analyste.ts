@@ -42,6 +42,9 @@ type NotreCompte = { plateforme: "instagram" | "tiktok"; pseudo: string; lecture
 const ARG = (n: string) => process.argv.includes(n);
 const VAL = (n: string) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 const IRIS = "codex:iris";
+/** 17/12 : secours du bilan du dimanche — la même consigne (partie L d'Iris) exécutée par Claude (relais des comptes c2 → c3 → c1)
+ *  si Iris (Codex) n'a pas rendu le bilan d'un compte à 22 h. Le pont du serveur lance « claude:iris » avec la consigne iris. */
+const IRIS_SECOURS = "claude:iris";
 const AGENT = "tache:back:analyste.yml";
 const COMPTE_IG = process.env.INSTAGRAM_USER_ID || "17841472097024685";
 const FONCTIONS = `${process.env.SUPABASE_URL}/functions/v1`;
@@ -426,7 +429,7 @@ async function noteExiste(projet: Projet, sorte: string, cible: string) {
 }
 
 async function tacheOuverte(projet: Projet, sorte: string, cible: string) {
-  const { data } = await supabase.from("qg_taches").select("id").eq("agent", IRIS).in("statut", ["a_faire", "en_cours"])
+  const { data } = await supabase.from("qg_taches").select("id").in("agent", [IRIS, IRIS_SECOURS]).in("statut", ["a_faire", "en_cours"])
     .eq("parametres->>origine", "analyste").eq("parametres->>projet", projet).eq("parametres->>sorte", sorte).eq("parametres->>cible", cible).limit(1);
   return !!data?.length;
 }
@@ -437,11 +440,11 @@ const CONSIGNE: Record<string, string> = {
   semaine: "BILAN DU DIMANCHE SOIR (partie L, sorte « semaine ») : CHACUN de nos posts de la semaine, réseau par réseau (nos_posts, avec abonnes_gagnes_apres), comparé à notre normale ET aux posts des concurrents de la même semaine (concurrents[].posts_semaine ; le compte marqué « modele » est celui qu'Hippolyte veut reproduire) ; les abonnés gagnés sur la semaine (bilan_semaine) ; puis ce qu'il faut COPIER chez les concurrents, AMÉLIORER chez nous, CONTINUER, ARRÊTER ; ENFIN l'AGENDA des posts de la semaine suivante (semaine_prochaine) tiré de ces leçons",
 };
 
-async function confier(projet: Projet, sorte: "post" | "concurrents" | "semaine", cible: string, quoi: string) {
+async function confier(projet: Projet, sorte: "post" | "concurrents" | "semaine", cible: string, quoi: string, agent = IRIS) {
   if (await noteExiste(projet, sorte, cible) || await tacheOuverte(projet, sorte, cible)) return false;
   const fichier = `~/lpcs/iris/analyste-${projet}-${sorte}.json`;
   const consigne = `ANALYSTE (partie L de ta consigne : « consigne iris tache L ») — projet « ${PROJETS[projet].nom} », ${CONSIGNE[sorte]}${quoi ? ` : ${quoi}` : ""}. Dossier pré-calculé : \`npx tsx src/scripts/marketing/analyste.ts --dossier --projet ${projet} --sorte ${sorte} --cible ${cible} --sortie ${fichier}\`. Écris ton analyse au format de la partie L dans ~/lpcs/iris/analyse-${projet}-${sorte}.json puis \`npx tsx src/scripts/marketing/analyste.ts --enregistrer ~/lpcs/iris/analyse-${projet}-${sorte}.json\`. Hippolyte ne veut PAS de données brutes : des verdicts et des recommandations, chacune prouvée par un chiffre du dossier.`;
-  const { error } = await supabase.from("qg_taches").insert({ agent: IRIS, societe: "lpcs", consigne, donnee_par: "analyste", parametres: { origine: "analyste", projet, sorte, cible } });
+  const { error } = await supabase.from("qg_taches").insert({ agent, societe: "lpcs", consigne, donnee_par: "analyste", parametres: { origine: "analyste", projet, sorte, cible, ...(agent !== IRIS ? { secours: true } : {}) } });
   if (error) throw new Error(`qg_taches : ${error.message}`);
   return true;
 }
@@ -488,6 +491,22 @@ async function planifier(projet: Projet): Promise<string[]> {
   // Les relevés (nos posts, concurrents 1×/jour) et la note de départ sans IA continuent chaque jour.
   const h = paris();
   if (h.getDay() === 0 && h.getHours() >= 20 && await confier(projet, "semaine", semaineISO(), "")) faits.push("semaine");
+  // Secours (17/12) : à 22 h, si le bilan n'est toujours pas là (tâche d'Iris en échec, ou commencée depuis plus de 2 h sans
+  // rien rendre), Claude le fait avec la même consigne ; avant 23 h 15 pour finir dimanche (le dossier compte la semaine en cours).
+  const minutes = h.getHours() * 60 + h.getMinutes();
+  if (h.getDay() === 0 && minutes >= 22 * 60 && minutes < 23 * 60 + 15 && !(await noteExiste(projet, "semaine", semaineISO()))) {
+    const { data: t } = await supabase.from("qg_taches").select("id, agent, statut, cree_le").in("agent", [IRIS, IRIS_SECOURS])
+      .eq("parametres->>origine", "analyste").eq("parametres->>projet", projet).eq("parametres->>sorte", "semaine").eq("parametres->>cible", semaineISO())
+      .order("cree_le", { ascending: false });
+    const secoursDeja = (t ?? []).some((x: any) => x.agent === IRIS_SECOURS);
+    const irisBloquee = (t ?? []).filter((x: any) => x.agent === IRIS).every((x: any) => x.statut === "echec" || (["a_faire", "en_cours"].includes(x.statut) && Date.now() - Date.parse(x.cree_le) > 2 * 3600e3));
+    if (!secoursDeja && irisBloquee) {
+      // L'éventuelle tâche d'Iris encore ouverte est close, sinon tacheOuverte() bloquerait le secours.
+      await supabase.from("qg_taches").update({ statut: "echec", resultat: "Pas de bilan à 22 h : confié au secours (Claude, même consigne)." })
+        .eq("agent", IRIS).in("statut", ["a_faire", "en_cours"]).eq("parametres->>origine", "analyste").eq("parametres->>projet", projet).eq("parametres->>sorte", "semaine").eq("parametres->>cible", semaineISO());
+      if (await confier(projet, "semaine", semaineISO(), "SECOURS : Iris n'a pas rendu ce bilan, fais-le à sa place avec sa consigne", IRIS_SECOURS)) faits.push("semaine (secours Claude)");
+    }
+  }
   return faits;
 }
 
