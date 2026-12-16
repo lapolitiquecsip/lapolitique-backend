@@ -37,6 +37,7 @@ async function livrer(fichier: string) {
   const texte = [
     `🎬 Vidéo LPCS du jour : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`,
     "Découpage écrit par Opus, chaque chiffre vérifié dans son programme officiel. À valider, puis à poster à la main (TikTok + Instagram).",
+    ...(a.voix_secours ? ["⚠️ Voix gratuite de secours : ElevenLabs a refusé (crédits du mois épuisés ?)."] : []),
     `Version pleine qualité : ${pub(`${base}/${a.slug}.mp4`)}`,
     "",
     "Légende à copier :",
