@@ -251,7 +251,8 @@ async function releverNous(projet: Projet): Promise<{ nouveaux: number; lus: num
 async function marquerPublie(projet: Projet, plateforme: "instagram" | "tiktok", p: PostLu) {
   if (!p.publie_le || !p.post_id) return;
   // Déjà rattaché à un contenu ? (on repasse sur les posts récents à chaque relevé, sans jamais compter deux fois)
-  const { data: deja } = await supabase.from("contenus").select("id").eq("compte", projet).eq(`publications->${plateforme}->>post_id`, p.post_id).limit(1);
+  // (la ligne « iris:… » créée par le déclencheur contenus_depuis_iris pour chaque post ne compte pas : c'est la mesure du post)
+  const { data: deja } = await supabase.from("contenus").select("id").eq("compte", projet).not("source", "like", "iris:%").eq(`publications->${plateforme}->>post_id`, p.post_id).limit(1);
   if (deja?.length) return;
   const jour = new Date(p.publie_le).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
   const depuis = new Date(Date.parse(p.publie_le) - 4 * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
