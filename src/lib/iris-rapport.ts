@@ -199,7 +199,7 @@ export async function construireRapport({ joursTop = 3, joursStats = 14 } = {}):
 
   const rapport: RapportIris = {
     jour, genere_le: new Date().toISOString(), periode_jours: joursStats,
-    comptes: { suivis: suivis.size, lus: duJour.filter((r: any) => !r.erreur).length, illisibles: duJour.filter((r: any) => r.erreur).map((r: any) => suivis.get(r.compte)!) },
+    comptes: { suivis: suivis.size, lus: duJour.filter((r: any) => !r.erreur).length, illisibles: duJour.filter((r: any) => r.erreur && !/en pause/i.test(r.erreur)).map((r: any) => suivis.get(r.compte)!) },
     usd_jour: duJour.reduce((t: number, r: any) => t + Number(r.usd || 0), 0),
     top, formats, accroches: { exemples, signaux }, durees, heures, pistes,
     tendances: (tend ?? []).map((t: any) => ({ terme: t.terme, lift: Number(t.lift), nb_posts: t.nb_posts })),
