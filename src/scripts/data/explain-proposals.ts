@@ -86,6 +86,8 @@ const DEFAUTS = [
   /n['’](?:est|étant|a été)\s+(?:pas\s+)?fourni|ne sont pas fournis|(?:m['’]|nous\s)a été fourni|éléments fournis|Je ne dispose|\bje ne peux\b|\(Note\s*:/i,
   /v[ée]rifi[ée]e?s?\s+(?:n['’]étant\s+|soit\s+(?:ici\s+)?|n['’]est\s+)?disponible/i,
   /le·la|candidat·e|il·elle|le ou la candidat|la ou le candidat|la candidate ou le candidat|le candidat ou la candidate|\bil ou elle\b/i,
+  // Chiffres donnés sans source jusqu'au 17/12/2026, auxquels l'IA en a ajouté une (279 en ligne).
+  /43\s?%[^.]{0,120}\([^)]*(INSEE|OCDE|Eurostat)/i, /12\s?%[^.]{0,120}\([^)]*(INSEE|OCDE|DREES)/i, /400\s000[^.]{0,120}\([^)]*(INSEE|Agreste|minist)/i,
 ];
 export const aUnDefaut = (t: string) => DEFAUTS.some(re => re.test(t));
 
