@@ -21,7 +21,7 @@ import { chiffresAbsents } from "../../lib/verification-source.js";
 // `--essai` : génère et affiche, n'écrit rien en base.
 
 const BATCH = Number(process.env.EXPLAIN_BATCH || 60);
-const PAR_APPEL = Math.max(1, Number(process.env.EXPLAIN_PAR_APPEL || 8));
+const PAR_APPEL = Math.max(1, Number(process.env.EXPLAIN_PAR_APPEL || 6));
 const DUREE_MAX_MS = Number(process.env.EXPLAIN_MINUTES || 15) * 60000;
 const REFAIRE = process.argv.includes("--refaire-defauts");
 const ESSAI = process.argv.includes("--essai");
@@ -33,8 +33,6 @@ const NATIONAL_FIGURES: Record<string, string[]> = {
   economie: [
     "Déficit public : 5,1 % du PIB en 2025 (INSEE).",
     "Dette publique : 115,6 % du PIB fin 2025 (INSEE).",
-    "Prélèvements obligatoires : environ 43 % du PIB (parmi les plus élevés de l'UE).",
-    "Les impôts de production français sont parmi les plus élevés de l'Union européenne.",
   ],
   emploi: [
     "Taux de chômage : 7,9 % fin 2025, au sens du BIT (INSEE).",
@@ -60,12 +58,9 @@ const NATIONAL_FIGURES: Record<string, string[]> = {
     "Score PISA en mathématiques : 474 points en 2022 (OCDE), en recul de 21 points depuis 2018.",
     "Dépense intérieure d'éducation : 197,1 Md€, soit 6,8 % du PIB (2024, ministère de l'Éducation nationale).",
   ],
-  sante: [
-    "La dépense courante de santé représente environ 12 % du PIB (parmi les plus élevées de l'OCDE).",
-  ],
-  agriculture: [
-    "L'agriculture emploie environ 400 000 exploitants ; la France est le 1ᵉʳ producteur agricole de l'UE.",
-  ],
+  // Santé, agriculture, prélèvements obligatoires : retirés le 17/12/2026. Ces chiffres étaient donnés
+  // sans source et l'IA leur en inventait une (« (INSEE) », « (OCDE) »). N'ajouter ici qu'un chiffre
+  // daté, avec sa source entre parenthèses.
 };
 
 const SYS = `Tu expliques UNE proposition d'un candidat ou d'une candidate (son nom t'est donné) à l'élection présidentielle française, à un citoyen NON expert. On te fournit la proposition et, parfois, des CHIFFRES NATIONAUX VÉRIFIÉS (sources officielles).
@@ -73,10 +68,12 @@ const SYS = `Tu expliques UNE proposition d'un candidat ou d'une candidate (son 
 Ta réponse (TEXTE simple, 3 à 5 phrases, neutre et factuelle) doit :
 1. DÉFINIR simplement le jargon ou les sigles présents dans la proposition (ex. « la C3S est une contribution des entreprises assise sur leur chiffre d'affaires »).
 2. Expliquer POURQUOI le candidat ou la candidate propose cela (l'objectif visé), sans jugement de valeur. Désigne-le par son nom (ex. « Bruno Retailleau propose… »), jamais par « le·la candidat·e », « le ou la candidate », « il ou elle ».
-3. METTRE EN CONTEXTE avec 1 ou 2 des chiffres nationaux FOURNIS (en citant la source entre parenthèses), SEULEMENT s'ils éclairent directement la proposition. Sinon, n'en mets aucun.
+3. METTRE EN CONTEXTE avec 1 ou 2 des chiffres nationaux FOURNIS (en citant la source entre parenthèses), SEULEMENT s'ils portent sur le sujet MÊME de la proposition. Dans le doute, et c'est le cas le plus fréquent, n'en mets aucun (jamais le déficit, la dette ou l'électricité pour « situer » une mesure qui n'en parle pas).
 
 RÈGLES ABSOLUES :
 - N'invente AUCUN chiffre. N'utilise QUE les chiffres FOURNIS (vérifiés) ou ceux déjà présents dans la proposition. Si tu n'as pas de chiffre fiable, n'en mets pas.
+- Cite une source (INSEE, RTE…) UNIQUEMENT avec le chiffre auquel elle est attachée dans la liste.
+- Reprends EXACTEMENT les termes de la proposition qui fixent sa portée (année, cycle, durée, seuil, public visé) : « deuxième année » ne devient pas « deuxième cycle ».
 - Reste NEUTRE : tu expliques, tu ne juges pas, tu ne prends pas parti (ni pour ni contre).
 - N'attribue à la proposition AUCUNE modalité qu'elle ne précise pas (montant, public, suppression totale…) : si elle reste générale, dis-le simplement.
 - Le lecteur ne voit pas ces consignes : ne parle JAMAIS des chiffres « fournis », « disponibles » ou « vérifiés » qu'on t'a donnés ou pas, ni de leur pertinence, et n'écris pas de note entre parenthèses sur ton travail.
@@ -106,7 +103,10 @@ const chiffresNationaux = (r: Proposition) =>
 export function motifRefus(t: string, proposition: string, chiffres: string[]): string | null {
   if (t.length <= 30) return "vide ou trop courte";
   if (aUnDefaut(t)) return "défaut";
-  const absents = chiffresAbsents(t, [proposition, ...chiffres].join("\n"));
+  const appui = [proposition, ...chiffres].join("\n");
+  const source = t.match(/INSEE|OCDE|RTE|SSMSI|Eurostat|DREES|DARES|Cour des comptes/g)?.find(x => !appui.includes(x));
+  if (source) return `source absente de la proposition et des chiffres fournis : ${source}`;
+  const absents = chiffresAbsents(t, appui);
   return absents.length ? `nombre absent de la proposition : ${absents.join(", ")}` : null;
 }
 

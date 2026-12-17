@@ -57,7 +57,7 @@ jobs:
       # chaque « ? » échouait dès que le solde DeepSeek était vide — 368 manquants chez J.-L. Mélenchon).
       - run: npx tsx src/scripts/data/explain-proposals.ts
         env:
-          EXPLAIN_BATCH: "480"   # 8 par appel : 60 appels au plus (avant le 17/12/2026 : 150 appels pour 150 « ? »)
+          EXPLAIN_BATCH: "480"   # 6 par appel : 80 appels au plus (avant le 17/12/2026 : 150 appels pour 150 « ? »)
       # « ? » défectueux (phrases internes au modèle, « le·la candidat·e ») : réécrits par lots (13/12/2026).
       - run: npx tsx src/scripts/data/explain-proposals.ts --refaire-defauts
         continue-on-error: true
