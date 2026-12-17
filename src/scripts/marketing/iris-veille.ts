@@ -427,6 +427,9 @@ async function decisionsLecons() {
 async function main() {
   // Soldes Treg, DeepSeek et état du crédit Anthropic (lib/soldes.ts) : le QG les envoie sur WhatsApp chaque matin.
   await releverSoldes().then(v => console.log(`Soldes : Treg ${v.treg ?? "?"} $, DeepSeek ${v.deepseek ?? "?"} $, Anthropic ${v.anthropic ?? "?"}.`)).catch(() => null);
+  // 17/12/2026 (Hippolyte) : Iris = analyse du dimanche + suivi de NOS comptes, c'est tout. La veille quotidienne
+  // des médias (FranceInfo, Le Monde…) est arrêtée ; ce script ne relève plus que les soldes du matin.
+  if (process.argv.includes("--soldes")) return;
   await decisions();
   await decisionsLecons();
   if (PROPOSER) { await proposer(); return; }

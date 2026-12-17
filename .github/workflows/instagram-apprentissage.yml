@@ -32,41 +32,10 @@ jobs:
       - uses: ./.github/actions/setup-data-job
       - run: npx tsx src/scripts/marketing/instagram-stats.ts ${{ inputs.mode == 'tout' && '--tout' || '' }}
         continue-on-error: true
-      # Rose : applique les choix de portraits ; dit s'il y a du détourage à faire (photos envoyées
-      # sur WhatsApp, nouveaux candidats sans portrait). Le détourage (Python, modèles U²-Net et YuNet
-      # gardés en cache) ne s'installe QUE dans ce cas : les passages ordinaires restent rapides.
-      - id: rose
-        run: npx tsx src/scripts/marketing/rose-portraits.ts
-      - if: fromJSON(steps.rose.outputs.recus || '0') > 0 || fromJSON(steps.rose.outputs.manquants || '0') > 0
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - if: fromJSON(steps.rose.outputs.recus || '0') > 0 || fromJSON(steps.rose.outputs.manquants || '0') > 0
-        uses: actions/cache@v4
-        with:
-          path: ~/modeles
-          key: modeles-detourage-v1
-      - if: fromJSON(steps.rose.outputs.recus || '0') > 0 || fromJSON(steps.rose.outputs.manquants || '0') > 0
-        name: Détourage — dépendances et modèles
-        run: |
-          pip install -q onnxruntime numpy pillow opencv-python-headless
-          mkdir -p ~/modeles
-          [ -s ~/modeles/u2net_human_seg.onnx ] || curl -sSfL -o ~/modeles/u2net_human_seg.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx
-          [ -s ~/modeles/yunet.onnx ] || curl -sSfL -o ~/modeles/yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
-      - if: fromJSON(steps.rose.outputs.recus || '0') > 0
-        name: Détourage — photos envoyées sur WhatsApp
-        run: python scripts/visuels/detourer.py --modele ~/modeles/u2net_human_seg.onnx --visages ~/modeles/yunet.onnx --recus
-      - if: fromJSON(steps.rose.outputs.manquants || '0') > 0
-        name: Détourage — portraits proposés pour les nouveaux candidats
-        run: python scripts/visuels/detourer.py --modele ~/modeles/u2net_human_seg.onnx --visages ~/modeles/yunet.onnx --proposer --programmes --manquants
-        continue-on-error: true
-      - run: npx tsx src/scripts/marketing/noemie-strategie.ts ${{ inputs.mode == 'analyse' && '--analyse' || '' }} ${{ inputs.mode == 'initiale' && '--initiale' || '' }}
-        if: ${{ !cancelled() }}
-      # Iris 2.0 : veille des autres comptes (Instagram officiel gratuit, TikTok par Treg, 1 $ par mois
-      # au plus). Relevé et rapport une fois par jour, le matin, avant la préparation de Noémie (8 h 10) ;
-      # décisions sur la liste à chaque passage. En DERNIER : son alarme n'est pas effacée par le « ok »
-      # des étapes précédentes (même agent dans le QG).
-      - run: npx tsx src/scripts/marketing/iris-veille.ts ${{ inputs.mode == 'veille' && '--forcer' || '' }}
+      # 17/12/2026 (Hippolyte) : Iris = analyse du dimanche + suivi de nos comptes, c'est tout.
+      # Arrêtés : portraits de Rose (carrousels en pause), stratégie de Noémie (remplacée par le bilan
+      # du dimanche) et veille quotidienne des médias. Reste : statistiques de nos posts + soldes du matin.
+      - run: npx tsx src/scripts/marketing/iris-veille.ts --soldes
         if: ${{ !cancelled() }}
         continue-on-error: true
         env:
