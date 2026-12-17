@@ -9,13 +9,33 @@ on:
   # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
   # lanceur: '10 1,8,13,19 * * *'  (plafond IA du 14/12/2026 ; avant : '10 */3 * * *')
   workflow_dispatch:
+    inputs:
+      essai:
+        description: "Essai des « ? » : génère et affiche quelques explications, n'écrit rien, saute le reste"
+        type: boolean
+        default: false
 concurrency:
   group: programmes-candidats
   cancel-in-progress: false
 permissions:
   contents: read
 jobs:
+  essai:
+    if: ${{ inputs.essai }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-data-job
+      - run: npx tsx src/scripts/data/explain-proposals.ts --essai
+        env:
+          EXPLAIN_BATCH: "32"
   programmes:
+    if: ${{ !inputs.essai }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -37,12 +57,13 @@ jobs:
       # chaque « ? » échouait dès que le solde DeepSeek était vide — 368 manquants chez J.-L. Mélenchon).
       - run: npx tsx src/scripts/data/explain-proposals.ts
         env:
-          EXPLAIN_BATCH: "150"
+          EXPLAIN_BATCH: "480"   # 8 par appel : 60 appels au plus (avant le 17/12/2026 : 150 appels pour 150 « ? »)
       # « ? » défectueux (phrases internes au modèle, « le·la candidat·e ») : réécrits par lots (13/12/2026).
       - run: npx tsx src/scripts/data/explain-proposals.ts --refaire-defauts
         continue-on-error: true
         env:
-          EXPLAIN_BATCH: "100"
+          EXPLAIN_BATCH: "240"
+          EXPLAIN_MINUTES: "8"
       # Résumés des vidéos et débats à partir de ce qui y est dit (récap Pro, fiches).
       - run: npx tsx src/scripts/data/resumer-videos.ts --jours=7 --max=12
         continue-on-error: true
