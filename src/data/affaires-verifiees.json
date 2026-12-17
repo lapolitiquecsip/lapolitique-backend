@@ -8,16 +8,16 @@
     {
       "table": "deputies", "cle": "9c9fe7df-c743-4fc3-8857-9d343f80099b", "personne": "Marine Le Pen",
       "titre": "AFFAIRE DES ASSISTANTS PARLEMENTAIRES DU FRONT NATIONAL AU PARLEMENT EUROPÉEN (2026)",
-      "stade": "arrêt de la cour d'appel de Paris du 7 juillet 2026, frappé d'un pourvoi en cassation qui en suspend l'exécution : condamnation non définitive, présomption d'innocence. Audience de la Cour de cassation sur les questions prioritaires de constitutionnalité le 16 décembre 2026 ; décision sur le pourvoi annoncée au plus tard début avril 2027",
-      "sources": ["https://www.cours-appel.justice.fr/sites/default/files/2026-07/20260707%20-%20CA%20Paris%20-%20CP.pdf", "https://actu.orange.fr/politique/affaire-des-assistants-parlementaires-du-rn-la-cour-de-cassation-fixera-le-sort-de-marine-le-pen-le-16-decembre-l-express-via-6medias-CNT000002t1bDR.html", "https://www.actu-juridique.fr/penal/situation-judiciaire-de-marine-le-pen-lorsque-les-avis-des-plus-hauts-magistrats-divergent/"],
-      "verifie_le": "2026-12-07"
+      "stade": "arrêt de la cour d'appel de Paris du 7 juillet 2026, frappé d'un pourvoi en cassation qui en suspend l'exécution : condamnation non définitive, présomption d'innocence. Le 16 décembre 2026, la Cour de cassation a refusé de transmettre ses questions prioritaires de constitutionnalité au Conseil constitutionnel ; le pourvoi sera examiné à l'audience du 4 mars 2027",
+      "sources": ["https://www.cours-appel.justice.fr/sites/default/files/2026-07/20260707%20-%20CA%20Paris%20-%20CP.pdf", "https://actu.orange.fr/politique/affaire-des-assistants-parlementaires-du-rn-la-cour-de-cassation-fixera-le-sort-de-marine-le-pen-le-16-decembre-l-express-via-6medias-CNT000002t1bDR.html", "https://www.actu-juridique.fr/penal/situation-judiciaire-de-marine-le-pen-lorsque-les-avis-des-plus-hauts-magistrats-divergent/", "https://www.ici.fr/infos/faits-divers-justice/marine-le-pen-la-cour-de-cassation-refuse-de-transmettre-sa-qpc-son-pourvoi-examine-le-4-mars-7258090", "https://lcp.fr/actualites/presidentielle-2027-la-cour-de-cassation-se-penchera-sur-le-sort-judiciaire-de-marine-le"],
+      "verifie_le": "2026-12-17"
     },
     {
       "table": "presidential_candidates", "cle": "8d368171-cc1e-43e7-9f4a-5878bbefda36", "personne": "Marine Le Pen",
       "titre": "AFFAIRE DES ASSISTANTS PARLEMENTAIRES DU FRONT NATIONAL AU PARLEMENT EUROPÉEN (2026)",
-      "stade": "arrêt de la cour d'appel de Paris du 7 juillet 2026, frappé d'un pourvoi en cassation qui en suspend l'exécution : condamnation non définitive, présomption d'innocence. Audience de la Cour de cassation sur les questions prioritaires de constitutionnalité le 16 décembre 2026 ; décision sur le pourvoi annoncée au plus tard début avril 2027",
-      "sources": ["https://www.cours-appel.justice.fr/sites/default/files/2026-07/20260707%20-%20CA%20Paris%20-%20CP.pdf", "https://actu.orange.fr/politique/affaire-des-assistants-parlementaires-du-rn-la-cour-de-cassation-fixera-le-sort-de-marine-le-pen-le-16-decembre-l-express-via-6medias-CNT000002t1bDR.html", "https://www.actu-juridique.fr/penal/situation-judiciaire-de-marine-le-pen-lorsque-les-avis-des-plus-hauts-magistrats-divergent/"],
-      "verifie_le": "2026-12-07"
+      "stade": "arrêt de la cour d'appel de Paris du 7 juillet 2026, frappé d'un pourvoi en cassation qui en suspend l'exécution : condamnation non définitive, présomption d'innocence. Le 16 décembre 2026, la Cour de cassation a refusé de transmettre ses questions prioritaires de constitutionnalité au Conseil constitutionnel ; le pourvoi sera examiné à l'audience du 4 mars 2027",
+      "sources": ["https://www.cours-appel.justice.fr/sites/default/files/2026-07/20260707%20-%20CA%20Paris%20-%20CP.pdf", "https://actu.orange.fr/politique/affaire-des-assistants-parlementaires-du-rn-la-cour-de-cassation-fixera-le-sort-de-marine-le-pen-le-16-decembre-l-express-via-6medias-CNT000002t1bDR.html", "https://www.actu-juridique.fr/penal/situation-judiciaire-de-marine-le-pen-lorsque-les-avis-des-plus-hauts-magistrats-divergent/", "https://www.ici.fr/infos/faits-divers-justice/marine-le-pen-la-cour-de-cassation-refuse-de-transmettre-sa-qpc-son-pourvoi-examine-le-4-mars-7258090", "https://lcp.fr/actualites/presidentielle-2027-la-cour-de-cassation-se-penchera-sur-le-sort-judiciaire-de-marine-le"],
+      "verifie_le": "2026-12-17"
     },
     {
       "table": "deputies", "cle": "608c2fc6-14ff-438f-bea7-08987c9ec9c1", "personne": "Timothée Houssin",
