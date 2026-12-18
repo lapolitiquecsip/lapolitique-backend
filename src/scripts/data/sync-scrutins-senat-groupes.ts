@@ -1,3 +1,4 @@
+import { normaliserGroupeSenat } from "../../lib/groupes-senat.js";
 import "dotenv/config";
 import * as cheerio from "cheerio";
 import { supabase } from "../../config/supabase.js";
@@ -35,7 +36,7 @@ async function main() {
     $('.accordion-item').each((_, e) => {
       const id = $(e).find(".accordion-header").attr("id") || "";
       if (!id.startsWith("accordion-scrutin-")) return;
-      const code = id.replace("accordion-scrutin-", "");
+      const code = normaliserGroupeSenat(id.replace("accordion-scrutin-", ""));
       const label = $(e).find("h3").clone().find("span").remove().end().text().replace(/\s+/g, " ").replace(/^Groupe\s+/i, "").replace(/\s*:\s*\d*\s*$/, "").replace(/^(?:du|de la|de l['’]|des)\s+/i, "").trim();
       // Quatre pastilles dans l'ordre pour, contre, abstention, n'ont pas pris part.
       const n = $(e).find("ul.list-inline li").map((_, li) => Number($(li).find("span.fw-semibold").text() || 0)).get();

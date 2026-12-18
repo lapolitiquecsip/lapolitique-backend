@@ -1,3 +1,4 @@
+import { normaliserGroupeSenat } from "../../lib/groupes-senat.js";
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
 import { resilientDeepSeek } from "../../lib/deepseek-client.js";
@@ -118,7 +119,7 @@ async function textesRecents(): Promise<Texte[]> {
   const scrutins = await fetchAll("legislative_scrutins", "id, official_id, dossier_id, chamber, title, result_label, for_count, against_count, abstain_count, voted_at, source_url, explanation",
     q => q.eq("chamber", "SENAT").gte("voted_at", depuisSenat).ilike("title", "%ensemble%"));
   const groupeDuSenateur = new Map((await fetchAll("senators", "senate_matricule, senate_group", q => q.not("senate_matricule", "is", null)))
-    .map((x: any) => [String(x.senate_matricule).toUpperCase(), x.senate_group || "Autre"]));
+    .map((x: any) => [String(x.senate_matricule).toUpperCase(), normaliserGroupeSenat(x.senate_group || "Autre")]));
   const dossiers = [...new Set(scrutins.map((s: any) => s.dossier_id).filter(Boolean))];
   const resumes = new Map<string, string>();
   if (dossiers.length) {
@@ -360,7 +361,7 @@ async function main() {
           const g = GROUPES_PARTIS[s.ref];
           const groupe = t.chambre === "AN" ? g.an && { nom: g.an.nom, code: g.an.po } : g.senat && { nom: g.senat.nom, code: g.senat.code };
           if (!groupe) { partis.push({ nom: s.label, groupe: null }); continue; }
-          const r = (t.resultat?.groupes || []).find((x: any) => x.code === groupe.code);
+          const r = (t.resultat?.groupes || []).find((x: any) => (t.chambre === "SENAT" ? normaliserGroupeSenat(x.code) : x.code) === groupe.code);
           partis.push({ nom: s.label, groupe: groupe.nom, ...positionGroupe(r?.pour, r?.contre, r?.abstention) });
         }
         if (profilPro && !demande && elus.some(e => e.position !== "absent") && !pourquoi.length) pourquoi = ["un élu que vous suivez a pris part au vote"];
