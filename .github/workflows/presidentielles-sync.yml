@@ -53,7 +53,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         env:
-          EXPLAIN_BATCH: "150"
+          EXPLAIN_BATCH: "480"
       # 2ter) Contrôle de TOUS les candidats déclarés (0 €) : programme relu < 8 j, pages des programmes
       #       repris à la main guettées, parution chez les candidats sans programme, « ? » manquants ou
       #       défectueux. Écarts → tâche pour Gustave (une fois par semaine et par écart).

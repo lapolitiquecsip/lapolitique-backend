@@ -23,6 +23,8 @@ import { chiffresAbsents } from "../../lib/verification-source.js";
  *  3. changé ou nouveau → restructuration FIDÈLE par l'IA (thèmes, constat, propositions),
  *     toute proposition portant un chiffre absent du texte officiel est REJETÉE ;
  *  4. seules les lignes de CE document sont remplacées ; une proposition inchangée garde son « ? ».
+ *     17/12/2026 : programme en plusieurs pages → seules les pages modifiées repassent par l'IA
+ *     (Debout la France retouche son site chaque jour : 32 pages refaites et des centaines de « ? » perdus).
  * Les programmes tenus par d'autres scripts (Mélenchon, Philippe, Villepin, vidéos) ne sont pas
  * touchés : ils ne figurent pas ici. Contrôle hebdomadaire : controle-programmes.ts.
  *
@@ -362,24 +364,43 @@ async function traiterDocument(c: { id: string; slug: string }, prog: Programme,
   catch (e: any) { console.warn(`  ! ${doc.url} illisible : ${e.message}`); return { statut: "echec", n: 0 }; }
   const texteTotal = parties.map(p => p.texte).join("\n");
   if (texteTotal.length < 300) { console.warn(`  ! ${doc.url} : texte trop court (${texteTotal.length} signes) — page vide ou rendue en JavaScript`); return { statut: "echec", n: 0 }; }
+  // Empreinte du document, suivie de celle de chaque page quand il en a plusieurs.
+  const marque = (p: Partie) => md5(`${p.url}\n${p.texte}`).slice(0, 12);
+  const parPage = parties.length > 1 && parties.every(p => p.themeImpose);
   const empreinte = `texte:${md5(texteTotal)}`;
+  const empreinteComplete = parPage ? `${empreinte} pages:${parties.map(marque).join(",")}` : empreinte;
   const urls = [...new Set(parties.map(p => p.url))];
 
   const { data: avant } = await supabase.from("programmes_sources").select("methode").eq("source_url", doc.url).maybeSingle();
   const { count: enBase } = await supabase.from("candidate_proposals").select("id", { count: "exact", head: true })
     .eq("candidate_id", c.id).in("source_url", urls);
-  if (!FORCE && avant?.methode === empreinte && (enBase ?? 0) > 0) {
+  const avantTexte = avant?.methode?.split(" pages:")[0];
+  const pagesConnues = new Set((avant?.methode?.split(" pages:")[1] ?? "").split(",").filter(Boolean));
+  if (!FORCE && avantTexte === empreinte && (enBase ?? 0) > 0) {
     console.log(`  = ${doc.titre} : inchangé (${enBase} lignes)`);
-    if (!SEC) await supabase.from("programmes_sources").update({ traite_le: new Date().toISOString() }).eq("source_url", doc.url);
+    if (!SEC) await supabase.from("programmes_sources").update({ traite_le: new Date().toISOString(), methode: empreinteComplete }).eq("source_url", doc.url);
     return { statut: "inchange", n: enBase ?? 0 };
   }
-  console.log(`  ★ ${doc.titre} : ${!avant ? "nouveau" : avant.methode === empreinte ? "réécriture forcée" : "texte modifié"} — ${parties.length} partie(s), ${texteTotal.length} signes`);
+  console.log(`  ★ ${doc.titre} : ${!avant ? "nouveau" : avantTexte === empreinte ? "réécriture forcée" : "texte modifié"} — ${parties.length} partie(s), ${texteTotal.length} signes`);
   if (SEC) return { statut: "maj", n: 0 };
 
   // Restructuration, partie par partie, morceau par morceau.
   const themes = new Map<string, { theme: string; ctx: string[]; props: string[]; url: string }>();
-  let rejetees = 0;
+  let rejetees = 0, pagesGardees = 0;
   for (const partie of parties) {
+    // Page inchangée : ses lignes en base sont reprises telles quelles (même texte = même « ? »).
+    if (parPage && !FORCE && pagesConnues.has(marque(partie))) {
+      const { data: l } = await supabase.from("candidate_proposals").select("theme, subsection, text")
+        .eq("candidate_id", c.id).eq("source_url", partie.url).order("sort_order").limit(1000);
+      const theme = l?.[0]?.theme;
+      if (theme && l!.length < 1000 && l!.every(x => x.theme === theme) && !themes.has(norm(theme))) {
+        themes.set(norm(theme), { theme, url: partie.url,
+          ctx: l!.filter(x => x.subsection === CONTEXT_MARK).map(x => x.text),
+          props: l!.filter(x => x.subsection !== CONTEXT_MARK).map(x => x.text) });
+        pagesGardees++;
+        continue;
+      }
+    }
     for (const extrait of morceaux(partie.texte).slice(0, MAX_MORCEAUX)) {
       if (extrait.length < 150) continue;
       const dejaVus = [...themes.values()].map(t => t.theme).slice(-30);
@@ -401,7 +422,7 @@ async function traiterDocument(c: { id: string; slug: string }, prog: Programme,
     }
   }
 
-  const groupes = parties.length > 1 && parties.every(p => p.themeImpose) ? themes : await regrouper(themes);
+  const groupes = parPage ? themes : await regrouper(themes);
   const maintenant = new Date().toISOString();
   const lignes: Ligne[] = [];
   let ordre = rang * 10000;
@@ -417,9 +438,14 @@ async function traiterDocument(c: { id: string; slug: string }, prog: Programme,
   }
 
   // Les « ? » des propositions inchangées sont gardés (même texte = même identifiant).
-  const { data: anciennes } = await supabase.from("candidate_proposals").select("id, explanation")
-    .eq("candidate_id", c.id).in("source_url", urls).not("explanation", "is", null).limit(5000);
-  const expl = new Map((anciennes ?? []).map((a: any) => [a.id, a.explanation]));
+  const expl = new Map<string, string>();
+  for (let de = 0; ; de += 1000) {   // le serveur renvoie 1 000 lignes au plus par appel
+    const { data: anciennes, error: eExpl } = await supabase.from("candidate_proposals").select("id, explanation")
+      .eq("candidate_id", c.id).in("source_url", urls).not("explanation", "is", null).order("id").range(de, de + 999);
+    if (eExpl) { console.error(`  ! lecture des « ? » : ${eExpl.message} — document laissé tel quel`); return { statut: "echec", n: 0 }; }
+    for (const a of anciennes ?? []) expl.set(a.id, a.explanation);
+    if ((anciennes ?? []).length < 1000) break;
+  }
   for (const l of uniques) l.explanation = expl.get(l.id) ?? null;
 
   const { error: eDel } = await supabase.from("candidate_proposals").delete().eq("candidate_id", c.id).in("source_url", urls);
@@ -430,9 +456,9 @@ async function traiterDocument(c: { id: string; slug: string }, prog: Programme,
   }
   const nProps = uniques.filter(l => l.subsection !== CONTEXT_MARK).length;
   await supabase.from("programmes_sources").upsert({
-    source_url: doc.url, candidate_id: c.id, titre: doc.titre, statut: "programme", nb_propositions: nProps, methode: empreinte, traite_le: maintenant,
+    source_url: doc.url, candidate_id: c.id, titre: doc.titre, statut: "programme", nb_propositions: nProps, methode: empreinteComplete, traite_le: maintenant,
   }, { onConflict: "source_url" });
-  console.log(`    → ${nProps} propositions, ${groupes.size} thèmes, ${expl.size} « ? » repris, ${rejetees} rejetée(s) (chiffre absent du texte)`);
+  console.log(`    → ${nProps} propositions, ${groupes.size} thèmes, ${pagesGardees} page(s) inchangée(s) gardée(s), ${expl.size} « ? » repris, ${rejetees} rejetée(s) (chiffre absent du texte)`);
   return { statut: "maj", n: nProps };
 }
 
