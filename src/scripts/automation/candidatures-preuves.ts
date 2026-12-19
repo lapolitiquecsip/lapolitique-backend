@@ -51,6 +51,7 @@ async function preuve(nom: string) {
 Réponds en JSON strict : { "statut": "declare|pressenti|non_candidat|non_etablie", "phrase": "...", "citation": "...", "article": 0, "articles_concordants": [0], "contradiction": "..." }
 
 - declare : ${nom} a dit LUI-MÊME ou ELLE-MÊME être candidat·e, ou un article l'affirme nettement comme une annonce faite.
+  Discuter d'une candidature unique, être « prétendant » ou attendre ses parrainages n'annule pas une annonce faite.
 - pressenti : on le lui prête, ou c'est présenté comme une intention, une hésitation, une candidature pas encore annoncée.
 - non_candidat : a dit EXPLICITEMENT ne pas l'être ou s'être retiré·e. Soutenir ou aider quelqu'un d'autre sans le dire n'est pas un retrait : c'est "pressenti", avec le fait dans la phrase et l'écart dans "contradiction".
 - non_etablie : les extraits ne permettent pas de trancher.
@@ -71,13 +72,19 @@ Réponds en JSON strict : { "statut": "declare|pressenti|non_candidat|non_etabli
 async function main() {
   if (!FORCE && !SEUL && new Date().getUTCDay() !== 1) { console.log("[Candidatures] Contrôle hebdomadaire : le lundi."); return; }
   if (!tregActif()) { console.log("[Candidatures] Pas de jeton Treg : rien à faire."); return; }
-  let q = supabase.from("presidential_candidates").select("id, slug, full_name, status").eq("status", "declared");
+  let q = supabase.from("presidential_candidates").select("id, slug, full_name, status, candidature_preuve").eq("status", "declared");
   if (SEUL) q = q.eq("slug", SEUL);
   const { data, error } = await q;
   if (error) throw error;
   for (const c of data ?? []) {
     const p = await preuve(c.full_name).catch(e => { console.log(`  ! ${c.full_name} : ${e.message}`); return null; });
     if (!p) continue;
+    // Une candidature annoncée ne redevient pas « non confirmée » parce que les articles du jour parlent
+    // d'autre chose (sondage, candidature unique) : on garde la preuve, seul un retrait la remplace.
+    if (c.candidature_preuve?.statut === "declare" && (p.statut === "pressenti" || p.statut === "non_etablie")) {
+      console.log(`::warning::[Candidatures] ${c.full_name} : ${p.statut} lu dans la presse, preuve de l'annonce conservée (à vérifier)`);
+      continue;
+    }
     const { error: e } = await supabase.from("presidential_candidates").update({ candidature_preuve: p }).eq("id", c.id);
     if (e) console.log(`  ! ${c.full_name} : ${e.message}`);
     const alerte = p.statut !== "declare" ? "::warning::" : "";
