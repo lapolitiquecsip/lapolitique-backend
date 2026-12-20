@@ -38,7 +38,8 @@ const NATIONAL_FIGURES: Record<string, string[]> = {
     "Taux de chômage : 7,9 % fin 2025, au sens du BIT (INSEE).",
   ],
   retraites: [
-    "Âge légal de départ à la retraite : 64 ans (réforme de 2023, montée en charge jusqu'en 2030).",
+    // 20/12/2026 : l'ancien texte (« 64 ans, montée en charge jusqu'en 2030 ») ignorait la suspension.
+    "Âge légal de départ à la retraite : entre 62 ans et 9 mois et 63 ans et 9 mois pour les personnes nées de 1964 à 1968, 64 ans à partir de la génération 1969 ; la hausse prévue par la réforme de 2023 est suspendue jusqu'en 2028 (loi de financement de la Sécurité sociale pour 2026).",
     "27,7 % de la population a 60 ans ou plus (1ᵉʳ janvier 2024, INSEE).",
   ],
   immigration: [
@@ -88,6 +89,9 @@ const DEFAUTS = [
   /le·la|candidat·e|il·elle|le ou la candidat|la ou le candidat|la candidate ou le candidat|le candidat ou la candidate|\bil ou elle\b/i,
   // Chiffres donnés sans source jusqu'au 17/12/2026, auxquels l'IA en a ajouté une (279 en ligne).
   /43\s?%[^.]{0,120}\([^)]*(INSEE|OCDE|Eurostat)/i, /12\s?%[^.]{0,120}\([^)]*(INSEE|OCDE|DREES)/i, /400\s000[^.]{0,120}\([^)]*(INSEE|Agreste|minist)/i,
+  // Âge légal donné sans sa suspension (loi de financement de la Sécurité sociale pour 2026).
+  /mont[ée]e en charge[^.]{0,40}2030/i,
+  /(?:âge légal|départ)[^.]{0,90}(?:fixé|est|été fixé)[^.]{0,40}\b64 ans(?![^.]{0,250}(?:suspen|génération|1969))/i,
 ];
 export const aUnDefaut = (t: string) => DEFAUTS.some(re => re.test(t));
 
