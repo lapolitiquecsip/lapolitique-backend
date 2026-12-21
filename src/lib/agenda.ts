@@ -8,7 +8,7 @@ import { supabase } from "../config/supabase.js";
  * qui suit le post : prévu → rappel → en production (Edgar ou Rose) → prêt (sur WhatsApp) → remis (à poster) / manqué.
  * Hippolyte poste à la main : 15 min avant le créneau, la vidéo ou les images et la légende lui reviennent sur WhatsApp.
  */
-export type CreneauType = { heure: string; format: "reel" | "carrousel"; contenu: string; pilier?: string; plateformes?: string[] };
+export type CreneauType = { heure: string; format: "reel" | "carrousel" | "video"; contenu: string; pilier?: string; plateformes?: string[] };
 export type Creneau = CreneauType & { iso: string; jour: string };
 export const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
@@ -41,7 +41,8 @@ export async function creneauxEntre(debut: number, fin: number): Promise<Creneau
     const duPlan = iris?.du && iris?.au && jour >= iris.du && jour <= iris.au;
     const types: CreneauType[] = duPlan
       ? (iris!.posts ?? []).filter((p: any) => p.jour === jour).map((p: any) => ({
-          heure: p.heure, format: p.format === "carrousel" ? "carrousel" : "reel",
+          // 21/12/2026 : « video » reste « video » (avant : rangée en « reel », Edgar relançait l'ancien kit v4 en double de la vidéo de la nuit).
+          heure: p.heure, format: p.format === "carrousel" ? "carrousel" : p.format === "video" ? "video" : "reel",
           // « video » (16/12/2026) = la vidéo motion design fabriquée la nuit par le serveur et envoyée sur WhatsApp à 9 h 10.
           contenu: `${p.format === "video" ? "Vidéo auto (WhatsApp 9 h 10) : " : ""}${String(p.sujet ?? p.quoi ?? "")}`.slice(0, 300),
           pilier: p.pilier ?? undefined, plateformes: p.plateformes?.length ? p.plateformes : ["instagram", "tiktok"],

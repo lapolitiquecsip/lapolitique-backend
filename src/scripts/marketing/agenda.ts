@@ -182,6 +182,9 @@ async function planifier() {
         continue;
       }
     }
+    // « video » (21/12/2026) : fabriquée la nuit par le serveur (lpcs-lancer.sh, d'après l'agenda d'Iris) et envoyée sur WhatsApp
+    // à 9 h 10. Rien à produire ici, et pas d'alerte « pas prête » : seul le rattachement de la publication (plus haut) la suit.
+    if (l.format === "video") continue;
     if (reste < -30 * 60e3) {
       if (["prevu", "rappel", "en_production"].includes(l.statut)) {
         await supabase.from("agenda_posts").update({ statut: "manque", note: "rien de prêt à l'heure", maj_le: maj }).eq("creneau", l.creneau);
