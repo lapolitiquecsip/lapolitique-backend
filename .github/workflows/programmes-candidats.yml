@@ -61,13 +61,14 @@ jobs:
       - run: npx tsx src/scripts/data/explain-proposals.ts --refaire-defauts
         continue-on-error: true
         env:
-          EXPLAIN_BATCH: "240"
-          EXPLAIN_MINUTES: "8"
+          EXPLAIN_BATCH: "480"
+          EXPLAIN_MINUTES: "14"  # le 21/12 à 08 h 10 : 77 réécrits en 9 min, arrêt sur la durée et non sur le quota
       # Gratuit (Gemini) d'abord, DeepSeek en relais seulement si LLM_SECOURS_PAYANT=1 (13/12/2026 : avec --payant,
       # chaque « ? » échouait dès que le solde DeepSeek était vide — 368 manquants chez J.-L. Mélenchon).
       - run: npx tsx src/scripts/data/explain-proposals.ts
         env:
-          EXPLAIN_MINUTES: "12"  # 8 + 12 : même durée totale qu'avant (15 + 3 au plus), sous le délai du job
+          EXPLAIN_MINUTES: "10"  # 14 + 10 : même durée totale qu'avant (15 + 9 le 21/12), sous le délai du job ;
+                                 # le reste du quota du jour sert aux « ? » manquants au passage de 13 h 10
           EXPLAIN_BATCH: "480"   # 6 par appel : 80 appels au plus (avant le 17/12/2026 : 150 appels pour 150 « ? »)
       # Résumés des vidéos et débats à partir de ce qui y est dit (récap Pro, fiches).
       - run: npx tsx src/scripts/data/resumer-videos.ts --jours=7 --max=12
