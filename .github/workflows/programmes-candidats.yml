@@ -53,17 +53,22 @@ jobs:
       - run: npx tsx src/scripts/data/retirer-shorts.ts
         continue-on-error: true
       - run: npx tsx src/scripts/data/programmes-videos.ts --jours=4
-      # Gratuit (Gemini) d'abord, DeepSeek en relais seulement si LLM_SECOURS_PAYANT=1 (13/12/2026 : avec --payant,
-      # chaque « ? » échouait dès que le solde DeepSeek était vide — 368 manquants chez J.-L. Mélenchon).
-      - run: npx tsx src/scripts/data/explain-proposals.ts
-        env:
-          EXPLAIN_BATCH: "480"   # 6 par appel : 80 appels au plus (avant le 17/12/2026 : 150 appels pour 150 « ? »)
+      # 21/12/2026 (Gustave) : les « ? » défectueux passent EN PREMIER. Le quota gratuit de Gemini (partagé par
+      # tous les outils) n'est disponible qu'au passage de 08 h 10 UTC ; placée après, cette étape n'avait plus que
+      # des 429 (944 défauts encore en ligne, dont 931 chez J.-L. Mélenchon). Une explication fausse affichée est
+      # pire qu'une explication absente.
       # « ? » défectueux (phrases internes au modèle, « le·la candidat·e ») : réécrits par lots (13/12/2026).
       - run: npx tsx src/scripts/data/explain-proposals.ts --refaire-defauts
         continue-on-error: true
         env:
           EXPLAIN_BATCH: "240"
           EXPLAIN_MINUTES: "8"
+      # Gratuit (Gemini) d'abord, DeepSeek en relais seulement si LLM_SECOURS_PAYANT=1 (13/12/2026 : avec --payant,
+      # chaque « ? » échouait dès que le solde DeepSeek était vide — 368 manquants chez J.-L. Mélenchon).
+      - run: npx tsx src/scripts/data/explain-proposals.ts
+        env:
+          EXPLAIN_MINUTES: "12"  # 8 + 12 : même durée totale qu'avant (15 + 3 au plus), sous le délai du job
+          EXPLAIN_BATCH: "480"   # 6 par appel : 80 appels au plus (avant le 17/12/2026 : 150 appels pour 150 « ? »)
       # Résumés des vidéos et débats à partir de ce qui y est dit (récap Pro, fiches).
       - run: npx tsx src/scripts/data/resumer-videos.ts --jours=7 --max=12
         continue-on-error: true
