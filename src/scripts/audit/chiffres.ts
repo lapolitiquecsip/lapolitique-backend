@@ -255,7 +255,45 @@ async function electricityObservations(): Promise<Map<string, Observation>> {
   return new Map(electricityCodes.map((code, index) => [code, { period, value: Number(values[index].toFixed(1)) }]));
 }
 
-async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>, eurostat: Map<string, Observation>, education: Map<string, Observation>, electricity: Map<string, Observation>) {
+const securityLabels = new Map([
+  ["Homicides", "secu_homicides"],
+  ["Violences physiques intrafamiliales", "secu_intrafamiliales"],
+  ["Cambriolages de logement", "secu_cambriolages"],
+  ["Trafic de stupéfiants", "secu_stupefiants"],
+]);
+
+// Même périmètre que le site : les sommes régionales et régionales peuvent différer.
+async function securityObservations() {
+  const signal = AbortSignal.timeout(20000);
+  const meta = await fetch("https://www.data.gouv.fr/api/1/datasets/621df2954fa5a3b5a023e23c/", { signal });
+  if (!meta.ok) throw new Error("catalogue indisponible");
+  const { resources } = await meta.json() as { resources: { title: string; format: string; url: string }[] };
+  const url = resources.find(r => r.title.startsWith("REG - ") && r.format === "csv")?.url;
+  if (!url?.startsWith("https://static.data.gouv.fr/resources/")) throw new Error("CSV régional absent");
+  const csv = await fetch(url, { signal, redirect: "error" });
+  if (!csv.ok) throw new Error("CSV indisponible");
+  const [header, ...lines] = (await csv.text()).trim().replaceAll('"', '').split(/\r?\n/);
+  const columns = header.split(";");
+  const [region, year, label, count] = ["Code_region", "annee", "indicateur", "nombre"].map(c => columns.indexOf(c));
+  if (Math.min(region, year, label, count) < 0) throw new Error("colonnes absentes");
+  const rows = lines.map(line => line.split(";"));
+  const period = rows.reduce((p, r) => /^\d{4}$/.test(r[year]) && r[year] > p ? r[year] : p, "");
+  const result = new Map<string, Observation>();
+  for (const [name, code] of securityLabels) {
+    const seen = new Set<string>();
+    let value = 0;
+    for (const row of rows) {
+      if (row[year] !== period || row[label] !== name) continue;
+      if (!row[region] || seen.has(row[region]) || !/^\d+$/.test(row[count])) throw new Error("ligne invalide ou dupliquée");
+      seen.add(row[region]);
+      value += Number(row[count]);
+    }
+    if (seen.size === 18) result.set(code, { period, value });
+  }
+  return result;
+}
+
+async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>, eurostat: Map<string, Observation>, education: Map<string, Observation>, electricity: Map<string, Observation>, security: Map<string, Observation>) {
   const { data: rows, error } = await db.from("indicators")
     .select("code,label,value,unit,period,source,updated_at")
     .order("code");
@@ -265,7 +303,7 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
   }
   const present = new Set(rows.map(row => row.code));
   const eurostatCodes = new Set([...Object.keys(eurostatSeries), foreignBornCode]);
-  const expectedCodes = new Set([...Object.keys(series), ...eurostatCodes, ...educationCodes, ...electricityCodes]);
+  const expectedCodes = new Set([...Object.keys(series), ...eurostatCodes, ...educationCodes, ...electricityCodes, ...securityLabels.values()]);
   const pending = rows.filter(row => !expectedCodes.has(row.code)).length;
   console.log(`indicators — ${rows.length} lignes visibles, ${pending} sans comparaison automatique`);
   for (const code of expectedCodes) {
@@ -273,10 +311,15 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
   }
   for (const row of rows) {
     const id = Object.hasOwn(series, row.code) ? series[row.code as keyof typeof series] : undefined;
-    const provider = id ? "INSEE" : eurostatCodes.has(row.code) ? "Eurostat" : educationCodes.has(row.code) ? "DEPP" : electricityCodes.includes(row.code) ? "RTE (ODRE)" : null;
-    const source = id ? official.get(id) : eurostat.get(row.code) ?? education.get(row.code) ?? electricity.get(row.code);
+    const provider = id ? "INSEE" : eurostatCodes.has(row.code) ? "Eurostat" : educationCodes.has(row.code) ? "DEPP" : electricityCodes.includes(row.code) ? "RTE (ODRE)" : [...securityLabels.values()].includes(row.code) ? "SSMSI" : null;
+    const source = id ? official.get(id) : eurostat.get(row.code) ?? education.get(row.code) ?? electricity.get(row.code) ?? security.get(row.code);
     const label = `indicators.${row.code} (${indicatorsWorkflow})`;
     const detail = `${label} — ${row.label} : ${row.value} ${row.unit} (${row.period}), ${row.source}`;
+    if (provider === "SSMSI") {
+      const expected = row.code === "secu_stupefiants" ? "personnes mises en cause"
+        : row.code === "secu_cambriolages" ? "infractions" : "victimes";
+      if (row.unit !== expected) warn(`${label} — unité attendue : ${expected}, affichée : ${row.unit}`);
+    }
     if (!provider) {
       console.log(`${detail} — comparaison automatique à couvrir`);
     } else if (!source) {
@@ -341,7 +384,11 @@ async function main() {
     warn(`RTE (ODRE) — lecture indisponible (${error.message})`);
     return new Map<string, Observation>();
   });
-  const [official, eurostat, education, electricity] = await Promise.all([insee, eurostatObservations(), depp, rte]);
+  const ssmsi = securityObservations().catch((error: Error) => {
+    warn(`SSMSI — lecture indisponible (${error.message})`);
+    return new Map<string, Observation>();
+  });
+  const [official, eurostat, education, electricity, security] = await Promise.all([insee, eurostatObservations(), depp, rte, ssmsi]);
   for (const [code, observation] of education) {
     console.log(`indicators.${code} — DEPP : ${observation.value} (${observation.period})`);
   }
@@ -359,7 +406,7 @@ async function main() {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(15_000) }) },
   });
-  await Promise.all([auditIndicators(db, official, eurostat, education, electricity), auditSocialHousing(db), ...checks.map(check => auditTable(db, check))]);
+  await Promise.all([auditIndicators(db, official, eurostat, education, electricity, security), auditSocialHousing(db), ...checks.map(check => auditTable(db, check))]);
 }
 
 main().then(() => { if (alert) process.exitCode = 1; }).catch(() => {
