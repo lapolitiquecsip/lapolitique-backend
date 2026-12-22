@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { supabase } from "../../config/supabase.js";
 import { igGet } from "../../lib/instagram.js";
 import { informer, passage } from "../../lib/qg.js";
@@ -25,6 +25,8 @@ const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n
  *   --plan-du-jour <projet> [--json]   l'entrée du jour de l'agenda d'Iris (lue par le rédacteur du Chinois et, pour LPCS,
  *                 l'entrée « video » lue par ~/lpcs/lpcs-studio/scripts/lpcs/sujet.py).
  *   --concurrent-modele <projet> <plateforme> <pseudo> [texte]   marque le compte à reproduire.
+ *   --consignes-agents <agent> [--projet X]   les règles de la semaine du bilan d'Iris pour cet agent (chaine_video_lpcs,
+ *                 edgar, redacteur_chinois, hippolyte…), prêtes à coller dans un prompt.
  *   --dossier --projet X --sorte post|concurrents|semaine [--cible ID] --sortie f.json
  *                 le dossier PRÉ-CALCULÉ qu'Iris lit (normales, taux, écarts : pas de données brutes à trier).
  *   --enregistrer f.json   l'analyse écrite par Iris (partie L de sa consigne) → analyste_notes + WhatsApp court.
@@ -437,7 +439,7 @@ async function tacheOuverte(projet: Projet, sorte: string, cible: string) {
 const CONSIGNE: Record<string, string> = {
   post: "analyse COMPLÈTE d'un de nos posts (24 h après sa publication)",
   concurrents: "analyse des CONCURRENTS du jour (ce qu'ils font, est-ce bien, devons-nous le faire)",
-  semaine: "BILAN DU DIMANCHE SOIR (partie L, sorte « semaine ») : CHACUN de nos posts de la semaine, réseau par réseau (nos_posts, avec abonnes_gagnes_apres), comparé à notre normale ET aux posts des concurrents de la même semaine (concurrents[].posts_semaine ; le compte marqué « modele » est celui qu'Hippolyte veut reproduire) ; les abonnés gagnés sur la semaine (bilan_semaine) ; puis ce qu'il faut COPIER chez les concurrents, AMÉLIORER chez nous, CONTINUER, ARRÊTER ; ENFIN l'AGENDA des posts de la semaine suivante (semaine_prochaine) tiré de ces leçons",
+  semaine: "BILAN DU DIMANCHE SOIR (partie L, sorte « semaine », règles du 23/12 : nos succès d'abord, confiance solide/indice/à tester, UN test par semaine, verdict par réseau, agenda neutre et faisable, suivi des recommandations précédentes, consignes aux agents, WhatsApp continuer/arrêter/tester) : CHACUN de nos posts de la semaine, réseau par réseau (nos_posts, avec abonnes_gagnes_apres), comparé à notre normale ET aux posts des concurrents de la même semaine (concurrents[].posts_semaine ; le compte marqué « modele » est celui qu'Hippolyte veut reproduire) ; les abonnés gagnés sur la semaine (bilan_semaine) ; puis ce qu'il faut COPIER chez les concurrents, AMÉLIORER chez nous, CONTINUER, ARRÊTER ; ENFIN l'AGENDA des posts de la semaine suivante (semaine_prochaine) tiré de ces leçons",
 };
 
 async function confier(projet: Projet, sorte: "post" | "concurrents" | "semaine", cible: string, quoi: string, agent = IRIS) {
@@ -534,11 +536,23 @@ async function releve() {
 
 /* ─────────────────────────────── Le dossier pré-calculé ─────────────────────────────── */
 
+/** 23/12 (bilan critiqué) : un taux calculé sur 2 partages ne prouve rien. Sous 500 vues, ou sous 5 actions d'un type,
+ *  le chiffre est marqué « trop peu pour conclure » ; Iris ne peut alors en tirer qu'un « indice » ou un « à tester ». */
+const SEUIL_VUES = 500, SEUIL_ACTIONS = 5;
+function fragilite(vues: number | null | undefined, brut: Record<string, number | null | undefined>) {
+  const f: string[] = [];
+  if (vues == null || vues < SEUIL_VUES) f.push(`vues (${vues ?? "?"} < ${SEUIL_VUES})`);
+  for (const [k, n] of Object.entries(brut)) if (n != null && n < SEUIL_ACTIONS) f.push(`${k} (${n} < ${SEUIL_ACTIONS})`);
+  return f.length ? `trop peu pour conclure : ${f.join(", ")}` : null;
+}
+
 function chiffresPost(p: any, normales: { v24: number | null; v72: number | null }, abonnesApres: number | null = null) {
   const d: Point = p.dernier ?? {};
   const v24 = aLAge(p.serie ?? [], 24), v72 = aLAge(p.serie ?? [], 72);
   const t = paris(new Date(p.publie_le));
+  const brut = { likes: d.likes ?? null, partages: d.partages ?? null, commentaires: d.commentaires ?? null, enregistrements: d.enregistrements ?? null };
   return {
+    brut, fiabilite: fragilite(d.vues, { partages: brut.partages, commentaires: brut.commentaires, enregistrements: brut.enregistrements }),
     post_id: p.post_id, plateforme: p.plateforme, url: p.url, format: p.format,
     publie: `${t.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "short" })} à ${t.getHours()} h ${String(t.getMinutes()).padStart(2, "0")}`,
     age_h: Math.round(Number(d.age_h ?? 0)), duree_s: p.duree_s, legende: couper(p.legende, 400),
@@ -553,17 +567,137 @@ function chiffresPost(p: any, normales: { v24: number | null; v72: number | null
   };
 }
 
+/** Toutes les lignes d'une requête (PostgREST en rend 1 000 au plus). */
+async function toutes(f: (de: number, a: number) => PromiseLike<{ data: any[] | null; error: any }>): Promise<any[]> {
+  const out: any[] = [];
+  for (let de = 0; de < 60000; de += 1000) {
+    const { data, error } = await f(de, de + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  return out;
+}
+
+/** LPCS (23/12) : visites du site, inscriptions et essais arrivés par chaque réseau dans les 48 h qui suivent un post
+ *  (et avant le post suivant du même réseau). APPROXIMATION : le lien en bio ne dit pas quel post a amené la visite. */
+async function visitesParPost(posts: any[]) {
+  const depuis = new Date(Date.now() - 46 * 864e5).toISOString();
+  const arrivees = await toutes((de, a) => supabase.from("site_events").select("at, session, via, referrer").gte("at", depuis)
+    .or("via.like.ig-%,via.like.tt-%,referrer.ilike.%instagram%,referrer.ilike.%tiktok%").order("at").range(de, a));
+  const actions = await toutes((de, a) => supabase.from("site_events").select("session, name").gte("at", depuis).eq("kind", "action")
+    .or("name.like.inscription%,name.like.essai_%").order("at").range(de, a));
+  const parSession = new Map<string, string[]>();
+  for (const x of actions) if (x.session) parSession.set(x.session, [...(parSession.get(x.session) ?? []), String(x.name)]);
+  const reseau = (e: any) => { const s = `${e.via ?? ""} ${e.referrer ?? ""}`; return /tt-|tiktok/i.test(s) ? "tiktok" : /ig-|instagram/i.test(s) ? "instagram" : null; };
+  const res = new Map<string, { visites_site: number; inscriptions: number; essais: number; fenetre_h: number }>();
+  for (const plat of ["tiktok", "instagram"]) {
+    const ps = posts.filter(p => p.plateforme === plat).sort((a, b) => Date.parse(a.publie_le) - Date.parse(b.publie_le));
+    const ev = arrivees.filter(e => reseau(e) === plat);
+    ps.forEach((p, i) => {
+      const t0 = Date.parse(p.publie_le);
+      const t1 = Math.min(t0 + 48 * 3600e3, i + 1 < ps.length ? Date.parse(ps[i + 1].publie_le) : Infinity, Date.now());
+      const sessions = [...new Set(ev.filter(e => { const t = Date.parse(e.at); return t >= t0 && t < t1; }).map(e => e.session).filter(Boolean))];
+      const a = (re: RegExp) => sessions.filter(s => (parSession.get(s) ?? []).some(n => re.test(n))).length;
+      res.set(`${plat}:${p.post_id}`, { visites_site: sessions.length, inscriptions: a(/^inscription/), essais: a(/^essai_/), fenetre_h: Math.max(0, Math.round((t1 - t0) / 3600e3)) });
+    });
+  }
+  return res;
+}
+
+/* ── Ce que la chaîne LPCS peut VRAIMENT fabriquer la semaine suivante (23/12 : agenda faisable et neutre) ── */
+const STUDIO = process.env.LPCS_STUDIO || `${process.env.HOME}/lpcs/lpcs-studio`;
+const BLOC: Record<string, string> = { "extreme-gauche": "gauche", gauche: "gauche", centre: "centre", droite: "droite", "extreme-droite": "droite" };
+const norme = (t: unknown) => ` ${sansAccents(String(t ?? "")).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+type Faisable = { candidats: any[]; non_declares: { nom: string; slug: string }[]; scrutins: any[] };
+let faisableCache: Faisable | null = null;
+async function faisabiliteLpcs(): Promise<Faisable> {
+  if (faisableCache) return faisableCache;
+  const studio = existsSync(`${STUDIO}/public/tetes`);
+  let hist: any[] = [];
+  try { hist = JSON.parse(readFileSync(`${STUDIO}/lpcs/historique.json`, "utf8")); } catch { /* pas de studio ici */ }
+  const { data: cs } = await supabase.from("presidential_candidates").select("id, slug, full_name, party, political_side, status").order("full_name");
+  const candidats: any[] = [];
+  for (const c of (cs ?? []).filter((x: any) => x.status === "declared")) {
+    const { count } = await supabase.from("candidate_proposals").select("id", { count: "exact", head: true }).eq("candidate_id", c.id).not("source_url", "is", null);
+    const tete = studio ? existsSync(`${STUDIO}/public/tetes/${c.slug}.json`) : null;
+    const videos = hist.filter(h => (h.slugs ?? [h.slug]).includes(c.slug));
+    candidats.push({
+      slug: c.slug, nom: c.full_name, parti: c.party, bord: c.political_side, bloc: BLOC[c.political_side] ?? "autre",
+      mesures_sourcees: count ?? 0, tete_disponible: tete, videos_deja_faites: videos.length,
+      derniere_video: videos.map(h => String(h.date).slice(0, 10)).sort().pop() ?? null,
+      faisable_en_video: (count ?? 0) >= 15 && tete !== false,
+    });
+  }
+  const depuis = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
+  const { data: sc } = await supabase.from("scrutins").select("numero, date_scrutin, title, objet, resultat").eq("institution", "AN").eq("type", "LOI")
+    .gte("date_scrutin", depuis).order("date_scrutin", { ascending: false }).limit(40);
+  const faits = new Set(hist.map(h => String(h.scrutin ?? "")).filter(x => x && x !== "null"));
+  const scrutins = (sc ?? []).map((x: any) => ({ numero: x.numero, date: String(x.date_scrutin).slice(0, 10), titre: couper(x.title || x.objet, 160), resultat: x.resultat, deja_fait: faits.has(String(x.numero)) }));
+  const non_declares = (cs ?? []).filter((x: any) => x.status !== "declared").map((x: any) => ({ nom: x.full_name, slug: x.slug }));
+  return (faisableCache = { candidats, non_declares, scrutins });
+}
+
+/** Les personnalités nommées dans un texte (nom complet, nom de famille, ou dernier mot du nom s'il est assez long). */
+function nommesDans<T extends { nom: string }>(texte: string, gens: T[]): T[] {
+  const t = norme(texte);
+  return gens.filter(c => {
+    const mots = String(c.nom).split(/\s+/);
+    const famille = norme(mots.slice(1).join(" ")), dernier = norme(mots[mots.length - 1]);
+    return t.includes(norme(c.nom)) || (famille.trim().length > 3 && t.includes(famille)) || (dernier.trim().length > 4 && t.includes(dernier));
+  });
+}
+
+/** Les agents qui reçoivent les « consignes aux agents » du bilan, par projet. */
+function agentsDe(projet: Projet): Record<string, string> {
+  const hippolyte = "Hippolyte : ce qu'il fait à la main (reels, carrousels, publication, réponses)";
+  if (projet === "lpcs") return { chaine_video_lpcs: "la chaîne automatique des vidéos LPCS (sujet.py + Réalisateur Opus, chaque nuit)", edgar: "Edgar : carrousels et reels LPCS", hippolyte };
+  if (projet === "chinois") return { redacteur_chinois: "le rédacteur automatique des vidéos Chinois (Sonnet, chaque nuit)", hippolyte };
+  return { [`redacteur_${projet}`]: `le rédacteur des contenus de ${PROJETS[projet]?.nom ?? projet}`, hippolyte };
+}
+
+/** Les recommandations des bilans précédents pas encore jugées (23/12 : chaque recommandation a un numéro, une mesure,
+ *  un seuil et une date ; le dimanche venu, Iris dit si elle est confirmée). */
+async function aJuger(projet: Projet, cible: string) {
+  const { data } = await supabase.from("analyste_notes").select("cible, recommandations, details, cree_le").eq("projet", projet).eq("sorte", "semaine").neq("cible", cible).order("cree_le", { ascending: false }).limit(6);
+  const juges = new Set<string>();
+  for (const n of (data ?? []) as any[]) for (const s of n.details?.suivi_recommandations ?? []) if (s?.id && s.statut !== "trop_tot") juges.add(String(s.id));
+  return ((data ?? []) as any[]).flatMap(n => (n.recommandations ?? []).filter((r: any) => r?.id && !juges.has(String(r.id)))
+    .map((r: any) => ({ id: r.id, semaine: n.cible, action: r.action, quoi: r.quoi, reseau: r.reseau ?? null, mesure: r.mesure ?? null, seuil: r.seuil ?? null, juger_le: r.juger_le ?? null })));
+}
+
 async function dossier(projet: Projet, sorte: string, cible: string) {
   const posts = await nosPosts(projet, 45);
   const { data: points } = await supabase.from("analyste_compte").select("plateforme, releve_le, abonnes, likes, videos").eq("projet", projet).gte("releve_le", new Date(Date.now() - 50 * 864e5).toISOString()).order("releve_le");
   const apres = abonnesApresPosts(posts, (points ?? []) as PointCompte[]);
+  const visites = projet === "lpcs" ? await visitesParPost(posts).catch(e => { console.error(`visites : ${(e as Error).message}`); return null; }) : null;
   const parPlateforme: Record<string, any> = {};
   for (const plat of ["tiktok", "instagram"]) {
     const ps = posts.filter(p => p.plateforme === plat);
     if (!ps.length) continue;
     const normales = { v24: mediane(ps.map(p => aLAge(p.serie ?? [], 24))), v72: mediane(ps.map(p => aLAge(p.serie ?? [], 72))) };
-    const lignes = ps.map(p => chiffresPost(p, normales, apres.get(`${plat}:${p.post_id}`) ?? null));
+    const lignes = ps.map(p => ({ ...chiffresPost(p, normales, apres.get(`${plat}:${p.post_id}`) ?? null), ...(visites ? { site_48h_apres: visites.get(`${plat}:${p.post_id}`) ?? null } : {}) }));
+    // Nos 3 meilleurs posts des 4 dernières semaines (au moins 48 h d'âge), par rapport à notre normale à 72 h : ce qu'Iris
+    // décortique EN PREMIER (règle 1 du 23/12 : nos succès avant les concurrents).
+    const meilleurs = ps.map((p, i) => ({ p, l: lignes[i] }))
+      .filter(({ p, l }) => l.age_h >= 48 && Date.now() - Date.parse(p.publie_le) < 28 * 864e5)
+      .sort((a, b) => (b.l.x_normale_72h ?? (b.l.vues ?? 0) / (normales.v72 || 1)) - (a.l.x_normale_72h ?? (a.l.vues ?? 0) / (normales.v72 || 1)))
+      .slice(0, 3).map(({ l }) => l);
+    // Carrousel ≠ reel ≠ vidéo : jamais une moyenne qui les mélange.
+    const fmts = [...new Set(lignes.map(l => l.format || "inconnu"))];
+    const somme = (v: (number | null | undefined)[]) => v.some(x => x != null) ? v.reduce((t: number, x) => t + Number(x ?? 0), 0) : null;
+    const parFormat = Object.fromEntries(fmts.map(f => {
+      const l = lignes.filter(x => (x.format || "inconnu") === f);
+      return [f, {
+        posts: l.length, vues_mediane: mediane(l.map(x => x.vues)), vues_72h_mediane: mediane(l.map(x => x.vues_72h)),
+        partages_pour_mille: mediane(l.map(x => x.partages_pour_mille)), enregistrements_pour_mille: mediane(l.map(x => x.enregistrements_pour_mille)),
+        abonnes_gagnes_apres_total: somme(l.map(x => x.abonnes_gagnes_apres)),
+        ...(visites ? { visites_site_total: somme(l.map((x: any) => x.site_48h_apres?.visites_site)), essais_total: somme(l.map((x: any) => x.site_48h_apres?.essais)) } : {}),
+      }];
+    }));
     parPlateforme[plat] = {
+      nos_meilleurs_4_semaines: meilleurs,
+      par_format: parFormat,
       normales: {
         vues_24h: normales.v24, vues_72h: normales.v72,
         likes_pour_cent: mediane(lignes.map(l => l.likes_pour_cent)), partages_pour_mille: mediane(lignes.map(l => l.partages_pour_mille)),
@@ -618,6 +752,8 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
       url: p.url, publie: String(p.publie_le).slice(0, 10), vues: p.dernier?.vues, x_sa_normale: med && p.dernier?.vues ? arrondi(p.dernier.vues / med, 1) : null,
       partages_pour_mille: pourMille(p.dernier?.partages, p.dernier?.vues), commentaires_pour_mille: pourMille(p.dernier?.commentaires, p.dernier?.vues),
       enregistrements_pour_mille: pourMille(p.dernier?.enregistrements, p.dernier?.vues), duree_s: p.duree_s,
+      brut: { likes: p.dernier?.likes ?? null, partages: p.dernier?.partages ?? null, commentaires: p.dernier?.commentaires ?? null, enregistrements: p.dernier?.enregistrements ?? null },
+      fiabilite: fragilite(p.dernier?.vues, { partages: p.dernier?.partages, commentaires: p.dernier?.commentaires, enregistrements: p.dernier?.enregistrements }),
       accroche: couper(String(p.legende || "").split("\n")[0], 140), legende: couper(p.legende, 300),
     });
     const r = (rel ?? []).filter((x: any) => x.compte === c.id && x.abonnes != null);
@@ -648,13 +784,35 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
   } else programme = (await etat<any>(`analyste_programme_${projet}`)).texte ?? "Une vidéo par jour à 18 h (créneaux de DAEDALUS).";
   const base: any = {
     projet, nom: PROJETS[projet].nom, contexte: PROJETS[projet].contexte, sorte, cible, genere_le: new Date().toISOString(),
-    lecture: "Chiffres déjà calculés. « x_normale » = ce post ÷ la médiane de nos posts au même âge. Taux « pour mille » = pour 1 000 vues. Les concurrents sont comparés à leur propre normale.",
+    lecture: "Chiffres déjà calculés. « x_normale » = ce post ÷ la médiane de nos posts au même âge. Taux « pour mille » = pour 1 000 vues. Les concurrents sont comparés à leur propre normale. « brut » = les nombres derrière les taux ; « fiabilite » non nulle = trop peu de vues (< 500) ou d'actions (< 5) pour conclure. « site_48h_apres » (LPCS) = visites du site, inscriptions et essais arrivés par ce réseau dans les 48 h après le post et avant le suivant : une approximation (le lien en bio ne dit pas quel post a amené la visite ; TikTok ne transmet presque jamais sa provenance, donc 0 visite TikTok ne veut pas dire 0 visiteur).",
     notre_compte: compte, bilan_semaine: bilanSemaine, nos_posts: parPlateforme, concurrents: conc, programme, analyses_precedentes: notes ?? [],
   };
   if (sorte === "semaine") {
     base.semaine_prochaine = { du: L.suivante, au: L.fin_suivante };
     const precedent = await etat<any>(`agenda_iris_${projet}`);
     base.agenda_precedent = precedent.posts ? precedent : null;
+    // 23/12 : le suivi chiffré des recommandations précédentes, les consignes en cours et leurs destinataires.
+    base.a_juger = await aJuger(projet, cible || semaineISO());
+    base.consignes_agents_en_cours = (await etat<any>(`consignes_agents_${projet}`)).regles ?? [];
+    base.agents_destinataires = agentsDe(projet);
+    base.reseaux_du_projet = reseauxDe(projet);
+    base.regles_du_bilan = [
+      "1. Commence par NOS succès (nos_posts.<réseau>.nos_meilleurs_4_semaines) : ce qu'ils ont en commun. Les concurrents viennent après.",
+      "2. Une règle (« les accroches en question marchent ») exige au moins 3 posts qui vont dans le même sens ; sinon c'est un « indice » ou un « à tester ». Un chiffre marqué « fiabilite : trop peu pour conclure » ne prouve rien seul.",
+      "3. Chaque recommandation a une « confiance » : solide (≥ 3 exemples, listés dans « exemples ») | indice | a_tester.",
+      "4. UN SEUL test par semaine (action « tester ») : une seule chose change (« variable »), le reste identique ; avec mesure, seuil et date de jugement.",
+      "5. Un verdict PAR RÉSEAU (« verdicts ») : Instagram n'est pas TikTok ; jamais un verdict global qui les mélange. Carrousel ≠ reel (par_format).",
+      "6. Agenda neutre (personnalités de bords différents, aucun bloc au-delà de 60 %) et faisable (LPCS : seulement les candidats « faisable_en_video » et les scrutins_disponibles). Le script refuse sinon.",
+      "7. Chaque recommandation a une « mesure » (le chiffre qu'on regardera), un « seuil » (à partir de quand c'est confirmé) et « juger_le » (date). Les « a_juger » du dossier reçoivent leur verdict dans « suivi_recommandations ».",
+      "8. « consignes_agents » : les règles concrètes transmises AUTOMATIQUEMENT aux agents qui fabriquent (agents_destinataires). Elles REMPLACENT celles en cours : recopie celles qui restent vraies.",
+      "9. « whatsapp » obligatoire, 3 à 5 lignes : ce qu'on continue, ce qu'on arrête, ce qu'on teste.",
+    ];
+    if (projet === "lpcs") {
+      const f = await faisabiliteLpcs();
+      base.candidats = f.candidats;
+      base.scrutins_disponibles = f.scrutins;
+      base.lecture_candidats = "candidats = les candidats déclarés : bord politique (bloc gauche / centre / droite / autre), mesures sourcées de leur programme, tête disponible, vidéos déjà faites. Une entrée « video » ne peut nommer qu'un candidat « faisable_en_video ». scrutins_disponibles = textes votés à l'Assemblée ces 14 jours (format « Le vote ») ; « deja_fait » = déjà en vidéo. De nouveaux votes peuvent arriver dans la semaine.";
+    }
     // Captures de la rétention TikTok envoyées par Hippolyte sur WhatsApp le dimanche (16/12) : la courbe « qui décroche à
     // quelle seconde », que l'API ne donne pas. Seulement celles de la semaine en cours.
     const ret = await etat<any>(`retention_${projet}`);
@@ -698,11 +856,15 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
 /* ─────────────────────────────── Enregistrer l'analyse d'Iris ─────────────────────────────── */
 
 const ACTIONS = new Set(["continuer", "arreter", "essayer", "copier", "ameliorer", "eviter", "tester"]);
+const CONFIANCES = new Set(["solide", "indice", "a_tester"]);
+const STATUTS_SUIVI = new Set(["confirmee", "infirmee", "pas_appliquee", "trop_tot"]);
+const VERDICTS = new Set(["au-dessus", "dans la norme", "en dessous"]);
+const simple = (t: unknown) => sansAccents(String(t ?? "")).toLowerCase().trim();
 
 const reseauxDe = (projet: Projet) => [...new Set((PROJETS[projet]?.reseaux ?? []).map(r => r.plateforme))];
 
 /** L'agenda écrit par Iris avec le bilan du dimanche : vérifié, puis appliqué (LPCS : créneaux de l'agenda ; Chinois : sujet du jour du rédacteur). */
-function verifierAgenda(projet: Projet, brut: unknown): any[] {
+async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
   if (!Array.isArray(brut) || !brut.length) throw new Error("bilan de la semaine sans « agenda » : l'agenda de la semaine suivante est obligatoire");
   const { suivante, fin_suivante } = lundis();
   const posts = brut.map((x: any) => ({
@@ -710,11 +872,33 @@ function verifierAgenda(projet: Projet, brut: unknown): any[] {
     format: String(x.format ?? PROJETS[projet].formats[0]).toLowerCase(),
     plateformes: (Array.isArray(x.plateformes) ? x.plateformes : reseauxDe(projet)).map((r: string) => String(r).toLowerCase()).filter((r: string) => reseauxDe(projet).includes(r)),
     sujet: couper(String(x.sujet ?? "").trim(), 200), quoi: couper(String(x.quoi ?? "").trim(), 500), pourquoi: couper(String(x.pourquoi ?? "").trim(), 300),
-    pilier: x.pilier ? String(x.pilier) : undefined,
+    pilier: x.pilier ? String(x.pilier) : undefined, test: x.test === true ? true : undefined,
   }));
   const formats = PROJETS[projet].formats;
   const faux = posts.find(p => !/^\d{4}-\d{2}-\d{2}$/.test(p.jour) || p.jour < suivante || p.jour > fin_suivante || !/^\d{2}:\d{2}$/.test(p.heure) || !formats.includes(p.format) || !p.plateformes.length || !p.sujet || !p.quoi);
   if (faux) throw new Error(`entrée d'agenda refusée (jour entre ${suivante} et ${fin_suivante}, heure HH:MM, format ${formats.join("|")}, sujet et quoi obligatoires) : ${JSON.stringify(faux)}`);
+  if (projet === "lpcs") {
+    // 23/12, règle 6 : FAISABLE (la chaîne ne fabrique que des candidats déclarés avec une tête et ≥ 15 mesures sourcées,
+    // et « Le vote » seulement s'il reste un scrutin récent pas encore traité) et NEUTRE (bords alternés).
+    const f = await faisabiliteLpcs();
+    for (const p of posts) {
+      const texte = `${p.sujet} ${p.quoi}`;
+      const pasCandidats = nommesDans(texte, f.non_declares).filter(n => !nommesDans(texte, f.candidats).some(c => norme(c.nom) === norme(n.nom)));
+      if (p.format === "video" && pasCandidats.length) throw new Error(`agenda pas faisable (${p.jour}) : ${pasCandidats.map(c => c.nom).join(", ")} n'est pas candidat déclaré : la chaîne vidéo ne traite que les candidats du dossier (candidats[])`);
+      const ns = nommesDans(texte, f.candidats);
+      const impossibles = ns.filter(c => p.format === "video" && !c.faisable_en_video);
+      if (impossibles.length) throw new Error(`agenda pas faisable (${p.jour}) : ${impossibles.map(c => `${c.nom} (${c.mesures_sourcees} mesures sourcées${c.tete_disponible === false ? ", pas de tête" : ""})`).join(", ")}. Candidats faisables en vidéo : ${f.candidats.filter(c => c.faisable_en_video).map(c => c.nom).join(", ")}`);
+      if (p.format === "video" && /\ble vote\b|\bscrutin|\bhemicycle\b/.test(norme(texte)) && !f.scrutins.some(s => !s.deja_fait))
+        throw new Error(`agenda pas faisable (${p.jour}) : format « Le vote » demandé mais aucun scrutin des 14 derniers jours n'est encore à traiter (scrutins_disponibles)`);
+    }
+    const parBloc: Record<string, string[]> = {};
+    for (const p of posts) for (const c of nommesDans(`${p.sujet} ${p.quoi}`, f.candidats)) if (c.bloc !== "autre") (parBloc[c.bloc] ??= []).push(`${c.nom} (${p.jour})`);
+    const n = Object.values(parBloc).reduce((t, l) => t + l.length, 0);
+    const max = Math.max(0, ...Object.values(parBloc).map(l => l.length));
+    const blocs = Object.keys(parBloc).length;
+    if (n >= 3 && (blocs < 2 || (n >= 5 && blocs < 3) || max > Math.ceil(n * 0.6)))
+      throw new Error(`agenda pas neutre : ${Object.entries(parBloc).map(([b, l]) => `${b} ${l.length} (${l.join(", ")})`).join(" ; ")}. Alterne les bords : au moins 2 blocs (3 dès 5 personnalités nommées), aucun au-delà de 60 % des personnalités nommées de la semaine.`);
+  }
   return posts.sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
 }
 
@@ -730,35 +914,105 @@ async function appliquerAgenda(projet: Projet, semaine: string, posts: any[]) {
   await ouvrirCreneaux(9);
 }
 
+/** Les consignes aux agents en cours (posées par le dernier bilan du dimanche), en texte prêt à coller dans un prompt. */
+async function consignesPour(agent: string, projet?: Projet): Promise<string[]> {
+  const projets = projet ? [projet] : Object.keys(PROJETS).filter(p => agentsDe(p)[agent]);
+  const out: string[] = [];
+  for (const p of projets) for (const r of (await etat<any>(`consignes_agents_${p}`)).regles ?? []) if (r.agent === agent) out.push(r.regle);
+  return out;
+}
+const texteConsignes = (regles: string[]) => regles.length
+  ? `RÈGLES DE LA SEMAINE (bilan d'Iris du dimanche, tirées de nos chiffres) — à appliquer, sauf si elles contredisent une règle de vérité ou de neutralité :\n${regles.map(r => `- ${r}`).join("\n")}`
+  : "";
+
 async function enregistrer(fichier: string) {
   const a: any = JSON.parse(readFileSync(fichier.replace(/^~/, process.env.HOME || "~"), "utf8"));
   const projet = a.projet as Projet;
   if (!PROJETS[projet]) throw new Error(`projet inconnu : ${a.projet}`);
   if (!["post", "concurrents", "semaine"].includes(a.sorte)) throw new Error(`sorte inconnue : ${a.sorte}`);
   if (!a.titre || !a.resume) throw new Error("titre et resume obligatoires");
-  const recos = (Array.isArray(a.recommandations) ? a.recommandations : []).map((r: any) => ({
-    action: String(r.action || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""), quoi: String(r.quoi || "").trim(),
-    pourquoi: String(r.pourquoi || "").trim(), preuve: String(r.preuve || "").trim(),
+  const semaine = a.sorte === "semaine";
+  const cible = String(a.cible ?? (semaine ? semaineISO() : a.sorte === "concurrents" ? aujourdhui() : ""));
+  const reseaux = reseauxDe(projet);
+  const recos = (Array.isArray(a.recommandations) ? a.recommandations : []).map((r: any, i: number) => ({
+    id: semaine ? `${cible}-${i + 1}` : undefined,
+    action: simple(r.action), quoi: String(r.quoi || "").trim(), pourquoi: String(r.pourquoi || "").trim(), preuve: String(r.preuve || "").trim(),
+    confiance: r.confiance ? simple(r.confiance).replace(/[\s-]+/g, "_").replace(/^a_tester$|^tester$/, "a_tester") : undefined,
+    reseau: r.reseau ? simple(r.reseau) : undefined,
+    exemples: Array.isArray(r.exemples) ? r.exemples.map((x: any) => String(x)).filter(Boolean).slice(0, 10) : undefined,
+    variable: r.variable ? String(r.variable).trim() : undefined,
+    mesure: r.mesure ? String(r.mesure).trim() : undefined, seuil: r.seuil ? String(r.seuil).trim() : undefined,
+    juger_le: r.juger_le ? String(r.juger_le).trim() : undefined,
   }));
   const fautives = recos.filter((r: any) => !ACTIONS.has(r.action) || !r.quoi || !r.preuve);
   if (fautives.length) throw new Error(`recommandation sans action valable (${[...ACTIONS].join(", ")}), sans « quoi » ou sans « preuve » chiffrée : ${JSON.stringify(fautives[0])}`);
   if (!recos.length) throw new Error("au moins une recommandation (Hippolyte veut savoir quoi faire)");
-  const agenda = a.sorte === "semaine" ? verifierAgenda(projet, a.agenda) : null;
+  let suivi: any[] = [], verdicts: Record<string, any> = {}, consignes: any[] = [], nosSucces: any[] = [];
+  if (semaine) {
+    // 23/12 (critique du bilan du 21/12, choix d'Hippolyte) : un bilan vérifiable d'une semaine sur l'autre.
+    const { suivante } = lundis();
+    for (const r of recos) {
+      const ou = `recommandation ${r.id} (« ${couper(r.quoi, 60)} »)`;
+      if (!CONFIANCES.has(r.confiance)) throw new Error(`${ou} : « confiance » = solide | indice | a_tester`);
+      if (r.confiance === "solide" && (r.exemples?.length ?? 0) < 3) throw new Error(`${ou} : « solide » exige au moins 3 exemples (posts) dans « exemples » ; sinon c'est un « indice »`);
+      if (!r.reseau || ![...reseaux, "tous"].includes(r.reseau)) throw new Error(`${ou} : « reseau » = ${[...reseaux, "tous"].join(" | ")}`);
+      if (!r.mesure || !r.seuil || !/^\d{4}-\d{2}-\d{2}$/.test(r.juger_le ?? "") || r.juger_le! < suivante) throw new Error(`${ou} : « mesure » (le chiffre qu'on regardera), « seuil » (à partir de quand c'est confirmé) et « juger_le » (AAAA-MM-JJ, à partir du ${suivante}) obligatoires`);
+    }
+    const tests = recos.filter((r: any) => r.action === "tester" || r.action === "essayer");
+    if (tests.length !== 1) throw new Error(`exactement UN test par semaine (action « tester ») : ${tests.length} trouvé(s). Les autres idées attendent la semaine suivante.`);
+    tests[0].action = "tester";
+    if (!tests[0].variable) throw new Error(`le test ${tests[0].id} doit dire la SEULE chose qui change (« variable », ex. « l'accroche en question ; même candidat, même thème, même heure »)`);
+    // Verdict par réseau : chaque réseau qui a publié cette semaine.
+    const { data: pw } = await supabase.from("iris_nos_posts").select("plateforme").eq("projet", projet).gte("publie_le", parisVersIso(lundis().cette_semaine, "00:00"));
+    const actifs = reseaux.filter(r => (pw ?? []).some((x: any) => x.plateforme === r));
+    verdicts = Object.fromEntries(Object.entries(a.verdicts ?? {}).map(([k, v]: [string, any]) => [simple(k), { verdict: simple(v?.verdict), resume: couper(String(v?.resume ?? "").trim(), 300) }]));
+    const sansVerdict = actifs.filter(r => !verdicts[r] || !VERDICTS.has(verdicts[r].verdict) || !verdicts[r].resume);
+    if (sansVerdict.length) throw new Error(`« verdicts » obligatoire pour chaque réseau (${sansVerdict.join(", ")}) : { "verdict": "au-dessus | dans la norme | en dessous", "resume": "une phrase" } — jamais un verdict global qui mélange Instagram et TikTok`);
+    // Suivi des recommandations précédentes arrivées à échéance.
+    const attendues = (await aJuger(projet, cible)).filter(r => !r.juger_le || r.juger_le <= aujourdhui());
+    suivi = (Array.isArray(a.suivi_recommandations) ? a.suivi_recommandations : []).map((s: any) => ({ id: String(s.id ?? ""), statut: simple(s.statut).replace(/\s+/g, "_"), chiffre: String(s.chiffre ?? "").trim(), lecon: couper(String(s.lecon ?? "").trim(), 300) }));
+    const mal = suivi.find(s => !STATUTS_SUIVI.has(s.statut) || (s.statut !== "pas_appliquee" && !s.chiffre));
+    if (mal) throw new Error(`suivi_recommandations : statut = ${[...STATUTS_SUIVI].join(" | ")}, avec le « chiffre » constaté : ${JSON.stringify(mal)}`);
+    const oubliees = attendues.filter(r => !suivi.some(s => s.id === String(r.id)));
+    if (oubliees.length) throw new Error(`suivi_recommandations : il manque le verdict des recommandations arrivées à échéance (a_juger du dossier) : ${oubliees.map(r => r.id).join(", ")}`);
+    // Consignes aux agents : transmises automatiquement à ceux qui fabriquent.
+    const agents = agentsDe(projet);
+    consignes = (Array.isArray(a.consignes_agents) ? a.consignes_agents : []).map((c: any) => ({ agent: simple(c.agent).replace(/[\s-]+/g, "_"), regle: couper(String(c.regle ?? "").trim(), 300), preuve: couper(String(c.preuve ?? "").trim(), 200) }));
+    const cMal = consignes.find(c => !agents[c.agent] || c.regle.length < 10 || !c.preuve);
+    if (cMal) throw new Error(`consignes_agents : agent = ${Object.keys(agents).join(" | ")}, « regle » concrète et « preuve » : ${JSON.stringify(cMal)}`);
+    if (!consignes.length) throw new Error(`consignes_agents obligatoire (au moins une règle pour ${Object.keys(agents).filter(k => k !== "hippolyte").join(" ou ")}) : recopie celles en cours qui restent vraies`);
+    nosSucces = Array.isArray(a.nos_succes) ? a.nos_succes : [];
+    if (!nosSucces.length) throw new Error("« nos_succes » obligatoire : ce que nos meilleurs posts des 4 dernières semaines ont en commun (nos_meilleurs_4_semaines), AVANT les concurrents");
+  }
+  const agenda = semaine ? await verifierAgenda(projet, a.agenda) : null;
   let whatsapp = String(a.whatsapp ?? "").trim();
   if (whatsapp.split("\n").length > 7 || whatsapp.length > 900) throw new Error("whatsapp trop long : 5 lignes, 700 signes au plus");
-  const cible = String(a.cible ?? (a.sorte === "semaine" ? semaineISO() : a.sorte === "concurrents" ? aujourdhui() : ""));
+  if (semaine) {
+    const l = whatsapp.split("\n").filter(x => x.trim()).length, w = simple(whatsapp);
+    if (l < 3 || l > 6 || !/continu/.test(w) || !/arret/.test(w) || !/test/.test(w)) throw new Error("whatsapp obligatoire le dimanche : 3 à 5 lignes, avec ce qu'on CONTINUE, ce qu'on ARRÊTE et ce qu'on TESTE");
+  }
+  if (ARG("--verifier")) {
+    // 23/12 : contrôle à blanc (Iris peut corriger AVANT d'enregistrer ; rien n'est écrit ni envoyé).
+    console.log(`Analyse valable : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s)${agenda ? `, agenda de ${agenda.length} post(s)` : ""}${semaine ? `, ${consignes.length} consigne(s) aux agents` : ""}). Rien n'est enregistré (--verifier).`);
+    return;
+  }
   const { error } = await supabase.from("analyste_notes").upsert({
     projet, sorte: a.sorte, cible, titre: couper(a.titre, 160), resume: couper(a.resume, 600), verdict: a.verdict ?? null,
-    recommandations: recos.slice(0, 10), details: { points: a.points ?? [], concurrents: a.concurrents ?? [], suivi: a.suivi ?? [], ...(agenda ? { agenda } : {}) }, whatsapp: whatsapp || null,
-    cree_le: new Date().toISOString(),
+    recommandations: recos.slice(0, 10).map((r: any) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined))),
+    details: {
+      points: a.points ?? [], concurrents: a.concurrents ?? [], suivi: a.suivi ?? [], ...(agenda ? { agenda } : {}),
+      ...(semaine ? { verdicts, suivi_recommandations: suivi, consignes_agents: consignes, nos_succes: nosSucces } : {}),
+    },
+    whatsapp: whatsapp || null, cree_le: new Date().toISOString(),
   }, { onConflict: "projet,sorte,cible" });
   if (error) throw new Error(`analyste_notes : ${error.message}`);
   if (agenda) await appliquerAgenda(projet, cible, agenda);
+  if (semaine) await poserEtat(`consignes_agents_${projet}`, { semaine: cible, regles: consignes.map(c => ({ ...c, depuis: cible })), cree_le: new Date().toISOString() });
   if (whatsapp) {
     const tete = `🧠 Analyste · ${PROJETS[projet].nom}`;
     await informer({ agent: "analyste", equipe: "marketing", societe: projet === "lpcs" ? "lpcs" : "daedalus", texte: `${tete}\n${whatsapp}\n(Le détail dans DAEDALUS › Projets › ${PROJETS[projet].nom} › Analyste)`, cle: `analyste:${projet}:${a.sorte}:${cible}` });
   }
-  console.log(`Analyse enregistrée : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s))${agenda ? `, agenda de ${agenda.length} post(s) appliqué` : ""}${whatsapp ? ", WhatsApp envoyé" : ""}.`);
+  console.log(`Analyse enregistrée : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s))${agenda ? `, agenda de ${agenda.length} post(s) appliqué` : ""}${semaine ? `, ${consignes.length} consigne(s) aux agents` : ""}${whatsapp ? ", WhatsApp envoyé" : ""}.`);
 }
 
 /* ─────────────────────────────── Liste des concurrents ─────────────────────────────── */
@@ -880,8 +1134,17 @@ async function main() {
     const plan = await etat<any>(`agenda_iris_${projet}`);
     // LPCS (16/12/2026) : seule l'entrée « video » du jour concerne la chaîne automatique ; --json pour sujet.py.
     const x = (plan.posts ?? []).find((p: any) => p.jour === aujourdhui() && (projet !== "lpcs" || p.format === "video"));
-    if (x && ARG("--json")) { console.log(JSON.stringify(x)); return; }
+    // 23/12 : les « consignes aux agents » du bilan partent avec le plan du jour (même sans entrée ce jour-là).
+    const regles = await consignesPour(projet === "lpcs" ? "chaine_video_lpcs" : projet === "chinois" ? "redacteur_chinois" : `redacteur_${projet}`, projet);
+    if (ARG("--json")) { if (x || regles.length) console.log(JSON.stringify({ ...(x ?? { sans_entree: true }), ...(regles.length ? { consignes_agents: regles } : {}) })); return; }
     if (x) console.log(`L'agenda de la semaine (bilan d'Iris du dimanche, d'après nos chiffres et ceux des concurrents) prévoit pour aujourd'hui : SUJET « ${x.sujet} » — ${x.quoi}${x.pourquoi ? ` (pourquoi : ${x.pourquoi})` : ""}. Suis-le, sauf s'il a déjà été traité un jour précédent (alors prends le plus proche dans le même esprit et dis-le dans le journal).`);
+    if (regles.length) console.log(`${x ? "\n" : ""}${texteConsignes(regles)}`);
+    return;
+  }
+  if (ARG("--consignes-agents")) {
+    // 23/12 : pour Edgar (et tout agent) : les règles de la semaine posées par le bilan d'Iris (vide = aucune).
+    const t = texteConsignes(await consignesPour(VAL("--consignes-agents") || "", VAL("--projet") as Projet | undefined));
+    if (t) console.log(t);
     return;
   }
   if (ARG("--concurrent-modele")) {
@@ -897,7 +1160,7 @@ async function main() {
   if (ARG("--rappel-retention")) return rappelRetention();
   if (ARG("--decouvrir")) return decouvrir();
   if (ARG("--releve")) return releve();
-  console.log("Options : --releve | --dossier | --enregistrer | --concurrents | --retirer | --etat | --decouvrir");
+  console.log("Options : --releve | --dossier | --enregistrer | --plan-du-jour | --consignes-agents | --concurrents | --retirer | --etat | --decouvrir");
 }
 
 main().catch(async e => {
