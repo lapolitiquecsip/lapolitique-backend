@@ -631,10 +631,12 @@ async function remettrePret(d: { id: string; titre: string }, a: any) {
   console.log(`Prêt à poster (manuel) : ${d.titre}`);
 }
 
-async function publier() {
+async function publier(agendaSeul = false) {
   const mode = await modeInstagram();
+  // --remettre-agenda (23/12) : les carrousels de l'agenda seulement, toutes les 10 min depuis le serveur (remise à l'heure).
+  const garde = (x: any) => !agendaSeul || !!x.apercu?.sujet?.agenda;
   // ✏️ : Basile et Rose refont le post avec la consigne, qui devient une leçon durable.
-  for (const d of (await aRevoir(NOEMIE)).filter(x => x.action === ACTION)) {
+  for (const d of (await aRevoir(NOEMIE)).filter(x => x.action === ACTION && garde(x))) {
     const a = d.apercu as any;
     const consigne = (d.commentaire ?? "").trim();
     if (!consigne || !a?.sujet) continue;
@@ -681,7 +683,7 @@ async function publier() {
       await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texteSeul, preuve: { demande: d.id, par: "rose" } });
       await supabase.from("qg_taches").insert({ agent: "claude:rose", consigne: `Refaire le post « ${a.sujet?.nom ?? d.titre} » : ${texteSeul.slice(0, 500)}`,
         parametres: { dossier: a.dossier ?? null, ref: a.ref, version: (a.version ?? 1) + 1, test: !!a.sujet?.essai, consigne: texteSeul }, donnee_par: "hippolyte" });
-      await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Rose refait le post avec ta consigne (le serveur la lance dans les 2 minutes)." });
+      await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: a.sujet?.agenda ? "ChatGPT corrige le carrousel avec ta consigne : nouvelle version dans une demi-heure environ." : "Rose refait le post avec ta consigne (le serveur la lance dans les 2 minutes)." });
       continue;
     }
     await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texteSeul, preuve: { demande: d.id } });
@@ -693,7 +695,7 @@ async function publier() {
     }
   }
   // ✅ : publication à l'heure prévue.
-  for (const d of await aExecuter(NOEMIE, ACTION)) {
+  for (const d of (await aExecuter(NOEMIE, ACTION)).filter(garde)) {
     const a = d.apercu as any;
     // Anciennes demandes d'image (avant le 02/12) : plus de suite, l'atelier fournit les images.
     if (a.etape === "image") { await executee(d, { abandonnee: "images de l'atelier depuis le 02/12" }); continue; }
@@ -794,6 +796,7 @@ async function main() {
   if (process.argv.includes("--preparer") || ESSAI) await preparer();
   // Les tâches du co-CEO : lancées exprès (--taches), et rattrapées à la préparation du matin.
   if (!ESSAI && (process.argv.includes("--taches") || process.argv.includes("--preparer"))) await faireTaches();
+  if (process.argv.includes("--remettre-agenda")) return publier(true);
   if (process.argv.includes("--publier")) await publier();
   if (!ESSAI) await passage(AGENT, "ok").catch(() => null);
 }

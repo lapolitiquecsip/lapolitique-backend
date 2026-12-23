@@ -645,8 +645,8 @@ function nommesDans<T extends { nom: string }>(texte: string, gens: T[]): T[] {
 
 /** Les agents qui reçoivent les « consignes aux agents » du bilan, par projet. */
 function agentsDe(projet: Projet): Record<string, string> {
-  const hippolyte = "Hippolyte : ce qu'il fait à la main (reels, carrousels, publication, réponses)";
-  if (projet === "lpcs") return { chaine_video_lpcs: "la chaîne automatique des vidéos LPCS (sujet.py + Réalisateur Opus, chaque nuit)", edgar: "Edgar : carrousels et reels LPCS", hippolyte };
+  const hippolyte = "Hippolyte : ce qu'il fait à la main (validation, publication, réponses)";
+  if (projet === "lpcs") return { chaine_video_lpcs: "la chaîne automatique des vidéos LPCS (sujet.py + Réalisateur Opus, chaque nuit)", edgar: "Edgar : le texte des carrousels LPCS (accroche, titres, points, légende)", hippolyte };
   return { [`redacteur_${projet}`]: `le rédacteur des contenus de ${PROJETS[projet]?.nom ?? projet}`, hippolyte };
 }
 
@@ -813,7 +813,12 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
     base.captures_retention = ret.semaine === L.cette_semaine && ret.images?.length ? ret.images : [];
     base.agenda_regles = projet === "lpcs"
       ? "Formats : video | reel | carrousel ; réseaux : instagram et/ou tiktok. Au plus 2 posts par jour (13 h et 18 h environ). "
-        + "« video » = la vidéo motion design fabriquée AUTOMATIQUEMENT chaque nuit sur le serveur (une par jour, 7 entrées « video » : une par jour) : "
+        + "DOSAGE DE LA SEMAINE (Hippolyte, 23/12/2026) : EXACTEMENT 4 entrées « carrousel » et 3 entrées « video », une par jour, 7 entrées ; alterne-les. Nos seuls posts qui percent sont des carrousels (Villepin, Branco). Le script refuse un autre dosage. "
+        + "« carrousel » = fabriqué AUTOMATIQUEMENT la veille au soir sur le serveur, dans l'ordre : TON sujet → Edgar écrit le texte → ChatGPT le relit et fait le design → WhatsApp. Personne ne change ton sujet : écris-le précis. "
+        + "Trois types de carrousel, et seulement ceux-là (les faits viennent de la base du site) : 1) « Programme de <candidat> » (ou un seul thème de son programme), candidat avec au moins 15 mesures sourcées ; "
+        + "2) un thème comparé : « <Candidat A> et <Candidat B> : <thème> », ou un thème seul (« Le logement : ce que proposent les candidats ») ; 3) « Le vote : <texte> », un texte des scrutins_disponibles. "
+        + "« quoi » d'un carrousel = l'angle, le fait qui doit servir d'accroche, les thèmes à mettre en premier. Ne reprends pas un candidat déjà traité en carrousel « Programme » dans les 30 derniers jours (nos_posts). "
+        + "« video » = la vidéo motion design fabriquée AUTOMATIQUEMENT sur le serveur la nuit des jours où tu en prévois une : "
         + "un bonhomme « TOI » face à une personnalité politique (sa vraie tête), une scène illustrée par mesure, 45 à 75 s, voix off. "
         + "DA de toutes les vidéos LPCS depuis le 22/12 (choix d'Hippolyte) : le style de la vidéo « Comment naît une loi » : fond crème à trame de points, une vraie photo par sujet (bureau, école, hôpital, argent, Assemblée…), fiches qui pivotent en 3D, chiffres clés et nom de la personnalité en grosses lettres 3D, TOI et la personnalité en bas. Cette DA est commune à toutes les vidéos ; le sujet, l'angle, le rythme, la durée et le format s'adaptent à TON entrée. Dans tes prochains bilans, compare les vidéos d'avant et d'après le 22/12. "
         + "Le Réalisateur (Claude Opus) suit ton entrée du jour : « sujet » = la personnalité (candidat déclaré à 2027) et/ou le thème (retraite, impôts, logement, école…) ; "
@@ -824,7 +829,7 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
         + "30 types de scènes disponibles (dont vrai ou faux, révélation à gratter, duel, hémicycle, ticket de caisse, notification, citation exacte) : tu peux demander une mécanique précise dans « quoi ». "
         + "NOUVEAUX FORMATS : si nos chiffres, la rétention ou les concurrents montrent qu'un format qui n'existe pas encore marcherait mieux, PROPOSE-LE dans ton bilan (paragraphe « Nouveau format à construire » : quoi, pourquoi chiffré, exemple de vidéo) mais ne le mets PAS dans l'agenda : il est d'abord construit et testé dans la semaine (Hippolyte valide), puis tu pourras le demander le dimanche suivant. "
         + "Il n'utilise que des mesures sourcées des programmes officiels (ou le scrutin officiel) et reste neutre (même traitement pour chaque candidat et chaque groupe). "
-        + "« reel » et « carrousel » = faits à la main par Hippolyte (carrousels avec ChatGPT) : dis QUOI faire et COMMENT (accroche, durée, style), assez précis pour qu'il le fasse sans réfléchir."
+        + "« reel » : plus utilisé dans l'agenda."
       : (PROJETS[projet].ligne_agenda ?? `Formats possibles : ${PROJETS[projet].formats.join(" | ")} ; réseaux : ${[...new Set(PROJETS[projet].reseaux.map(r => r.plateforme))].join(" et/ou ")}. Une entrée par jour (7 entrées), à l'heure que nos chiffres justifient. « sujet » = le thème précis du post, « quoi » = l'angle, l'accroche et la durée, assez précis pour être fabriqué sans réfléchir.`);
   }
   if (sorte === "post") {
@@ -872,15 +877,25 @@ async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
   if (projet === "lpcs") {
     // 23/12, règle 6 : FAISABLE (la chaîne ne fabrique que des candidats déclarés avec une tête et ≥ 15 mesures sourcées,
     // et « Le vote » seulement s'il reste un scrutin récent pas encore traité) et NEUTRE (bords alternés).
+    // 23/12 (Hippolyte) : 4 carrousels + 3 vidéos par semaine, un post par jour.
+    const nb = (x: string) => posts.filter(p => p.format === x).length;
+    if (nb("carrousel") !== 4 || nb("video") !== 3 || posts.length !== 7 || new Set(posts.map(p => p.jour)).size !== 7)
+      throw new Error(`dosage refusé : ${nb("carrousel")} carrousel(s), ${nb("video")} vidéo(s), ${posts.length} entrée(s). Il faut exactement 4 « carrousel » et 3 « video », une entrée par jour.`);
     const f = await faisabiliteLpcs();
     for (const p of posts) {
       const texte = `${p.sujet} ${p.quoi}`;
+      if (p.format === "carrousel") {
+        const horsListe = nommesDans(p.sujet, f.non_declares).filter(n => !nommesDans(p.sujet, f.candidats).some(c => norme(c.nom) === norme(n.nom)));
+        if (horsListe.length) throw new Error(`carrousel pas faisable (${p.jour}) : ${horsListe.map(c => c.nom).join(", ")} n'est pas candidat déclaré`);
+        const maigres = nommesDans(p.sujet, f.candidats).filter(c => c.mesures_sourcees < 15);
+        if (maigres.length) throw new Error(`carrousel pas faisable (${p.jour}) : ${maigres.map(c => `${c.nom} (${c.mesures_sourcees} mesures sourcées, il en faut 15)`).join(", ")}`);
+      }
       const pasCandidats = nommesDans(texte, f.non_declares).filter(n => !nommesDans(texte, f.candidats).some(c => norme(c.nom) === norme(n.nom)));
       if (p.format === "video" && pasCandidats.length) throw new Error(`agenda pas faisable (${p.jour}) : ${pasCandidats.map(c => c.nom).join(", ")} n'est pas candidat déclaré : la chaîne vidéo ne traite que les candidats du dossier (candidats[])`);
       const ns = nommesDans(texte, f.candidats);
       const impossibles = ns.filter(c => p.format === "video" && !c.faisable_en_video);
       if (impossibles.length) throw new Error(`agenda pas faisable (${p.jour}) : ${impossibles.map(c => `${c.nom} (${c.mesures_sourcees} mesures sourcées${c.tete_disponible === false ? ", pas de tête" : ""})`).join(", ")}. Candidats faisables en vidéo : ${f.candidats.filter(c => c.faisable_en_video).map(c => c.nom).join(", ")}`);
-      if (p.format === "video" && /\ble vote\b|\bscrutin|\bhemicycle\b/.test(norme(texte)) && !f.scrutins.some(s => !s.deja_fait))
+      if (/\ble vote\b|\bscrutin|\bhemicycle\b/.test(norme(p.format === "video" ? texte : p.sujet)) && !f.scrutins.some(s => !s.deja_fait))
         throw new Error(`agenda pas faisable (${p.jour}) : format « Le vote » demandé mais aucun scrutin des 14 derniers jours n'est encore à traiter (scrutins_disponibles)`);
     }
     const parBloc: Record<string, string[]> = {};
@@ -1128,6 +1143,9 @@ async function main() {
     const x = (plan.posts ?? []).find((p: any) => p.jour === aujourdhui() && (projet !== "lpcs" || p.format === "video"));
     // 23/12 : les « consignes aux agents » du bilan partent avec le plan du jour (même sans entrée ce jour-là).
     const regles = await consignesPour(projet === "lpcs" ? "chaine_video_lpcs" : `redacteur_${projet}`, projet);
+    // 23/12 : la semaine a 3 vidéos ; un jour couvert par l'agenda sans entrée « video » est un jour sans vidéo (« repos »).
+    const repos = projet === "lpcs" && !x && (plan.posts ?? []).some((p: any) => p.jour === aujourdhui());
+    if (ARG("--json") && repos) return console.log(JSON.stringify({ repos: true }));
     if (ARG("--json")) { if (x || regles.length) console.log(JSON.stringify({ ...(x ?? { sans_entree: true }), ...(regles.length ? { consignes_agents: regles } : {}) })); return; }
     if (x) console.log(`L'agenda de la semaine (bilan d'Iris du dimanche, d'après nos chiffres et ceux des concurrents) prévoit pour aujourd'hui : SUJET « ${x.sujet} » — ${x.quoi}${x.pourquoi ? ` (pourquoi : ${x.pourquoi})` : ""}. Suis-le, sauf s'il a déjà été traité un jour précédent (alors prends le plus proche dans le même esprit et dis-le dans le journal).`);
     if (regles.length) console.log(`${x ? "\n" : ""}${texteConsignes(regles)}`);

@@ -7,7 +7,7 @@ import { informer } from "../../lib/qg.js";
  * Le planificateur de l'agenda des posts (09/12/2026) — toutes les 15 min avec instagram-production.yml.
  *
  *  - ouvre les créneaux des 8 prochains jours (agenda_posts, calendrier v4 d'instagram_strategie) ;
- *  - CARROUSEL : 6 h avant, tâche à Rose (plugin carrousel v2) avec l'heure du créneau ;
+ *  - CARROUSEL : fabriqué la veille sur le serveur (~/lpcs/carrousels, Edgar + ChatGPT, 23/12) ; ici, suivi seulement ;
  *  - REEL : 7 h avant, rappel WhatsApp « choisis un sujet dans la sélection d'Iris » ; 3 h 30 avant, sans choix,
  *    Edgar prend le n° 1 de la dernière sélection pas encore traité (ou le thème du créneau) : le post est prêt à l'heure ;
  *  - suit chaque post : prêt (demande sur WhatsApp), remis (à poster), manqué.
@@ -185,6 +185,8 @@ async function planifier() {
     // « video » (21/12/2026) : fabriquée la nuit par le serveur (lpcs-lancer.sh, d'après l'agenda d'Iris) et envoyée sur WhatsApp
     // à 9 h 10. Rien à produire ici, et pas d'alerte « pas prête » : seul le rattachement de la publication (plus haut) la suit.
     if (l.format === "video") continue;
+    // « carrousel » (23/12/2026) : préparé la veille à 21 h 30 par ~/lpcs/carrousels/carrousel.py (sujet d'Iris → texte d'Edgar →
+    // design ChatGPT), qui dépose la demande à l'heure du créneau. Aucune tâche à Rose ici ; l'alerte « manqué » reste.
     if (reste < -30 * 60e3) {
       if (["prevu", "rappel", "en_production"].includes(l.statut)) {
         await supabase.from("agenda_posts").update({ statut: "manque", note: "rien de prêt à l'heure", maj_le: maj }).eq("creneau", l.creneau);
@@ -194,7 +196,7 @@ async function planifier() {
       continue;
     }
     if (reste < 0) continue;
-    if (l.format === "carrousel" && l.statut === "prevu" && reste <= 6 * H) {
+    if (process.env.ANCIEN_CARROUSEL === "1" && l.format === "carrousel" && l.statut === "prevu" && reste <= 6 * H) {
       const { data: tache, error } = await supabase.from("qg_taches").insert({
         agent: ROSE, donnee_par: "agenda",
         consigne: `Carrousel de l'agenda pour ${quandParis(l.creneau)} : « ${l.contenu} ». Choisis le sujet du moment qui colle (actu des fiches du site, playbook d'Iris ~/lpcs/iris/playbook.md, ce qui a surperformé cette semaine), écris-le avec Edgar si besoin, monte-le au plugin carrousel v2 (jamais l'ancien atelier), faits vérifiés, neutralité. La demande publier_instagram doit porter l'heure du créneau : apercu.heure = ${new Date(t).toISOString()}. Hippolyte le postera à la main sur ${(l.plateformes ?? ["instagram", "tiktok"]).map((x: string) => x === "tiktok" ? "TikTok (mode photo)" : "Instagram").join(" et ")}.`,
