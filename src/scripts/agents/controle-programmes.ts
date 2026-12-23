@@ -44,6 +44,12 @@ function semaine(d = new Date()): string {
   return `${j.getUTCFullYear()}-S${String(Math.ceil(((+j - +debut) / 864e5 + 1) / 7)).padStart(2, "0")}`;
 }
 
+/** 24/12 (faux positif NPA-R) : un lien « programme » est une page de programme, pas un article d'actualité qui contient
+ *  « projet » (« projet de loi », « projet de budget ») ni une page de presse ou de blog. */
+const RUBRIQUE_ACTU = /\/(actu|actus|actualites?|news|articles?|blog|presse|communiques?|tribunes?|agenda|evenements?|videos?|tag|categor(y|ie))(\/|$)|\/\d{4}\/\d{2}\//i;
+const CHEMIN_PROGRAMME = /(^|\/)(le-|notre-|mon-)?(programme|projet|propositions|mesures)([-_/.]|$)/i;
+const estLienProgramme = (h: string) => { const c = new URL(h).pathname; return !RUBRIQUE_ACTU.test(c) && !/projets?-de-(loi|budget|decret)/i.test(c) && (CHEMIN_PROGRAMME.test(c) || h.endsWith(".pdf") && /programme|projet|propositions|mesures/i.test(c)); };
+
 /** Texte et liens « programme » d'une page (lecture directe, sinon voie de secours). */
 async function lire(url: string): Promise<{ texte: string; liens: string[] }> {
   const lue = await lirePageOfficielle(url);
@@ -54,11 +60,11 @@ async function lire(url: string): Promise<{ texte: string; liens: string[] }> {
       const t = $(a).text().replace(/\s+/g, " ").trim();
       let h: string; try { const u = new URL($(a).attr("href") || "", url); u.hash = ""; h = u.toString(); } catch { return; }
       if (new URL(h).hostname.replace(/^www\./, "") !== new URL(url).hostname.replace(/^www\./, "") && !h.endsWith(".pdf")) return;
-      if (MOT_PROGRAMME.test(t) || /programme|projet|propositions|mesures/i.test(new URL(h).pathname)) liens.add(h);
+      if ((MOT_PROGRAMME.test(t) && !RUBRIQUE_ACTU.test(new URL(h).pathname)) || estLienProgramme(h)) liens.add(h);
     });
     return { texte: texteStructure(lue.html), liens: [...liens].sort() };
   }
-  return { texte: lue.texte, liens: liensDuTexte(lue.texte, url).filter(h => /programme|projet|propositions|mesures/i.test(h)).sort() };
+  return { texte: lue.texte, liens: liensDuTexte(lue.texte, url).filter(h => { try { return estLienProgramme(h); } catch { return false; } }).sort() };
 }
 
 async function main() {
