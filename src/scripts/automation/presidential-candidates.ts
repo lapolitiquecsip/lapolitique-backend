@@ -108,6 +108,8 @@ const NON_CANDIDATS = new Set<string>([
   "jordan bardella", "francois hollande", "philippe brun",
   "olivier faure", "segolene royal", "emmanuel maurel", "jerome guedj",
   "francois ruffin",
+  // 23/12/2026, décision d'Hippolyte : soutient Raphaël Glucksmann depuis le 18/12 (conférence de presse commune).
+  "bernard cazeneuve",
 ]);
 
 // ---- 1. Rassembler les extraits d'actualité récents -----------------------
