@@ -27,4 +27,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
-      - run: npx tsx src/scripts/data/sync-lobbying-hatvp.ts
+      - run: for i in 1 2 3; do npx tsx src/scripts/data/sync-lobbying-hatvp.ts && exit 0; echo "::warning::essai $i raté, nouvel essai dans 10 min"; [ $i -lt 3 ] && sleep 600; done; exit 1

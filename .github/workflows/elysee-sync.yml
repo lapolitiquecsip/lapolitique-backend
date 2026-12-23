@@ -25,13 +25,17 @@ jobs:
         run: npm run automation:budget-check
         env:
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
-      - run: npm run data:sync-elysee
+      - run: for i in 1 2 3; do npm run data:sync-elysee && exit 0; echo "::warning::essai $i raté, nouvel essai dans 5 min"; [ $i -lt 3 ] && sleep 300; done; exit 1
       # Fil video (chaine YouTube officielle de l Elysee)
+      # 24/12 : YouTube refuse souvent les machines de GitHub ; les fils vidéo tournent aussi depuis le serveur (minuterie fils-videos).
       - run: npm run data:sync-elysee-videos
+        continue-on-error: true
       # Fil video de l'Assemblee nationale (chaine officielle LCP)
       - run: npm run data:sync-an-videos
+        continue-on-error: true
       # Fil video du Senat (chaine officielle Public Senat)
       - run: npm run data:sync-senat-videos
+        continue-on-error: true
       # Resumes IA des comptes rendus du Conseil des ministres
       - run: npm run data:summarize-elysee
         if: steps.budget.outputs.has_budget == 'true'

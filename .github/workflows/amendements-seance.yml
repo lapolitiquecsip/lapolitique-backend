@@ -22,5 +22,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
-      - run: npx tsx src/scripts/data/rattraper-amendements-seance.ts
+      - run: for i in 1 2 3; do npx tsx src/scripts/data/rattraper-amendements-seance.ts && exit 0; echo "::warning::essai $i raté, nouvel essai dans 5 min"; [ $i -lt 3 ] && sleep 300; done; exit 1
       - run: npx tsx src/scripts/data/lier-amendements-scrutins.ts
