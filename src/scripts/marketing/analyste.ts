@@ -15,18 +15,17 @@ const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n
  * l'analyse, avec des recommandations sur notre stratégie de croissance ». Remplace, pour la lecture d'Hippolyte,
  * les listes de vidéos brutes de la chasse d'Iris.
  *
- * Deux projets : « lpcs » (Instagram + TikTok de La Politique c'est Simple) et « chinois » (TikTok
- * @chinois_chaque_jour, lu sur sa page publique comme LPCS depuis le 15/12 : pas d'appli développeur TikTok).
+ * Projets : « lpcs » (Instagram + TikTok de La Politique c'est Simple) et tout compte actif créé dans DAEDALUS.
  *
  *   --releve      (toutes les 20 min, pg_cron → analyste.yml) : nos comptes (posts + abonnés) ; les concurrents
  *                 une fois par jour (crawl4ai gratuit, Treg poste « analyste » en secours) ; note « démarrage » chiffrée
  *                 sans IA vers 2 h ; le DIMANCHE dès 20 h, confie à Iris le bilan de la semaine de chaque projet
  *                 (nos posts vs concurrents, abonnés gagnés, quoi copier / améliorer) ET l'agenda de la semaine suivante.
- *   --plan-du-jour <projet> [--json]   l'entrée du jour de l'agenda d'Iris (lue par le rédacteur du Chinois et, pour LPCS,
- *                 l'entrée « video » lue par ~/lpcs/lpcs-studio/scripts/lpcs/sujet.py).
+ *   --plan-du-jour <projet> [--json]   l'entrée du jour de l'agenda d'Iris (pour LPCS,
+ *                 l'entrée « video », lue par ~/lpcs/lpcs-studio/scripts/lpcs/sujet.py).
  *   --concurrent-modele <projet> <plateforme> <pseudo> [texte]   marque le compte à reproduire.
  *   --consignes-agents <agent> [--projet X]   les règles de la semaine du bilan d'Iris pour cet agent (chaine_video_lpcs,
- *                 edgar, redacteur_chinois, hippolyte…), prêtes à coller dans un prompt.
+ *                 edgar, hippolyte…), prêtes à coller dans un prompt.
  *   --dossier --projet X --sorte post|concurrents|semaine [--cible ID] --sortie f.json
  *                 le dossier PRÉ-CALCULÉ qu'Iris lit (normales, taux, écarts : pas de données brutes à trier).
  *   --enregistrer f.json   l'analyse écrite par Iris (partie L de sa consigne) → analyste_notes + WhatsApp court.
@@ -51,7 +50,7 @@ const AGENT = "tache:back:analyste.yml";
 const COMPTE_IG = process.env.INSTAGRAM_USER_ID || "17841472097024685";
 const FONCTIONS = `${process.env.SUPABASE_URL}/functions/v1`;
 
-/** Ce que l'analyste doit savoir de chaque projet pour juger (cible, objectif, ton). Textes d'origine de LPCS et Chinois ;
+/** Ce que l'analyste doit savoir de chaque projet pour juger (cible, objectif, ton). Texte d'origine de LPCS ;
  *  pour un nouveau compte, le contexte vient de sa fiche DAEDALUS (ligne éditoriale, niche, public). */
 type FicheProjet = { nom: string; contexte: string; reseaux: { plateforme: string; pseudo: string }[]; formats: string[]; concurrents: { plateforme: string; pseudo: string }[]; statut: string; ligne_agenda: string | null };
 const PROJETS: Record<Projet, FicheProjet> = {};
@@ -59,10 +58,6 @@ const CONTEXTES: Record<string, { nom: string; contexte: string }> = {
   lpcs: {
     nom: "La Politique c'est Simple",
     contexte: "Média citoyen neutre : la politique française expliquée simplement à partir des sources officielles (lois, votes des élus, programmes des candidats à la présidentielle 2027). Public : 18-35 ans sur TikTok et Instagram. Objectif : abonnés ET visites du site (lien en bio → page Présidentielle 2027 → essai Premium 7 jours). Jamais militant, jamais de fausse information.",
-  },
-  chinois: {
-    nom: "Chinois chaque jour",
-    contexte: "Compte TikTok @chinois_chaque_jour : une vidéo motion design par jour pour apprendre le chinois (un caractère ou un mot, sa décomposition, sa prononciation et ses tons). Accroche imposée : « Le chinois c'est facile, en une vidéo tu vas apprendre… ». Voix posée, DA « Encre & soleil », panda mascotte. Public : francophones débutants. Objectif : abonnés et habitude quotidienne (revenir chaque jour).",
   },
 };
 
@@ -103,7 +98,7 @@ async function etat<T = any>(cle: string): Promise<T> {
 const poserEtat = (cle: string, valeur: unknown) => supabase.from("qg_etat").upsert({ cle, valeur, maj_le: new Date().toISOString() });
 
 /** Nos comptes par projet. LPCS : pseudo TikTok réglable (qg_etat iris_nos_comptes).
- *  Chinois : 15/12, Hippolyte renonce à l'appli développeur TikTok (« trop dur ») → lu comme LPCS, page publique
+ *  15/12, Hippolyte renonce à l'appli développeur TikTok (« trop dur ») → lu comme LPCS, page publique
  *  (crawl4ai gratuit d'abord, Treg poste « analyste » en secours). L'API officielle reste prise si un jeton existe un jour. */
 async function nosComptes(projet: Projet): Promise<NotreCompte[]> {
   if (projet !== "lpcs") {
@@ -652,7 +647,6 @@ function nommesDans<T extends { nom: string }>(texte: string, gens: T[]): T[] {
 function agentsDe(projet: Projet): Record<string, string> {
   const hippolyte = "Hippolyte : ce qu'il fait à la main (reels, carrousels, publication, réponses)";
   if (projet === "lpcs") return { chaine_video_lpcs: "la chaîne automatique des vidéos LPCS (sujet.py + Réalisateur Opus, chaque nuit)", edgar: "Edgar : carrousels et reels LPCS", hippolyte };
-  if (projet === "chinois") return { redacteur_chinois: "le rédacteur automatique des vidéos Chinois (Sonnet, chaque nuit)", hippolyte };
   return { [`redacteur_${projet}`]: `le rédacteur des contenus de ${PROJETS[projet]?.nom ?? projet}`, hippolyte };
 }
 
@@ -776,7 +770,7 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
     };
   });
   const { data: notes } = await supabase.from("analyste_notes").select("sorte, cible, titre, resume, verdict, recommandations, cree_le").eq("projet", projet).neq("sorte", "demarrage").order("cree_le", { ascending: false }).limit(8);
-  // Ce qui est prévu : l'agenda de LPCS (base) ; pour Chinois, le rythme fixé dans DAEDALUS.
+  // Ce qui est prévu : l'agenda de LPCS (base) ; pour un autre compte, le rythme fixé dans DAEDALUS.
   let programme: any = null;
   if (projet === "lpcs") {
     const { data: ag } = await supabase.from("agenda_posts").select("creneau, format, contenu, sujet, statut, plateformes").gte("creneau", new Date().toISOString()).lte("creneau", new Date(Date.now() + 7 * 864e5).toISOString()).order("creneau");
@@ -831,8 +825,6 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
         + "NOUVEAUX FORMATS : si nos chiffres, la rétention ou les concurrents montrent qu'un format qui n'existe pas encore marcherait mieux, PROPOSE-LE dans ton bilan (paragraphe « Nouveau format à construire » : quoi, pourquoi chiffré, exemple de vidéo) mais ne le mets PAS dans l'agenda : il est d'abord construit et testé dans la semaine (Hippolyte valide), puis tu pourras le demander le dimanche suivant. "
         + "Il n'utilise que des mesures sourcées des programmes officiels (ou le scrutin officiel) et reste neutre (même traitement pour chaque candidat et chaque groupe). "
         + "« reel » et « carrousel » = faits à la main par Hippolyte (carrousels avec ChatGPT) : dis QUOI faire et COMMENT (accroche, durée, style), assez précis pour qu'il le fasse sans réfléchir."
-      : projet === "chinois"
-      ? "Une vidéo TikTok par jour (format « video », 18:00 sauf raison chiffrée), 7 entrées. Le rédacteur automatique du compte suit l'entrée du jour : sujet = le caractère ou le mot (avec son pinyin), quoi = l'angle et l'accroche, dans la ligne imposée (« Le chinois c'est facile, en une vidéo tu vas apprendre… »)."
       : (PROJETS[projet].ligne_agenda ?? `Formats possibles : ${PROJETS[projet].formats.join(" | ")} ; réseaux : ${[...new Set(PROJETS[projet].reseaux.map(r => r.plateforme))].join(" et/ou ")}. Une entrée par jour (7 entrées), à l'heure que nos chiffres justifient. « sujet » = le thème précis du post, « quoi » = l'angle, l'accroche et la durée, assez précis pour être fabriqué sans réfléchir.`);
   }
   if (sorte === "post") {
@@ -863,7 +855,7 @@ const simple = (t: unknown) => sansAccents(String(t ?? "")).toLowerCase().trim()
 
 const reseauxDe = (projet: Projet) => [...new Set((PROJETS[projet]?.reseaux ?? []).map(r => r.plateforme))];
 
-/** L'agenda écrit par Iris avec le bilan du dimanche : vérifié, puis appliqué (LPCS : créneaux de l'agenda ; Chinois : sujet du jour du rédacteur). */
+/** L'agenda écrit par Iris avec le bilan du dimanche : vérifié, puis appliqué (LPCS : créneaux de l'agenda ; autre compte : sujet du jour de son rédacteur). */
 async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
   if (!Array.isArray(brut) || !brut.length) throw new Error("bilan de la semaine sans « agenda » : l'agenda de la semaine suivante est obligatoire");
   const { suivante, fin_suivante } = lundis();
@@ -1081,7 +1073,7 @@ async function decouvrir() {
 }
 
 /** Dimanche 17 h (minuterie du serveur) : demande à Hippolyte les captures de rétention TikTok de la semaine, et ouvre
- *  3 h pendant lesquelles une image légendée « lpcs » ou « chinois » leur est rangée (fonction qg). */
+ *  3 h pendant lesquelles une image légendée du nom du compte (« lpcs ») leur est rangée (fonction qg). */
 async function rappelRetention() {
   const fin = new Date(Date.now() + 3.5 * 3600e3).toISOString();
   await poserEtat("retention_attente", { depuis: new Date().toISOString(), jusqu_a: fin });
@@ -1089,7 +1081,7 @@ async function rappelRetention() {
     agent: "analyste", societe: "lpcs", cle: `retention-rappel-${aujourdhui()}`,
     texte: "📉 Captures de rétention TikTok (2 min) pour le bilan d'Iris de 20 h.\n"
       + "Dans TikTok : ouvre chaque vidéo de la semaine → ••• → Statistiques → fais une capture de la courbe de rétention (« Rétention des spectateurs », avec le % regardé en entier).\n"
-      + "Envoie-les ici avec la légende « lpcs » ou « chinois » (tu peux ajouter le sujet : « chinois 多少钱 »). Jusqu'à 20 h 30.",
+      + "Envoie-les ici avec la légende « lpcs » (tu peux ajouter le sujet : « lpcs Villepin »). Jusqu'à 20 h 30.",
   });
   console.log("Rappel envoyé, fenêtre jusqu'à", fin);
 }
@@ -1129,13 +1121,13 @@ async function main() {
     return console.log(`- ${projet} ${plateforme} @${pseudo}`);
   }
   if (ARG("--plan-du-jour")) {
-    // Pour le rédacteur du Chinois (chinois-lancer.sh) : l'entrée d'aujourd'hui de l'agenda d'Iris, ou rien.
-    const projet = (VAL("--plan-du-jour") || "chinois") as Projet;
+    // Pour le rédacteur automatique d'un compte : l'entrée d'aujourd'hui de l'agenda d'Iris, ou rien.
+    const projet = (VAL("--plan-du-jour") || "lpcs") as Projet;
     const plan = await etat<any>(`agenda_iris_${projet}`);
     // LPCS (16/12/2026) : seule l'entrée « video » du jour concerne la chaîne automatique ; --json pour sujet.py.
     const x = (plan.posts ?? []).find((p: any) => p.jour === aujourdhui() && (projet !== "lpcs" || p.format === "video"));
     // 23/12 : les « consignes aux agents » du bilan partent avec le plan du jour (même sans entrée ce jour-là).
-    const regles = await consignesPour(projet === "lpcs" ? "chaine_video_lpcs" : projet === "chinois" ? "redacteur_chinois" : `redacteur_${projet}`, projet);
+    const regles = await consignesPour(projet === "lpcs" ? "chaine_video_lpcs" : `redacteur_${projet}`, projet);
     if (ARG("--json")) { if (x || regles.length) console.log(JSON.stringify({ ...(x ?? { sans_entree: true }), ...(regles.length ? { consignes_agents: regles } : {}) })); return; }
     if (x) console.log(`L'agenda de la semaine (bilan d'Iris du dimanche, d'après nos chiffres et ceux des concurrents) prévoit pour aujourd'hui : SUJET « ${x.sujet} » — ${x.quoi}${x.pourquoi ? ` (pourquoi : ${x.pourquoi})` : ""}. Suis-le, sauf s'il a déjà été traité un jour précédent (alors prends le plus proche dans le même esprit et dis-le dans le journal).`);
     if (regles.length) console.log(`${x ? "\n" : ""}${texteConsignes(regles)}`);

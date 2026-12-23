@@ -7,7 +7,7 @@ import { informer } from "../../lib/qg.js";
 /**
  * L'avis d'Hippolyte rattaché aux scènes types (16/12/2026, point 3 du plan motion design).
  *
- * Après chaque vidéo (LPCS ou Chinois), Hippolyte répond sur WhatsApp « avis … » (« avis trop lent au début, super la
+ * Après chaque vidéo (LPCS), Hippolyte répond sur WhatsApp « avis … » (« avis trop lent au début, super la
  * carte »). La fonction qg range le texte avec la liste des scènes de la vidéo (qg_etat `avis_videos`). Ici, sur le
  * serveur, avant chaque fabrication :
  *   --rattacher                 chaque avis non traité → Claude Sonnet (compte n° 2, abonnement : 0 €) le découpe en
@@ -19,7 +19,7 @@ import { informer } from "../../lib/qg.js";
  *   --exclues <projet>          les scènes types mises de côté (séparées par des virgules), pour le vérificateur.
  *   --retablir <projet> <recette>   remet une scène type en service (après l'avoir retravaillée).
  */
-type Projet = "lpcs" | "chinois";
+type Projet = "lpcs";
 type Avis = { id: string; projet: Projet; video: string; titre?: string; scenes?: string[]; texte: string; recu_le: string; traite?: boolean };
 type Remarque = { le: string; sens: "positif" | "negatif" | "neutre"; quoi: string; video?: string };
 type Recette = { plus: number; moins: number; moins_depuis: number; a_retravailler: boolean; depuis?: string; remarques: Remarque[] };
@@ -27,8 +27,8 @@ type Bilan = { recettes: Record<string, Recette>; general: Remarque[] };
 
 const ARG = (n: string) => process.argv.includes(n);
 const apres = (n: string, k = 1) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + k] : undefined; };
-const PROJETS: Projet[] = ["lpcs", "chinois"];
-const NOM: Record<Projet, string> = { lpcs: "LPCS", chinois: "Chinois" };
+const PROJETS: Projet[] = ["lpcs"];
+const NOM: Record<Projet, string> = { lpcs: "LPCS" };
 const OBLIGATOIRES = new Set(["accroche", "fin", "fin_site", "fin_avis"]);   // jamais mises de côté : la vidéo ne peut pas s'en passer
 
 async function lire<T>(cle: string, defaut: T): Promise<T> {
@@ -64,7 +64,7 @@ Réponds par UN tableau JSON, rien d'autre : [{"recette": "...", "sens": "...", 
 
 async function rattacher() {
   const etat = await lire<{ liste: Avis[] }>("avis_videos", { liste: [] });
-  const aFaire = etat.liste.filter(a => !a.traite);
+  const aFaire = etat.liste.filter(a => !a.traite && PROJETS.includes(a.projet));
   if (!aFaire.length) { console.log("aucun avis à rattacher"); return; }
   for (const a of aFaire) {
     const parts = decouper(a);
@@ -89,7 +89,7 @@ async function rattacher() {
     for (const m of mises) {
       const dernieres = b.recettes[m].remarques.filter(x => x.sens === "negatif").slice(0, 3).map(x => `« ${x.quoi} »`).join(" ; ");
       await informer({
-        agent: "motion-design", societe: a.projet === "chinois" ? "daedalus" : "lpcs", cle: `avis-retravailler-${a.projet}-${m}-${Date.now()}`,
+        agent: "motion-design", societe: "lpcs", cle: `avis-retravailler-${a.projet}-${m}-${Date.now()}`,
         texte: `🛠️ ${NOM[a.projet]} : la scène « ${m} » a reçu 2 avis négatifs de ta part (${dernieres}). Elle est mise de côté : le rédacteur ne l'utilise plus jusqu'à ce qu'elle soit retravaillée.`,
       });
     }
@@ -136,7 +136,7 @@ async function retablir(projet: Projet, recette: string) {
 async function main() {
   if (ARG("--rattacher")) return rattacher();
   const p = (apres("--consigne") ?? apres("--exclues") ?? apres("--retablir")) as Projet;
-  if (!PROJETS.includes(p)) throw new Error("projet : lpcs | chinois");
+  if (!PROJETS.includes(p)) throw new Error("projet : lpcs");
   if (ARG("--consigne")) return consigne(p);
   if (ARG("--exclues")) return exclues(p);
   if (ARG("--retablir")) return retablir(p, apres("--retablir", 2) ?? "");

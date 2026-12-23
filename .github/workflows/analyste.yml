@@ -1,7 +1,7 @@
 name: Analyste — nos comptes, concurrents, recommandations
 # L'Analyste (14/12/2026) : voir src/scripts/marketing/analyste.ts.
-#   releve : toutes les 20 min (pg_cron « analyste-releve », migration 2026121402) — nos posts (LPCS Instagram + TikTok,
-#            Chinois TikTok officiel), concurrents 1×/jour, note de départ de chaque nouveau post, analyses confiées à Iris.
+#   releve : toutes les 20 min (pg_cron « analyste-releve », migration 2026121402) — nos posts (LPCS Instagram + TikTok),
+#            concurrents 1×/jour, note de départ de chaque nouveau post, analyses confiées à Iris.
 #   etat   : ce qui est connecté et suivi (diagnostic).
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
         options: [releve, etat, decouvrir]
         default: releve
       projet:
-        description: "decouvrir : lpcs ou chinois"
+        description: "decouvrir : le compte (ex. lpcs)"
         required: false
         default: ""
       mots:
