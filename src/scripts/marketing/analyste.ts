@@ -1137,13 +1137,14 @@ async function main() {
   if (ARG("--plan-du-jour")) {
     // Pour le rédacteur automatique d'un compte : l'entrée d'aujourd'hui de l'agenda d'Iris, ou rien.
     const projet = (VAL("--plan-du-jour") || "lpcs") as Projet;
+    const jourVoulu = VAL("--jour") || aujourdhui();   // --jour AAAA-MM-JJ : la chaîne vidéo prépare le texte la veille
     const plan = await etat<any>(`agenda_iris_${projet}`);
     // LPCS (16/12/2026) : seule l'entrée « video » du jour concerne la chaîne automatique ; --json pour sujet.py.
-    const x = (plan.posts ?? []).find((p: any) => p.jour === aujourdhui() && (projet !== "lpcs" || p.format === "video"));
+    const x = (plan.posts ?? []).find((p: any) => p.jour === jourVoulu && (projet !== "lpcs" || p.format === "video"));
     // 23/12 : les « consignes aux agents » du bilan partent avec le plan du jour (même sans entrée ce jour-là).
     const regles = await consignesPour(projet === "lpcs" ? "chaine_video_lpcs" : `redacteur_${projet}`, projet);
     // 23/12 : la semaine a 3 vidéos ; un jour couvert par l'agenda sans entrée « video » est un jour sans vidéo (« repos »).
-    const repos = projet === "lpcs" && !x && (plan.posts ?? []).some((p: any) => p.jour === aujourdhui());
+    const repos = projet === "lpcs" && !x && (plan.posts ?? []).some((p: any) => p.jour === jourVoulu);
     if (ARG("--json") && repos) return console.log(JSON.stringify({ repos: true }));
     if (ARG("--json")) { if (x || regles.length) console.log(JSON.stringify({ ...(x ?? { sans_entree: true }), ...(regles.length ? { consignes_agents: regles } : {}) })); return; }
     if (x) console.log(`L'agenda de la semaine (bilan d'Iris du dimanche, d'après nos chiffres et ceux des concurrents) prévoit pour aujourd'hui : SUJET « ${x.sujet} » — ${x.quoi}${x.pourquoi ? ` (pourquoi : ${x.pourquoi})` : ""}. Suis-le, sauf s'il a déjà été traité un jour précédent (alors prends le plus proche dans le même esprit et dis-le dans le journal).`);
