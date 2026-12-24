@@ -646,7 +646,7 @@ function nommesDans<T extends { nom: string }>(texte: string, gens: T[]): T[] {
 /** Les agents qui reçoivent les « consignes aux agents » du bilan, par projet. */
 function agentsDe(projet: Projet): Record<string, string> {
   const hippolyte = "Hippolyte : ce qu'il fait à la main (validation, publication, réponses)";
-  if (projet === "lpcs") return { chaine_video_lpcs: "la chaîne automatique des vidéos LPCS (sujet.py + Réalisateur Opus, chaque nuit)", edgar: "Edgar : le texte des carrousels LPCS (accroche, titres, points, légende)", hippolyte };
+  if (projet === "lpcs") return { chaine_video_lpcs: "la chaîne automatique des vidéos LPCS (texte et réalisation par Claude Sonnet 5.6, les nuits où tu prévois une vidéo)", edgar: "Edgar : le texte des carrousels LPCS (accroche, titres, points, légende)", hippolyte };
   return { [`redacteur_${projet}`]: `le rédacteur des contenus de ${PROJETS[projet]?.nom ?? projet}`, hippolyte };
 }
 
@@ -814,19 +814,18 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
     base.agenda_regles = projet === "lpcs"
       ? "Formats : video | reel | carrousel ; réseaux : instagram et/ou tiktok. Au plus 2 posts par jour (13 h et 18 h environ). "
         + "DOSAGE DE LA SEMAINE (Hippolyte, 23/12/2026) : EXACTEMENT 4 entrées « carrousel » et 3 entrées « video », une par jour, 7 entrées ; alterne-les. Nos seuls posts qui percent sont des carrousels (Villepin, Branco). Le script refuse un autre dosage. "
-        + "« carrousel » = fabriqué AUTOMATIQUEMENT la veille au soir sur le serveur, dans l'ordre : TON sujet → Edgar écrit le texte → ChatGPT le relit et fait le design → WhatsApp. Personne ne change ton sujet : écris-le précis. "
+        + "« carrousel » = fait À LA MAIN par Hippolyte depuis le 23/12 (la fabrication automatique est arrêtée) ; ton entrée lui propose le sujet et l'angle : écris-le précis. "
         + "Trois types de carrousel, et seulement ceux-là (les faits viennent de la base du site) : 1) « Programme de <candidat> » (ou un seul thème de son programme), candidat avec au moins 15 mesures sourcées ; "
         + "2) un thème comparé : « <Candidat A> et <Candidat B> : <thème> », ou un thème seul (« Le logement : ce que proposent les candidats ») ; 3) « Le vote : <texte> », un texte des scrutins_disponibles. "
         + "« quoi » d'un carrousel = l'angle, le fait qui doit servir d'accroche, les thèmes à mettre en premier. Ne reprends pas un candidat déjà traité en carrousel « Programme » dans les 30 derniers jours (nos_posts). "
         + "« video » = la vidéo motion design fabriquée AUTOMATIQUEMENT sur le serveur la nuit des jours où tu en prévois une : "
-        + "un bonhomme « TOI » face à une personnalité politique (sa vraie tête), une scène illustrée par mesure, 45 à 75 s, voix off. "
-        + "DA de toutes les vidéos LPCS depuis le 22/12 (choix d'Hippolyte) : le style de la vidéo « Comment naît une loi » : fond crème à trame de points, une vraie photo par sujet (bureau, école, hôpital, argent, Assemblée…), fiches qui pivotent en 3D, chiffres clés et nom de la personnalité en grosses lettres 3D, TOI et la personnalité en bas. Cette DA est commune à toutes les vidéos ; le sujet, l'angle, le rythme, la durée et le format s'adaptent à TON entrée. Dans tes prochains bilans, compare les vidéos d'avant et d'après le 22/12. "
-        + "Le Réalisateur (Claude Opus) suit ton entrée du jour : « sujet » = la personnalité (candidat déclaré à 2027) et/ou le thème (retraite, impôts, logement, école…) ; "
-        + "« quoi » = l'angle, le ton de l'accroche (par défaut : à charge et au tutoiement « tu » dès le premier mot ; change-le si nos chiffres montrent mieux), la durée visée. "
-        + "Trois FORMATS au choix (écris le mot dans « sujet » ou « quoi ») : 1) « Et s'il était élu ? » (défaut) ; "
-        + "2) « Duel » / « face-à-face » : deux candidats nommés (ou un seul + le suivant dans les sondages), mesure contre mesure sur les mêmes sujets, égalité stricte ; "
-        + "3) « Le vote » : un texte voté à l'Assemblée ces 14 derniers jours (le plus proche du thème donné, sinon le plus large), avec l'hémicycle, les chiffres exacts et ce que ça change pour toi. "
-        + "30 types de scènes disponibles (dont vrai ou faux, révélation à gratter, duel, hémicycle, ticket de caisse, notification, citation exacte) : tu peux demander une mécanique précise dans « quoi ». "
+        + "45 à 60 s, voix off, vraies photos libres, dessins animés. Depuis le 25/12/2026 (choix d'Hippolyte), elle est réalisée de bout en bout par Claude SONNET 5.6 et le STYLE dépend du type de sujet. Quatre types, et le SUJET doit commencer par le mot du type : "
+        + "1) « Le vote : <texte> » = une loi votée à l'Assemblée ces 14 derniers jours, style reportage façon Vox (papier, photos annotées, surlignages, hémicycle) ; "
+        + "2) « Portrait : <candidat> » = son parcours public en dates (études, métiers, fonctions, sans vie privée ni affaires), style album de papier découpé ; "
+        + "3) « Programme : <candidat> » (avec un thème si tu veux) = ce qu'il propose, style économie illustrée (un objet du quotidien par mesure) ; "
+        + "4) « Duel : <candidat A> et <candidat B> » (avec un thème) = mesure contre mesure, égalité stricte, style affiche. "
+        + "VARIE les types : pas deux fois le même dans la semaine sauf si nos chiffres le justifient. Tu ne choisis pas le style, il suit le type. « quoi » = l'angle, le fait qui sert d'accroche, le thème à mettre en premier ; pas de consigne de scène ou de bonhomme (l'ancien style). "
+        + "Dans tes prochains bilans, compare les vidéos d'avant et d'après le 25/12, et les quatre styles entre eux. "
         + "NOUVEAUX FORMATS : si nos chiffres, la rétention ou les concurrents montrent qu'un format qui n'existe pas encore marcherait mieux, PROPOSE-LE dans ton bilan (paragraphe « Nouveau format à construire » : quoi, pourquoi chiffré, exemple de vidéo) mais ne le mets PAS dans l'agenda : il est d'abord construit et testé dans la semaine (Hippolyte valide), puis tu pourras le demander le dimanche suivant. "
         + "Il n'utilise que des mesures sourcées des programmes officiels (ou le scrutin officiel) et reste neutre (même traitement pour chaque candidat et chaque groupe). "
         + "« reel » : plus utilisé dans l'agenda."
