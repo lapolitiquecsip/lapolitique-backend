@@ -28,8 +28,29 @@ const GUSTAVE = "claude:mecanicien";
 const md5 = (s: string) => crypto.createHash("md5").update(s).digest("hex");
 
 /** Programmes repris par un script dédié (front, scripts/programmes/*.py) : on guette la page officielle. */
-const PAGES_SCRIPTS: Record<string, { url: string; script: string }[]> = {
-  "jean-luc-melenchon": [{ url: "https://melenchon2027.fr/programme/livre/", script: "scripts/programmes/melenchon-avenir-en-commun.py (front)" }],
+type PageGuettee = {
+  url: string;
+  script: string;
+  /** Sommaire seul (21/12/2026) : l'empreinte se prend sur les pages de chapitres liées, dont `chapitre`
+   *  reconnaît l'adresse, et sur leur seul `contenu` (comme le script de reprise). La page sommaire ne
+   *  contient aucune mesure (titres, partage, cookies) : guettée seule, elle alertait pour rien et ne voyait
+   *  pas un changement dans un chapitre. */
+  chapitres?: { chapitre: RegExp; contenu: (html: string) => string };
+};
+const PAGES_SCRIPTS: Record<string, PageGuettee[]> = {
+  "jean-luc-melenchon": [{
+    url: "https://melenchon2027.fr/programme/livre/", script: "scripts/programmes/melenchon-avenir-en-commun.py (front)",
+    // Même lecture que corps() de melenchon-avenir-en-commun.py : la balise <main> du bloc de contenu.
+    chapitres: {
+      chapitre: /\/programme\/livre\/(?:[^/?#]+\/)*chapitre\d+\/?$/,
+      contenu: html => {
+        const s = html.slice(Math.max(0, html.indexOf("elementor-widget-theme-post-content")));
+        const m = /<main[^>]*>([\s\S]*?)<\/main>/.exec(s);
+        if (!m) throw new Error("contenu du chapitre introuvable (structure du site changée ?)");
+        return texteStructure(m[1]);
+      },
+    },
+  }],
   "edouard-philippe": [{ url: "https://www.edouardphilippe.fr/programme", script: "scripts/programmes/philippe-programme.py (front)" }],
   "dominique-de-villepin": [{ url: "https://lafrancehumaniste.fr/programme/reussir-a-nouveau/", script: "scripts/programmes/villepin-programme.py (front)" }],
 };
@@ -67,6 +88,30 @@ async function lire(url: string): Promise<{ texte: string; liens: string[] }> {
   return { texte: lue.texte, liens: liensDuTexte(lue.texte, url).filter(h => { try { return estLienProgramme(h); } catch { return false; } }).sort() };
 }
 
+/** Empreinte de chaque chapitre lié depuis le sommaire : { adresse: md5 du contenu }. Une page illisible fait
+ *  échouer tout le contrôle de ce programme (pas d'empreinte partielle, qui alerterait à tort le lendemain). */
+async function empreintesChapitres(p: PageGuettee): Promise<Record<string, string>> {
+  const som = await lirePageOfficielle(p.url);
+  if (som.html === undefined) throw new Error("sommaire lu sans HTML : chapitres introuvables");
+  const $ = cheerio.load(som.html);
+  const urls: string[] = [];
+  $("a[href]").each((_, a) => {
+    let u: URL; try { u = new URL($(a).attr("href") || "", p.url); } catch { return; }
+    u.hash = ""; u.search = "";
+    if (u.hostname !== new URL(p.url).hostname || !p.chapitres!.chapitre.test(u.pathname)) return;
+    const h = u.toString().replace(/\/$/, "");
+    if (!urls.includes(h)) urls.push(h);
+  });
+  if (!urls.length) throw new Error("aucun chapitre lié depuis le sommaire (structure du site changée ?)");
+  const out: Record<string, string> = {};
+  for (const u of urls.sort()) {
+    const page = await lirePageOfficielle(u + "/");
+    if (page.html === undefined) throw new Error(`${u} lu sans HTML`);
+    out[u] = md5(p.chapitres!.contenu(page.html));
+  }
+  return out;
+}
+
 async function main() {
   console.log(`=== Contrôle des programmes des candidats${SEC ? " (sec)" : ""} ===`);
   const { data: candidats, error } = await supabase.from("presidential_candidates").select("id, slug, full_name").eq("status", "declared").order("full_name");
@@ -102,12 +147,24 @@ async function main() {
       for (const p of PAGES_SCRIPTS[c.slug]) {
         const cle = `controle:${p.url}`;
         try {
-          const { texte } = await lire(p.url);
-          const empreinte = md5(texte);
           const connu = suivi.get(cle);
-          if (connu?.donnees?.empreinte && connu.donnees.empreinte !== empreinte)
-            ecart(`change:${p.url}:${empreinte}`, `${c.full_name} : la page du programme a changé (${p.url}) → relire et relancer ${p.script}`);
-          if (!SEC) await signaler(AGENT, connu, { cycle: "programmes", cle, etape: "en_ligne", sujet: c.slug, titre: `Programme de ${c.full_name} (page guettée)`, source_url: p.url, donnees: { empreinte } });
+          if (p.chapitres) {
+            const chap = await empreintesChapitres(p);
+            const empreinte = md5(Object.entries(chap).map(([u, h]) => `${u} ${h}`).join("\n"));
+            const avant: Record<string, string> | undefined = connu?.donnees?.chapitres;
+            if (avant && connu?.donnees?.empreinte !== empreinte) {
+              const changes = Object.keys({ ...avant, ...chap }).filter(u => avant[u] !== chap[u]);
+              ecart(`change:${p.url}:${empreinte}`, `${c.full_name} : ${changes.length} chapitre(s) du programme modifié(s), ajouté(s) ou retiré(s) → ${changes.slice(0, 5).join(" ")} → relire et relancer ${p.script} (en --dry-run d'abord)`);
+            }
+            console.log(`  ${c.full_name} : ${Object.keys(chap).length} chapitres guettés (empreinte ${empreinte})`);
+            if (!SEC) await signaler(AGENT, connu, { cycle: "programmes", cle, etape: "en_ligne", sujet: c.slug, titre: `Programme de ${c.full_name} (chapitres guettés)`, source_url: p.url, donnees: { empreinte, chapitres: chap } });
+          } else {
+            const { texte } = await lire(p.url);
+            const empreinte = md5(texte);
+            if (connu?.donnees?.empreinte && connu.donnees.empreinte !== empreinte)
+              ecart(`change:${p.url}:${empreinte}`, `${c.full_name} : la page du programme a changé (${p.url}) → relire et relancer ${p.script}`);
+            if (!SEC) await signaler(AGENT, connu, { cycle: "programmes", cle, etape: "en_ligne", sujet: c.slug, titre: `Programme de ${c.full_name} (page guettée)`, source_url: p.url, donnees: { empreinte } });
+          }
         } catch (e: any) { console.warn(`  ! ${p.url} illisible : ${e.message}`); }
       }
       etat = "programme repris par script, page officielle guettée";
