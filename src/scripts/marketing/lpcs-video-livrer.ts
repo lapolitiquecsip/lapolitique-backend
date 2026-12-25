@@ -45,6 +45,14 @@ async function livrer(fichier: string) {
     const { error } = await B.upload(`${base}/${nom}`, readFileSync(f), { contentType: "video/mp4", upsert: true });
     if (error) throw new Error(`Storage : ${error.message}`);
   }
+  // 25/12 : une description par réseau et une miniature, préparées par ~/lpcs/videos-sonnet/publication.py (absentes si elle a échoué).
+  const lireSi = (f?: string) => (f && existsSync(f) ? readFileSync(f, "utf8").trim() : "");
+  const insta = lireSi(a.description_instagram) || legende, tiktok = lireSi(a.description_tiktok);
+  let miniature = "";
+  if (a.miniature && existsSync(a.miniature)) {
+    const { error } = await B.upload(`${base}/${a.slug}${SUF}-miniature.jpg`, readFileSync(a.miniature), { contentType: "image/jpeg", upsert: true });
+    if (error) console.error(`[LPCS vidéo] miniature : ${error.message}`); else miniature = pub(`${base}/${a.slug}${SUF}-miniature.jpg`);
+  }
   const texte = [
     RN ? `🛠️ Vidéo LPCS corrigée (version ${RN}) : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`
        : `🎬 Vidéo LPCS du jour : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`,
@@ -56,19 +64,27 @@ async function livrer(fichier: string) {
     ...(Array.isArray(a.critique) && a.critique.length ? [`⚠️ À regarder avant de poster (critique de mise en page) : ${a.critique.slice(0, 3).join(" · ")}`] : []),
     `Version pleine qualité : ${pub(`${base}/${a.slug}${SUF}.mp4`)}`,
     "",
-    "Légende à copier :",
-    legende,
+    tiktok ? "⬇️ Juste après : la miniature, la description Instagram et la description TikTok, chacune dans son message." : "⬇️ Juste après : la légende (les descriptions par réseau n'ont pas pu être préparées cette fois).",
   ].join("\n");
   await informer({
     agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-${a.date}${SUF}`,
     images: [{ url: pub(`${base}/${a.slug}${SUF}-whatsapp.mp4`), legende: a.titre || a.nom }],
     texte,
   });
-  // La légende seule, dans son propre message : appui long → Copier.
-  await informer({ agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-legende-${a.date}${SUF}`, texte: legende });
+  if (miniature) await informer({
+    agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-miniature-${a.date}${SUF}`,
+    images: [{ url: miniature, legende: "Miniature" }], texte: `🖼️ Miniature à choisir comme couverture (Instagram et TikTok).\nPleine qualité : ${miniature}`,
+  });
+  // Chaque description seule, dans son propre message : appui long → Copier.
+  if (tiktok) await informer({ agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-titre-instagram-${a.date}${SUF}`, texte: "📸 Description Instagram, à copier :" });
+  await informer({ agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-legende-${a.date}${SUF}`, texte: insta });
+  if (tiktok) {
+    await informer({ agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-titre-tiktok-${a.date}${SUF}`, texte: "🎵 Description TikTok, à copier :" });
+    await informer({ agent: "lpcs-video", equipe: "marketing", societe: "lpcs", cle: `lpcs-video-tiktok-${a.date}${SUF}`, texte: tiktok });
+  }
   await fil(`lpcs-video:${a.date}`, "envoye", {
-    jour: a.date, titre: a.titre || null, format: a.format || "et-s-il-etait-elu", duree_s: a.duree ? Number(a.duree) : null, sujet: [a.slug], legende,
-    fichiers: { video: pub(`${base}/${a.slug}${SUF}.mp4`), whatsapp: pub(`${base}/${a.slug}${SUF}-whatsapp.mp4`), serveur: a.video, dossier: a.dossier ?? null, version: RN || 1 },
+    jour: a.date, titre: a.titre || null, format: a.format || "et-s-il-etait-elu", duree_s: a.duree ? Number(a.duree) : null, sujet: [a.slug], legende: insta,
+    fichiers: { video: pub(`${base}/${a.slug}${SUF}.mp4`), whatsapp: pub(`${base}/${a.slug}${SUF}-whatsapp.mp4`), serveur: a.video, dossier: a.dossier ?? null, version: RN || 1, miniature: miniature || null, legende_tiktok: tiktok || null },
   });
   if (Array.isArray(a.scenes)) await derniereVideo({ projet: "lpcs", video: a.date, titre: a.titre || a.nom, scenes: a.scenes });
   await passage(AGENT, "ok", `${a.nom} livré sur WhatsApp.`);
