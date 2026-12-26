@@ -1003,6 +1003,8 @@ function messagePlan(plan: any[], recos: any[], recul: any, verdicts: Record<str
     "", "Le détail et les preuves : DAEDALUS › LPCS › Analyse. Les briefs des carrousels suivent."].filter(x => x !== undefined && x !== false && x !== null).join("\n");
 }
 
+/** Le vocabulaire de travail : interdit dans ce qu'Hippolyte lit en premier. */
+const STATS = /×\s?\d|\d+\s?\/\s?\d+|percées?\b|médianes?\b|\bnormale\b|\btaux\b|\bp-[0-9a-f]{7}\b/i;
 /** « Le post d'origine → notre version » : un modèle réel, regardé, démonté, et ce qu'on en garde et change. */
 function verifierRemake(p: any, vivier: any, regardes: Record<string, any>) {
   const r = p.remake ?? {}, ou = `${p.jour} « ${p.sujet} » : remake`;
@@ -1012,7 +1014,7 @@ function verifierRemake(p: any, vivier: any, regardes: Record<string, any>) {
   const rec = RECETTES.find(x => x.id === r.recette);
   if (!rec || rec.format !== p.format) throw new Error(`${ou}.recette : ${RECETTES.filter(x => x.format === p.format).map(x => x.id).join(" | ")} pour un post « ${p.format} »`);
   if (rec.type && !norme(p.sujet).trim().startsWith(rec.type)) throw new Error(`${ou} : la recette « ${rec.id} » demande un sujet « ${rec.type} : … »`);
-  const t = (k: string, n: number) => { const v = couper(String(r[k] ?? "").trim(), n); if (v.length < 20) throw new Error(`${ou}.${k} : obligatoire, précis (${k === "mecanique" ? "accroche, déroulé, objet visuel vus sur la planche" : k === "on_garde" ? "ce qu'on reprend de sa construction" : "ce qui devient à nous : DA, faits, ton neutre"})`); return v; };
+  const t = (k: string, n: number) => { const v = couper(String(r[k] ?? "").trim(), n); if (v.length < 20) throw new Error(`${ou}.${k} : obligatoire, précis (${k === "mecanique" ? "accroche, déroulé, objet visuel vus sur la planche" : k === "on_garde" ? "ce qu'on reprend de sa construction" : "ce qui devient à nous : DA, faits, ton neutre"})`); if (k !== "mecanique" && STATS.test(v)) throw new Error(`${ou}.${k} : une consigne de fabrication, sans statistique (« ${v.match(STATS)![0]} ») ; les chiffres vont dans « pourquoi »`); return v; };
   return { modele: m.ref, recette: rec.id, recette_nom: rec.nom, deroule: rec.deroule, visuel: rec.visuel, mecanique: t("mecanique", 450), on_garde: t("on_garde", 300), on_change: t("on_change", 300),
     source: { compte: m.compte, reseau: m.reseau, url: m.url, valeur: m.valeur, mesure: m.mesure === "likes" ? "j'aime" : "vues", x: m.x, accroche: m.accroche } };
 }
@@ -1191,7 +1193,16 @@ async function enregistrer(fichier: string) {
     nosSucces = Array.isArray(a.nos_succes) ? a.nos_succes : [];
     if (!nosSucces.length) throw new Error("« nos_succes » obligatoire : ce que nos meilleurs posts des 4 dernières semaines ont en commun (nos_meilleurs_4_semaines), AVANT les concurrents");
   }
+  if (semaine && projet === "lpcs") {
+    if (STATS.test(a.titre) || String(a.titre).length > 110) throw new Error("titre : ce qu'Hippolyte doit retenir et faire, en une phrase de 110 signes au plus, sans statistique ni mot de métier (les preuves vont dans « points »)");
+    if (STATS.test(a.recul?.decision ?? "") || String(a.recul?.decision ?? "").length > 160) throw new Error("recul.decision : un seul geste, 160 signes au plus, sans statistique");
+  }
   const agenda = semaine ? await verifierAgenda(projet, a.agenda) : null;
+  if (agenda && projet === "lpcs") {
+    // La recette la plus prouvée du moment doit servir, ou Iris dit pourquoi non.
+    const top = [...((await lireVivier()).recettes ?? [])].filter((r: any) => r.format === "video" && r.comptes_qui_percent >= 2).sort((x: any, y: any) => y.percees - x.percees)[0];
+    if (top && !agenda.some(p => p.ferme && p.remake.recette === top.id) && String(a.recette_ecartee ?? "").trim().length < 30) throw new Error(`la recette vidéo la plus prouvée est « ${top.id} » (${top.percees} succès sur ${top.posts} essais, ${top.comptes_qui_percent} comptes) et aucun post ferme ne la prend : utilise-la, ou écris « recette_ecartee » (pourquoi, en une phrase)`);
+  }
   if (semaine && projet === "lpcs") {
     // Aucun code de travail (« p-a43b0b7 ») dans ce qu'Hippolyte lit : remplacé par le compte.
     const comptes = new Map<string, string>(((await lireVivier()).percees ?? []).map((p: any) => [p.ref, p.compte === "nous" ? "notre post" : p.compte]));
@@ -1224,7 +1235,7 @@ async function enregistrer(fichier: string) {
     recommandations: recos.slice(0, 10).map((r: any) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined))),
     details: {
       points: a.points ?? [], concurrents: a.concurrents ?? [], suivi: a.suivi ?? [], ...(agenda ? { agenda } : {}),
-      ...(semaine ? { verdicts, suivi_recommandations: suivi, consignes_agents: consignes, nos_succes: nosSucces, ...(recul ? { recul } : {}) } : {}),
+      ...(semaine ? { verdicts, suivi_recommandations: suivi, consignes_agents: consignes, nos_succes: nosSucces, ...(recul ? { recul } : {}), ...(a.recette_ecartee ? { recette_ecartee: couper(a.recette_ecartee, 250) } : {}) } : {}),
     },
     whatsapp: whatsapp || null, cree_le: new Date().toISOString(),
   }, { onConflict: "projet,sorte,cible" });
