@@ -1294,6 +1294,8 @@ async function main() {
     return;
   }
   if (ARG("--enregistrer")) return enregistrer(VAL("--enregistrer")!);
+  // --analyser lpcs : confie l’analyse du jour tout de suite, sans attendre 14 h.
+  if (ARG("--analyser")) return console.log(await confier(VAL("--analyser") as Projet, "semaine", aujourdhui(), "") ? "Analyse confiée à Iris" : "Analyse déjà faite ou en cours");
   if (ARG("--concurrents")) {
     const i = process.argv.indexOf("--concurrents");
     const [projet, plateforme, liste] = process.argv.slice(i + 1, i + 4);
