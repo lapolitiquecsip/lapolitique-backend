@@ -1105,7 +1105,10 @@ async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
 
 async function appliquerAgenda(projet: Projet, cycle: string, posts: any[]) {
   const { du, ferme_au, au } = fenetrePlan();
-  await poserEtat(`agenda_iris_${projet}`, { du, ferme_au, au, semaine: cycle, posts, cree_le: new Date().toISOString() });
+  // Ce que DAEDALUS affiche des recettes : leur bilan réel et leur meilleur exemple (« À créer » → Les recettes qui percent).
+  const vivier = projet === "lpcs" ? await lireVivier() : null;
+  const recettes = (vivier?.recettes ?? []).map(({ meilleures, ...r }: any) => { const m = vivier.percees.find((p: any) => p.ref === meilleures[0]); return { ...r, exemple: m ? { compte: m.compte, url: m.url, valeur: m.valeur, mesure: m.mesure } : null }; }).sort((x: any, y: any) => y.percees - x.percees);
+  await poserEtat(`agenda_iris_${projet}`, { du, ferme_au, au, semaine: cycle, posts, ...(vivier ? { recettes, recettes_proposees: (await etat<any>("iris_recettes_lpcs")).proposees ?? [] } : {}), cree_le: new Date().toISOString() });
   if (projet !== "lpcs") return;
   await noterHistorique(posts, cycle);
   // Tous les créneaux à venir pas encore lancés sont refaits d'après ce plan (lib/agenda.ts le lit).
