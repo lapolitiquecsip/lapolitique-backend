@@ -195,7 +195,8 @@ export async function construireVivier(gens: Personne[], nous: any[]) {
     });
   }
   const assez = (t: Preuve) => t.origine === "nous" || (t.mesure === "likes" ? t.valeur >= 800 : t.valeur >= 8000);
-  const percees = tous.filter(t => t.x >= PERCEE && assez(t)).sort((a, b) => Math.min(b.x, 30) * (Date.parse(b.publie) > Date.now() - 8 * JOUR ? 1.5 : 1) - Math.min(a.x, 30) * (Date.parse(a.publie) > Date.now() - 8 * JOUR ? 1.5 : 1));
+  // Sans personnalité ni thème reconnu, le post ne peut prouver aucun sujet (tombe égyptienne, fait divers à l’Élysée) : écarté.
+  const percees = tous.filter(t => t.x >= PERCEE && assez(t) && (t.origine === "nous" || t.personnes.length || t.themes.length)).sort((a, b) => Math.min(b.x, 30) * (Date.parse(b.publie) > Date.now() - 8 * JOUR ? 1.5 : 1) - Math.min(a.x, 30) * (Date.parse(a.publie) > Date.now() - 8 * JOUR ? 1.5 : 1));
   // Au plus 6 percées par compte : un seul compte très actif ne doit pas remplir le vivier.
   const parCompte = new Map<string, number>();
   const retenues = percees.filter(t => { if (t.origine === "nous") return true; const k = cleCompte(t.compte), n = parCompte.get(k) ?? 0; parCompte.set(k, n + 1); return n < 6; }).slice(0, 70);
