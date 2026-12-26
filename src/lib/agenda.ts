@@ -31,14 +31,16 @@ export async function calendrier(): Promise<Record<string, CreneauType[]>> {
 /** Les créneaux du calendrier entre deux instants. */
 export async function creneauxEntre(debut: number, fin: number): Promise<Creneau[]> {
   const cal = await calendrier();
-  // 15/12/2026 (Hippolyte) : chaque dimanche soir, Iris écrit l'agenda de la semaine suivante d'après son bilan
+  // 15/12/2026 (Hippolyte) : Iris écrit l'agenda d'après son analyse (tous les 3 jours depuis le 26/12)
   // (qg_etat agenda_iris_lpcs). Sur les jours qu'il couvre, il remplace le calendrier type.
   const { data: plan } = await supabase.from("qg_etat").select("valeur").eq("cle", "agenda_iris_lpcs").maybeSingle();
   const iris = (plan?.valeur ?? null) as { du?: string; au?: string; posts?: any[] } | null;
   const liste: Creneau[] = [];
   for (let t = debut - 864e5; t <= fin + 864e5; t += 864e5) {
     const jour = jourParis(t), nom = nomJour(jour);
-    const duPlan = iris?.du && iris?.au && jour >= iris.du && jour <= iris.au;
+    // 26/12/2026 : Iris écrit un plan de 6 jours tous les 3 jours. Au-delà (et jusqu'à 10 jours sans plan), rien n'est inventé :
+    // l'ancien calendrier type (reels Oscar, carrousels de Rose) ne revient que si Iris ne répond plus depuis longtemps.
+    const duPlan = iris?.du && iris?.au && jour >= iris.du && Date.parse(jour) <= Date.parse(iris.au) + 10 * 864e5;
     const types: CreneauType[] = duPlan
       ? (iris!.posts ?? []).filter((p: any) => p.jour === jour).map((p: any) => ({
           // 21/12/2026 : « video » reste « video » (avant : rangée en « reel », Edgar relançait l'ancien kit v4 en double de la vidéo de la nuit).

@@ -6,6 +6,9 @@ import { informer, passage } from "../../lib/qg.js";
 import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib/social/lecteurs.js";
 import { chercherTikTok } from "../../lib/social/chasse.js";
 import { ouvrirCreneaux, parisVersIso } from "../../lib/agenda.js";
+import { construireVivier, familleDe, lireVivier, noterHistorique, noterSujet, personnesDans, pronostics, releverInstagram, releverTikTok, visuels } from "../../lib/iris-sujets.js";
+import { execFileSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 
 /** Coupe un texte sans casser un emoji (une moitié d'emoji = JSON refusé par Supabase, « Empty or invalid json », 14/12/2026). */
 const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n).join("");
@@ -19,8 +22,9 @@ const couper = (t: unknown, n: number) => Array.from(String(t ?? "")).slice(0, n
  *
  *   --releve      (toutes les 20 min, pg_cron → analyste.yml) : nos comptes (posts + abonnés) ; les concurrents
  *                 une fois par jour (crawl4ai gratuit, Treg poste « analyste » en secours) ; note « démarrage » chiffrée
- *                 sans IA vers 2 h ; le DIMANCHE dès 20 h, confie à Iris le bilan de la semaine de chaque projet
- *                 (nos posts vs concurrents, abonnés gagnés, quoi copier / améliorer) ET l'agenda de la semaine suivante.
+ *                 sans IA vers 2 h ; TOUS LES 3 JOURS à 14 h (26/12/2026, avant : le dimanche), confie à Iris l'analyse de chaque
+ *                 projet (nos posts, design compris, sujets éprouvés par la concurrence) ET les 6 prochains posts (3 fermes + 3 en réserve).
+ *   --faits <candidat|n° de scrutin> [mot]   les faits sourcés du site (mesures, parcours, votes) pour écrire un brief de carrousel.
  *   --plan-du-jour <projet> [--json]   l'entrée du jour de l'agenda d'Iris (pour LPCS,
  *                 l'entrée « video », lue par ~/lpcs/lpcs-studio/scripts/lpcs/sujet.py).
  *   --concurrent-modele <projet> <plateforme> <pseudo> [texte]   marque le compte à reproduire.
@@ -89,7 +93,6 @@ const mediane = (v: (number | null | undefined)[]) => { const s = v.filter((x): 
 const arrondi = (x: number | null | undefined, d = 1) => x == null || !Number.isFinite(x) ? null : Math.round(x * 10 ** d) / 10 ** d;
 const pourMille = (a: number | null | undefined, vues: number | null | undefined) => a == null || !vues ? null : arrondi((a / vues) * 1000, 1);
 const nombre = (n: number | null | undefined) => n == null ? "?" : n.toLocaleString("fr-FR");
-const semaineISO = (d = paris()) => { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const j = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - j); const a = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return `${t.getUTCFullYear()}-S${String(Math.ceil(((t.getTime() - a.getTime()) / 864e5 + 1) / 7)).padStart(2, "0")}`; };
 
 async function etat<T = any>(cle: string): Promise<T> {
   const { data } = await supabase.from("qg_etat").select("valeur").eq("cle", cle).maybeSingle();
@@ -362,15 +365,6 @@ function aLAge(serie: Point[], age: number, cle: "vues" | "portee" = "vues"): nu
 }
 
 type PointCompte = { plateforme: string; releve_le: string; abonnes: number | null };
-const dateISO = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-/** Le lundi (date de Paris) de la semaine en cours, et celui de la semaine suivante. */
-function lundis() {
-  const d = paris(), l = new Date(d); l.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  const s = new Date(l); s.setDate(l.getDate() + 7);
-  const fin = new Date(s); fin.setDate(s.getDate() + 6);
-  return { cette_semaine: dateISO(l), suivante: dateISO(s), fin_suivante: dateISO(fin) };
-}
-
 /** Abonnés gagnés entre deux instants, lus sur les relevés du compte (null si les relevés sont trop espacés pour conclure). */
 function abonnesEntre(points: PointCompte[], debut: number, fin: number, marge = 12 * 3600e3): number | null {
   const ok = points.filter(p => p.abonnes != null);
@@ -434,7 +428,7 @@ async function tacheOuverte(projet: Projet, sorte: string, cible: string) {
 const CONSIGNE: Record<string, string> = {
   post: "analyse COMPLÈTE d'un de nos posts (24 h après sa publication)",
   concurrents: "analyse des CONCURRENTS du jour (ce qu'ils font, est-ce bien, devons-nous le faire)",
-  semaine: "BILAN DU DIMANCHE SOIR (partie L, sorte « semaine », règles du 23/12 : nos succès d'abord, confiance solide/indice/à tester, UN test par semaine, verdict par réseau, agenda neutre et faisable, suivi des recommandations précédentes, consignes aux agents, WhatsApp continuer/arrêter/tester) : CHACUN de nos posts de la semaine, réseau par réseau (nos_posts, avec abonnes_gagnes_apres), comparé à notre normale ET aux posts des concurrents de la même semaine (concurrents[].posts_semaine ; le compte marqué « modele » est celui qu'Hippolyte veut reproduire) ; les abonnés gagnés sur la semaine (bilan_semaine) ; puis ce qu'il faut COPIER chez les concurrents, AMÉLIORER chez nous, CONTINUER, ARRÊTER ; ENFIN l'AGENDA des posts de la semaine suivante (semaine_prochaine) tiré de ces leçons",
+  semaine: "ANALYSE DES 3 JOURS (partie L de ta consigne, règles du 26/12) : 1) nos posts, chiffres ET design (regarde les planches d'images du dossier) ; 2) les sujets ÉPROUVÉS chez les concurrents (sujets_eprouves : chaque preuve a une « ref ») ; 3) les 6 prochains posts : 3 fermes + 3 en réserve, carrousel ou vidéo selon ce que le sujet demande, chacun avec ses preuves ; 4) le brief slide par slide de chaque carrousel ferme",
 };
 
 async function confier(projet: Projet, sorte: "post" | "concurrents" | "semaine", cible: string, quoi: string, agent = IRIS) {
@@ -470,7 +464,7 @@ async function demarrages(projet: Projet): Promise<number> {
     const ligneChiffres = x == null
       ? `${nombre(vues)} vues en ${Math.round(age)} h (pas encore assez de posts pour comparer)`
       : `${nombre(vues)} vues en ${Math.round(age)} h, soit ×${x.toFixed(1).replace(".", ",")} notre normale au même âge (${nombre(Math.round(reference!))})`;
-    const whatsapp = `👀 ${PROJETS[projet].nom} · nouveau post ${reseau} repéré\n« ${titre} »\n${ligneChiffres}.\n${verdict === "au-dessus" ? "Bon départ." : verdict === "en dessous" ? "Départ lent : à confirmer demain." : verdict ? "Départ normal." : ""} Analyse complète dimanche soir, avec toute la semaine.`;
+    const whatsapp = `👀 ${PROJETS[projet].nom} · nouveau post ${reseau} repéré\n« ${titre} »\n${ligneChiffres}.\n${verdict === "au-dessus" ? "Bon départ." : verdict === "en dessous" ? "Départ lent : à confirmer demain." : verdict ? "Départ normal." : ""} Analyse complète au prochain passage d'Iris (tous les 3 jours).`;
     await supabase.from("analyste_notes").insert({
       projet, sorte: "demarrage", cible: p.post_id, titre: `Départ : « ${titre} »`, resume: ligneChiffres, verdict,
       details: { url: p.url, plateforme: p.plateforme, age_h: Math.round(age * 10) / 10, vues, reference, x: arrondi(x, 2) }, whatsapp,
@@ -481,30 +475,69 @@ async function demarrages(projet: Projet): Promise<number> {
   return n;
 }
 
+/** 26/12/2026 (Hippolyte) : une analyse tous les 3 jours, plus tous les 7. À 14 h, pour que le plan soit prêt avant 18 h 45
+ *  (heure où le serveur écrit le texte de la vidéo du lendemain). */
+const CYCLE_JOURS = 3, HEURE_ANALYSE = 14;
+const plusJours = (jour: string, n: number) => new Date(Date.parse(`${jour}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const jourDe = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+/** Les jours couverts par le plan : 3 fermes, puis 3 en réserve (remplacés par l'analyse suivante, ou utilisés si elle manque). */
+const fenetrePlan = () => ({ du: plusJours(aujourdhui(), 1), ferme_au: plusJours(aujourdhui(), CYCLE_JOURS), au: plusJours(aujourdhui(), 2 * CYCLE_JOURS) });
+async function derniereAnalyse(projet: Projet, sauf?: string): Promise<{ cible: string; cree_le: string } | null> {
+  let q = supabase.from("analyste_notes").select("cible, cree_le").eq("projet", projet).eq("sorte", "semaine").order("cree_le", { ascending: false }).limit(1);
+  if (sauf) q = q.neq("cible", sauf);
+  const { data, error } = await q;
+  if (error) throw new Error(`analyste_notes : ${error.message}`);
+  return (data?.[0] as any) ?? null;
+}
+async function jourAnalyse(projet: Projet): Promise<boolean> {
+  const d = await derniereAnalyse(projet);
+  return !d || plusJours(jourDe(d.cree_le), CYCLE_JOURS) <= aujourdhui();
+}
+
 async function planifier(projet: Projet): Promise<string[]> {
   const faits: string[] = [];
-  // 15/12/2026, choix d'Hippolyte : UNE analyse par semaine, le DIMANCHE SOIR (dès 20 h), par projet : tous nos posts
-  // de la semaine comparés à ceux des concurrents, ce qu'il faut copier / améliorer, puis l'agenda de la semaine suivante.
-  // Les relevés (nos posts, concurrents 1×/jour) et la note de départ sans IA continuent chaque jour.
-  const h = paris();
-  if (h.getDay() === 0 && h.getHours() >= 20 && await confier(projet, "semaine", semaineISO(), "")) faits.push("semaine");
-  // Secours (17/12) : à 22 h, si le bilan n'est toujours pas là (tâche d'Iris en échec, ou commencée depuis plus de 2 h sans
-  // rien rendre), Claude le fait avec la même consigne ; avant 23 h 15 pour finir dimanche (le dossier compte la semaine en cours).
-  const minutes = h.getHours() * 60 + h.getMinutes();
-  if (h.getDay() === 0 && minutes >= 22 * 60 && minutes < 23 * 60 + 15 && !(await noteExiste(projet, "semaine", semaineISO()))) {
-    const { data: t } = await supabase.from("qg_taches").select("id, agent, statut, cree_le").in("agent", [IRIS, IRIS_SECOURS])
-      .eq("parametres->>origine", "analyste").eq("parametres->>projet", projet).eq("parametres->>sorte", "semaine").eq("parametres->>cible", semaineISO())
-      .order("cree_le", { ascending: false });
-    const secoursDeja = (t ?? []).some((x: any) => x.agent === IRIS_SECOURS);
-    const irisBloquee = (t ?? []).filter((x: any) => x.agent === IRIS).every((x: any) => x.statut === "echec" || (["a_faire", "en_cours"].includes(x.statut) && Date.now() - Date.parse(x.cree_le) > 2 * 3600e3));
-    if (!secoursDeja && irisBloquee) {
-      // L'éventuelle tâche d'Iris encore ouverte est close, sinon tacheOuverte() bloquerait le secours.
-      await supabase.from("qg_taches").update({ statut: "echec", resultat: "Pas de bilan à 22 h : confié au secours (Claude, même consigne)." })
-        .eq("agent", IRIS).in("statut", ["a_faire", "en_cours"]).eq("parametres->>origine", "analyste").eq("parametres->>projet", projet).eq("parametres->>sorte", "semaine").eq("parametres->>cible", semaineISO());
-      if (await confier(projet, "semaine", semaineISO(), "SECOURS : Iris n'a pas rendu ce bilan, fais-le à sa place avec sa consigne", IRIS_SECOURS)) faits.push("semaine (secours Claude)");
-    }
+  const h = paris(), minutes = h.getHours() * 60 + h.getMinutes();
+  if (minutes < HEURE_ANALYSE * 60 || minutes >= 22 * 60 || !(await jourAnalyse(projet))) return faits;
+  const cible = aujourdhui();
+  // Une tâche d'un jour précédent restée ouverte est close : une seule analyse à la fois.
+  await supabase.from("qg_taches").update({ statut: "echec", resultat: "Remplacée par l'analyse du jour." }).in("agent", [IRIS, IRIS_SECOURS]).in("statut", ["a_faire", "en_cours"])
+    .eq("parametres->>origine", "analyste").eq("parametres->>projet", projet).eq("parametres->>sorte", "semaine").neq("parametres->>cible", cible);
+  const { data: t } = await supabase.from("qg_taches").select("id, agent, statut, cree_le").in("agent", [IRIS, IRIS_SECOURS])
+    .eq("parametres->>origine", "analyste").eq("parametres->>projet", projet).eq("parametres->>sorte", "semaine").eq("parametres->>cible", cible);
+  if (!t?.length) { if (await confier(projet, "semaine", cible, "")) faits.push("analyse"); return faits; }
+  // Secours : Iris (ChatGPT) en échec, ou rien rendu après 2 h → Claude, même consigne.
+  const secoursDeja = t.some((x: any) => x.agent === IRIS_SECOURS);
+  const irisBloquee = t.filter((x: any) => x.agent === IRIS).every((x: any) => x.statut === "echec" || (["a_faire", "en_cours"].includes(x.statut) && Date.now() - Date.parse(x.cree_le) > 2 * 3600e3));
+  if (!secoursDeja && irisBloquee) {
+    await supabase.from("qg_taches").update({ statut: "echec", resultat: "Pas d'analyse après 2 h : confiée au secours (Claude, même consigne)." })
+      .eq("agent", IRIS).in("statut", ["a_faire", "en_cours"]).eq("parametres->>origine", "analyste").eq("parametres->>projet", projet).eq("parametres->>sorte", "semaine").eq("parametres->>cible", cible);
+    if (await confier(projet, "semaine", cible, "SECOURS : Iris n'a pas rendu cette analyse, fais-la à sa place avec sa consigne", IRIS_SECOURS)) faits.push("analyse (secours Claude)");
   }
   return faits;
+}
+
+/** Les politiques dont on reconnaît le nom dans une légende (candidats déclarés d'abord). */
+let gensCache: { nom: string; slug: string; declare: boolean }[] | null = null;
+async function gensLpcs() {
+  if (gensCache) return gensCache;
+  const { data } = await supabase.from("presidential_candidates").select("full_name, slug, status").order("full_name");
+  return (gensCache = (data ?? []).map((c: any) => ({ nom: c.full_name, slug: c.slug, declare: c.status === "declared" })));
+}
+
+/** 26/12 : les sources des sujets éprouvés. Instagram chaque jour (gratuit) ; TikTok (Treg) le matin de l'analyse seulement. */
+async function releverSources(): Promise<string> {
+  const h = paris(), jour = aujourdhui(), e = await etat<any>("iris_sources_lpcs"), dit: string[] = [];
+  if (h.getHours() < 6) return "";
+  const maj = { ...e };
+  if (e.instagram !== jour) { dit.push(await releverInstagram(jour, enregistrerConcurrent)); maj.instagram = jour; }
+  if (e.tiktok !== jour && h.getHours() >= 9 && await jourAnalyse("lpcs")) {
+    const r = await releverTikTok(jour, (await gensLpcs()).filter(g => g.declare), enregistrerConcurrent);
+    dit.push(`${r.texte} (${r.usd.toFixed(4)} $)`); maj.tiktok = jour;
+  }
+  // Le matin de l'analyse, dès 10 h : une demande des courbes de rétention (facultative).
+  if (e.retention !== jour && h.getHours() >= 10 && h.getHours() < HEURE_ANALYSE && await jourAnalyse("lpcs")) { await rappelRetention(); maj.retention = jour; dit.push("rappel rétention"); }
+  if (dit.length) await poserEtat("iris_sources_lpcs", { ...maj, dit, le: new Date().toISOString() });
+  return dit.join(" ; ");
 }
 
 async function releve() {
@@ -521,9 +554,10 @@ async function releve() {
       conc = await releverConcurrents(projet);
       if (!conc.erreurs.some(x => /budget|pause|pas de jeton/.test(x))) await poserEtat(`analyste_concurrents_${projet}`, { jour: aujourdhui(), lus: conc.lus, erreurs: conc.erreurs });
     }
+    const sources = projet === "lpcs" ? await releverSources().catch(x => `sources : ${(x as Error).message}`) : "";
     const dem = await demarrages(projet);
     const conf = await planifier(projet);
-    resume.push(`${projet} : ${nous.lus} posts relus (${nous.nouveaux} nouveaux), ${conc.lus} concurrents, ${dem} départ(s), confié : ${conf.join(", ") || "rien"}${nous.erreurs.length ? ` — ${nous.erreurs.join(" ; ")}` : ""} (${(nous.usd + conc.usd).toFixed(4)} $)`);
+    resume.push(`${projet} : ${nous.lus} posts relus (${nous.nouveaux} nouveaux), ${conc.lus} concurrents,${sources ? ` ${sources},` : ""} ${dem} départ(s), confié : ${conf.join(", ") || "rien"}${nous.erreurs.length ? ` — ${nous.erreurs.join(" ; ")}` : ""} (${(nous.usd + conc.usd).toFixed(4)} $)`);
   }
   console.log(resume.join("\n"));
   await passage(AGENT, "ok", couper(resume.join(" | "), 500));
@@ -653,7 +687,7 @@ function agentsDe(projet: Projet): Record<string, string> {
 /** Les recommandations des bilans précédents pas encore jugées (23/12 : chaque recommandation a un numéro, une mesure,
  *  un seuil et une date ; le dimanche venu, Iris dit si elle est confirmée). */
 async function aJuger(projet: Projet, cible: string) {
-  const { data } = await supabase.from("analyste_notes").select("cible, recommandations, details, cree_le").eq("projet", projet).eq("sorte", "semaine").neq("cible", cible).order("cree_le", { ascending: false }).limit(6);
+  const { data } = await supabase.from("analyste_notes").select("cible, recommandations, details, cree_le").eq("projet", projet).eq("sorte", "semaine").neq("cible", cible).order("cree_le", { ascending: false }).limit(12);
   const juges = new Set<string>();
   for (const n of (data ?? []) as any[]) for (const s of n.details?.suivi_recommandations ?? []) if (s?.id && s.statut !== "trop_tot") juges.add(String(s.id));
   return ((data ?? []) as any[]).flatMap(n => (n.recommandations ?? []).filter((r: any) => r?.id && !juges.has(String(r.id)))
@@ -702,10 +736,11 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
       cadence_7j: ps.filter(p => Date.now() - Date.parse(p.publie_le) < 7 * 864e5).length,
     };
   }
-  // Le compte dans le temps, et le bilan de la semaine (lundi 0 h → maintenant) face à la semaine d'avant.
+  // Le compte dans le temps, et le bilan des 7 derniers jours face aux 7 d'avant.
   const compte: Record<string, any> = {};
-  const L = lundis(), debut = Date.parse(parisVersIso(L.cette_semaine, "00:00")), avant = debut - 7 * 864e5;
-  const bilanSemaine: Record<string, any> = { du: L.cette_semaine };
+  // 26/12 : 7 jours glissants (l'analyse tombe tous les 3 jours, plus le dimanche).
+  const debut = Date.now() - 7 * 864e5, avant = debut - 7 * 864e5;
+  const bilanSemaine: Record<string, any> = { du: jourDe(new Date(debut).toISOString()), lecture: "7 derniers jours glissants, face aux 7 jours d'avant (« semaine_precedente »)" };
   for (const plat of ["tiktok", "instagram"]) {
     const pts = ((points ?? []) as PointCompte[]).filter(x => x.plateforme === plat);
     const ps = posts.filter(p => p.plateforme === plat);
@@ -763,10 +798,10 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
       enregistrements_pour_mille: mediane(recent.map((p: any) => pourMille(p.dernier?.enregistrements, p.dernier?.vues))),
       duree_mediane_s: mediane(recent.map((p: any) => p.duree_s)), heure_habituelle: mediane(heures),
       meilleurs: top.map(fiche), moins_bons: flop.map(fiche),
-      nouveaux_depuis_hier: recent.filter((p: any) => Date.now() - Date.parse(p.publie_le) < 36 * 3600e3).map(fiche),
+      nouveaux_depuis_hier: sorte === "semaine" ? undefined : recent.filter((p: any) => Date.now() - Date.parse(p.publie_le) < 36 * 3600e3).map(fiche),
       // Analyse hebdomadaire : leurs posts des 7 derniers jours (10 au plus, les plus vus d'abord).
       posts_semaine: sorte === "semaine" ? recent.filter((p: any) => Date.now() - Date.parse(p.publie_le) < 7 * 864e5)
-        .sort((a: any, b: any) => (b.dernier?.vues ?? 0) - (a.dernier?.vues ?? 0)).slice(0, 10).map(fiche) : undefined,
+        .sort((a: any, b: any) => (b.dernier?.vues ?? 0) - (a.dernier?.vues ?? 0)).slice(0, 5).map(fiche) : undefined,
     };
   });
   const { data: notes } = await supabase.from("analyste_notes").select("sorte, cible, titre, resume, verdict, recommandations, cree_le").eq("projet", projet).neq("sorte", "demarrage").order("cree_le", { ascending: false }).limit(8);
@@ -782,24 +817,29 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
     notre_compte: compte, bilan_semaine: bilanSemaine, nos_posts: parPlateforme, concurrents: conc, programme, analyses_precedentes: notes ?? [],
   };
   if (sorte === "semaine") {
-    base.semaine_prochaine = { du: L.suivante, au: L.fin_suivante };
+    const F = fenetrePlan(), derniere = await derniereAnalyse(projet, cible);
+    base.plan_a_ecrire = F;
+    base.derniere_analyse_le = derniere?.cree_le ?? null;
+    // Au-delà de 21 jours, un post ne reste que dans les moyennes et les meilleurs : dossier plus court à lire.
+    for (const p of Object.values(parPlateforme) as any[]) p.posts = p.posts.filter((l: any) => l.age_h < 21 * 24);
+    for (const p of Object.values(parPlateforme) as any[]) for (const l of p.posts) { const o = posts.find(x => x.post_id === l.post_id); l.nouveau_depuis_la_derniere_analyse = !derniere || Date.parse(o?.publie_le) > Date.parse(derniere.cree_le); }
     const precedent = await etat<any>(`agenda_iris_${projet}`);
     base.agenda_precedent = precedent.posts ? precedent : null;
     // 23/12 : le suivi chiffré des recommandations précédentes, les consignes en cours et leurs destinataires.
-    base.a_juger = await aJuger(projet, cible || semaineISO());
+    base.a_juger = await aJuger(projet, cible || aujourdhui());
     base.consignes_agents_en_cours = (await etat<any>(`consignes_agents_${projet}`)).regles ?? [];
     base.agents_destinataires = agentsDe(projet);
     base.reseaux_du_projet = reseauxDe(projet);
     base.regles_du_bilan = [
-      "1. Commence par NOS succès (nos_posts.<réseau>.nos_meilleurs_4_semaines) : ce qu'ils ont en commun. Les concurrents viennent après.",
-      "2. Une règle (« les accroches en question marchent ») exige au moins 3 posts qui vont dans le même sens ; sinon c'est un « indice » ou un « à tester ». Un chiffre marqué « fiabilite : trop peu pour conclure » ne prouve rien seul.",
+      "1. NOS succès d'abord (nos_posts.<réseau>.nos_meilleurs_4_semaines), les concurrents ensuite.",
+      "2. Une règle exige au moins 3 posts qui vont dans le même sens ; sinon c'est un « indice » ou un « à tester ». Un chiffre marqué « fiabilite : trop peu pour conclure » ne prouve rien seul.",
       "3. Chaque recommandation a une « confiance » : solide (≥ 3 exemples, listés dans « exemples ») | indice | a_tester.",
-      "4. UN SEUL test par semaine (action « tester ») : une seule chose change (« variable »), le reste identique ; avec mesure, seuil et date de jugement.",
-      "5. Un verdict PAR RÉSEAU (« verdicts ») : Instagram n'est pas TikTok ; jamais un verdict global qui les mélange. Carrousel ≠ reel (par_format).",
-      "6. Agenda neutre (personnalités de bords différents, aucun bloc au-delà de 60 %) et faisable (LPCS : seulement les candidats « faisable_en_video » et les scrutins_disponibles). Le script refuse sinon.",
-      "7. Chaque recommandation a une « mesure » (le chiffre qu'on regardera), un « seuil » (à partir de quand c'est confirmé) et « juger_le » (date). Les « a_juger » du dossier reçoivent leur verdict dans « suivi_recommandations ».",
-      "8. « consignes_agents » : les règles concrètes transmises AUTOMATIQUEMENT aux agents qui fabriquent (agents_destinataires). Elles REMPLACENT celles en cours : recopie celles qui restent vraies.",
-      "9. « whatsapp » obligatoire, 3 à 5 lignes : ce qu'on continue, ce qu'on arrête, ce qu'on teste.",
+      "4. UN SEUL test en cours à la fois (action « tester », une seule « variable »). S'il y en a déjà un dans a_juger dont la date n'est pas arrivée, n'en ajoute pas.",
+      "5. Un verdict PAR RÉSEAU (« verdicts ») ; carrousel ≠ vidéo (par_format).",
+      "6. Chaque sujet du plan cite ses « preuves » (les « ref » de sujets_eprouves). Le script calcule le potentiel (fort, moyen, pari) et refuse un sujet sans preuve.",
+      "7. Chaque recommandation a « mesure », « seuil » et « juger_le ». Les « a_juger » échus reçoivent leur verdict dans « suivi_recommandations ».",
+      "8. « consignes_agents » REMPLACENT celles en cours : recopie celles qui restent vraies.",
+      "9. « recul » : regarde les images (planches), note le design de nos posts sans complaisance, dis ce qu'on répète et ce qu'on ne voit pas. Le message WhatsApp est écrit par le script.",
     ];
     if (projet === "lpcs") {
       const f = await faisabiliteLpcs();
@@ -807,13 +847,27 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
       base.scrutins_disponibles = f.scrutins;
       base.lecture_candidats = "candidats = les candidats déclarés : bord politique (bloc gauche / centre / droite / autre), mesures sourcées de leur programme, tête disponible, vidéos déjà faites. Une entrée « video » ne peut nommer qu'un candidat « faisable_en_video ». scrutins_disponibles = textes votés à l'Assemblée ces 14 jours (format « Le vote ») ; « deja_fait » = déjà en vidéo. De nouveaux votes peuvent arriver dans la semaine.";
     }
+    if (projet === "lpcs") {
+      const gens = await gensLpcs(), nousBruts = await nosPosts(projet, 45);
+      const vivier = await construireVivier(gens, nousBruts);
+      base.sujets_eprouves = {
+        lecture: "Calculé sans IA sur les posts de politique française des 21 derniers jours. « x » = ce post ÷ la normale de SON compte dans la même famille (« base » le dit ; pour une vidéo trouvée par recherche : vues ÷ abonnés). Percée = x ≥ 1,8. personnes et themes comptent AUSSI les échecs : percees ÷ posts = le vrai taux de réussite d'un sujet ; compare carrousel et video avant de choisir le format. Cite les « ref » dans « preuves ».",
+        posts_juges: vivier.posts_juges, comptes_lus: vivier.comptes_lus, personnes: vivier.personnes, themes: vivier.themes,
+        percees: vivier.percees.map(({ miniature: _m, base: b, ...p }) => ({ ...p, base: b })),
+      };
+      const v72 = Object.fromEntries(["tiktok", "instagram"].map(r => [r, mediane(nousBruts.filter(p => p.plateforme === r).map(p => aLAge(p.serie ?? [], 72)))]));
+      base.mes_pronostics = await pronostics(nousBruts, gens, p => { const v = aLAge(p.serie ?? [], 72), n = v72[p.plateforme]; return v && n ? arrondi(v / n, 2) : null; });
+      base.planches = await fairePlanches(vivier, nousBruts).catch(e => { console.error(`planches : ${(e as Error).message}`); return []; });
+    }
     // Captures de la rétention TikTok envoyées par Hippolyte sur WhatsApp le dimanche (16/12) : la courbe « qui décroche à
-    // quelle seconde », que l'API ne donne pas. Seulement celles de la semaine en cours.
+    // quelle seconde », que l'API ne donne pas. Seulement celles reçues depuis la dernière analyse.
     const ret = await etat<any>(`retention_${projet}`);
-    base.captures_retention = ret.semaine === L.cette_semaine && ret.images?.length ? ret.images : [];
+    const depuisRet = derniere ? Date.parse(derniere.cree_le) : Date.now() - 7 * 864e5;
+    base.captures_retention = (ret.images ?? []).filter((i: any) => Date.parse(i.recu_le) > depuisRet);
     base.agenda_regles = projet === "lpcs"
-      ? "Formats : video | reel | carrousel ; réseaux : instagram et/ou tiktok. Au plus 2 posts par jour (13 h et 18 h environ). "
-        + "DOSAGE DE LA SEMAINE (Hippolyte, 23/12/2026) : EXACTEMENT 4 entrées « carrousel » et 3 entrées « video », une par jour, 7 entrées ; alterne-les. Nos seuls posts qui percent sont des carrousels (Villepin, Branco). Le script refuse un autre dosage. "
+      ? "Formats : video | carrousel ; réseaux : instagram et/ou tiktok. UN post par jour. "
+        + "PLAN (Hippolyte, 26/12/2026) : 6 entrées, une par jour, du plan_a_ecrire.du au plan_a_ecrire.au. Les 3 premières sont FERMES, les 3 suivantes sont la RÉSERVE (refaites à la prochaine analyse). "
+        + "C'est TOI qui choisis le format, sujet par sujet : un carrousel quand le sujet se lit, se compare, se garde (programme, parcours, liste de mesures) ; une vidéo quand il se raconte ou se montre (un vote serré, un mécanisme, une bascule). Appuie-toi sur les taux de percée carrousel / video de sujets_eprouves et sur nos chiffres par_format, et écris « pourquoi_ce_format ». Au moins 1 carrousel et 1 vidéo dans les 3 fermes, au moins 2 de chaque sur les 6. "
         + "« carrousel » = fait À LA MAIN par Hippolyte depuis le 23/12 (la fabrication automatique est arrêtée) ; ton entrée lui propose le sujet et l'angle : écris-le précis. "
         + "Trois types de carrousel, et seulement ceux-là (les faits viennent de la base du site) : 1) « Programme de <candidat> » (ou un seul thème de son programme), candidat avec au moins 15 mesures sourcées ; "
         + "2) un thème comparé : « <Candidat A> et <Candidat B> : <thème> », ou un thème seul (« Le logement : ce que proposent les candidats ») ; 3) « Le vote : <texte> », un texte des scrutins_disponibles. "
@@ -824,12 +878,12 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
         + "2) « Portrait : <candidat> » = son parcours public en dates (études, métiers, fonctions, sans vie privée ni affaires), style album de papier découpé ; "
         + "3) « Programme : <candidat> » (avec un thème si tu veux) = ce qu'il propose, style économie illustrée (un objet du quotidien par mesure) ; "
         + "4) « Duel : <candidat A> et <candidat B> » (avec un thème) = mesure contre mesure, égalité stricte, style affiche. "
-        + "VARIE les types : pas deux fois le même dans la semaine sauf si nos chiffres le justifient. Tu ne choisis pas le style, il suit le type. « quoi » = l'angle, le fait qui sert d'accroche, le thème à mettre en premier ; pas de consigne de scène ou de bonhomme (l'ancien style). "
-        + "Dans tes prochains bilans, compare les vidéos d'avant et d'après le 25/12, et les quatre styles entre eux. "
-        + "NOUVEAUX FORMATS : si nos chiffres, la rétention ou les concurrents montrent qu'un format qui n'existe pas encore marcherait mieux, PROPOSE-LE dans ton bilan (paragraphe « Nouveau format à construire » : quoi, pourquoi chiffré, exemple de vidéo) mais ne le mets PAS dans l'agenda : il est d'abord construit et testé dans la semaine (Hippolyte valide), puis tu pourras le demander le dimanche suivant. "
+        + "VARIE les types : pas deux fois le même dans le plan sauf si nos chiffres le justifient. Tu ne choisis pas le style, il suit le type. « quoi » = l'angle, le fait qui sert d'accroche, le thème à mettre en premier ; pas de consigne de scène ou de bonhomme (l'ancien style). "
+        + "Dans tes prochaines analyses, compare les vidéos d'avant et d'après le 25/12, et les quatre styles entre eux. "
+        + "NOUVEAUX FORMATS : si nos chiffres, la rétention ou les concurrents montrent qu'un format qui n'existe pas encore marcherait mieux, PROPOSE-LE dans ton bilan (paragraphe « Nouveau format à construire » : quoi, pourquoi chiffré, exemple de vidéo) mais ne le mets PAS dans l'agenda : il est d'abord construit et testé dans la semaine (Hippolyte valide), puis tu pourras le demander à l'analyse suivante. "
         + "Il n'utilise que des mesures sourcées des programmes officiels (ou le scrutin officiel) et reste neutre (même traitement pour chaque candidat et chaque groupe). "
         + "« reel » : plus utilisé dans l'agenda."
-      : (PROJETS[projet].ligne_agenda ?? `Formats possibles : ${PROJETS[projet].formats.join(" | ")} ; réseaux : ${[...new Set(PROJETS[projet].reseaux.map(r => r.plateforme))].join(" et/ou ")}. Une entrée par jour (7 entrées), à l'heure que nos chiffres justifient. « sujet » = le thème précis du post, « quoi » = l'angle, l'accroche et la durée, assez précis pour être fabriqué sans réfléchir.`);
+      : (PROJETS[projet].ligne_agenda ?? `Formats possibles : ${PROJETS[projet].formats.join(" | ")} ; réseaux : ${[...new Set(PROJETS[projet].reseaux.map(r => r.plateforme))].join(" et/ou ")}. Une entrée par jour (6 entrées), à l'heure que nos chiffres justifient. « sujet » = le thème précis du post, « quoi » = l'angle, l'accroche et la durée, assez précis pour être fabriqué sans réfléchir.`);
   }
   if (sorte === "post") {
     const p = posts.find(x => x.post_id === cible);
@@ -859,27 +913,125 @@ const simple = (t: unknown) => sansAccents(String(t ?? "")).toLowerCase().trim()
 
 const reseauxDe = (projet: Projet) => [...new Set((PROJETS[projet]?.reseaux ?? []).map(r => r.plateforme))];
 
-/** L'agenda écrit par Iris avec le bilan du dimanche : vérifié, puis appliqué (LPCS : créneaux de l'agenda ; autre compte : sujet du jour de son rédacteur). */
+/* ── 26/12/2026 : chaque sujet est prouvé, chaque carrousel ferme arrive avec son brief ── */
+
+const nombresDe = (t: string) => [...String(t).matchAll(/\d+(?:[\s\u00a0\u202f.]\d{3})*(?:,\d+)?/g)].map(m => ({
+  n: m[0].replace(/[\s\u00a0\u202f.]/g, ""), unite: /^\s*(%|€|ans?\b|euros?|milli|mois|heures?|h\b|jours?)/i.test(String(t).slice(m.index! + m[0].length)),
+}));
+/** Les faits du site sur des candidats (mesures sourcées, parcours) et des scrutins : la seule matière d'un brief. */
+async function matiere(noms: string[], numeros: string[] = []): Promise<{ lignes: string[]; texte: string }> {
+  const lignes: string[] = [];
+  for (const nom of noms) {
+    const { data: c } = await supabase.from("presidential_candidates").select("id, slug, full_name, party, summary, bio, declared_at").eq("full_name", nom).maybeSingle();
+    if (!c) continue;
+    lignes.push(`# ${c.full_name} (${c.party ?? "sans parti"}), candidature déclarée le ${c.declared_at ?? "?"} — fiche : https://lapolitiquecestsimple.fr/presidentielles-2027`, `Résumé : ${c.summary ?? ""}`);
+    let bio: any = c.bio; if (typeof bio === "string") { try { bio = JSON.parse(bio); } catch { bio = { texte: bio }; } }
+    for (const [k, v] of Object.entries(bio ?? {})) if (!k.startsWith("_") && !/legal|controvers|affaire/i.test(k)) for (const x of Array.isArray(v) ? v : [v]) if (x) lignes.push(`[parcours · ${k}] ${typeof x === "string" ? x : JSON.stringify(x)}`);
+    for (let i = 0; ; i += 1000) {
+      const { data: ms, error } = await supabase.from("candidate_proposals").select("theme, text, source_url").eq("candidate_id", c.id).not("source_url", "is", null).order("sort_order").order("id").range(i, i + 999);
+      if (error) throw new Error(`candidate_proposals : ${error.message}`);
+      for (const m of ms ?? []) lignes.push(`[${m.theme}] ${m.text} (${m.source_url})`);
+      if ((ms?.length ?? 0) < 1000) break;
+    }
+  }
+  if (numeros.length) {
+    const { data: sc } = await supabase.from("scrutins").select("numero, date_scrutin, title, objet, resultat, pour, contre, abstention, summary, why_it_matters, group_results").eq("institution", "AN").in("numero", numeros);
+    for (const x of (sc ?? []) as any[]) lignes.push(`# Scrutin n° ${x.numero} du ${String(x.date_scrutin).slice(0, 10)} : ${x.title || x.objet}`, `Résultat : ${x.resultat} — ${x.pour} pour, ${x.contre} contre, ${x.abstention} abstentions`,
+      `Résumé : ${String(x.summary ?? "").split("|||")[0]}`, `Pourquoi c'est important : ${String(x.why_it_matters ?? "").split("|||")[0]}`,
+      ...(x.group_results ?? []).map((g: any) => `Groupe ${g.group_label} : ${g.pour ?? 0} pour, ${g.contre ?? 0} contre, ${g.abstention ?? 0} abstentions`));
+  }
+  return { lignes, texte: lignes.join("\n") };
+}
+async function faitsPour(qui: string, mot = ""): Promise<string> {
+  if (/^\d+$/.test(qui)) return (await matiere([], [qui])).texte || `Aucun scrutin n° ${qui}`;
+  const g = (await gensLpcs()).find(x => x.slug === qui) ?? (await gensLpcs()).find(x => personnesDans(qui, [x]).length);
+  if (!g) return `Candidat inconnu : ${qui}. Donne son slug (candidats[].slug du dossier).`;
+  const { lignes } = await matiere([g.nom]);
+  const m = norme(mot).trim();
+  const l = m ? lignes.filter((x, i) => i < 2 || m.split(" ").some(k => norme(x).includes(k))) : lignes;
+  return l.slice(0, 120).join("\n") + (l.length > 120 ? `\n(${l.length - 120} lignes de plus : ajoute un mot pour filtrer, ex. --faits ${g.slug} logement)` : "");
+}
+
+/** L'image de chaque lot (nos slides, celles des concurrents qui percent), prêtes à être regardées par Iris. */
+async function fairePlanches(vivier: any, nous: any[]) {
+  const py = `${process.env.HOME}/lpcs/venv-carrousel/bin/python`, script = `${process.env.HOME}/lpcs/planches-iris.py`;
+  if (!existsSync(py) || !existsSync(script)) return [];
+  const dos = `${process.env.HOME}/lpcs/iris/planches`;
+  mkdirSync(dos, { recursive: true });
+  writeFileSync(`${dos}/lots.json`, JSON.stringify(await visuels(vivier, nous)));
+  return JSON.parse(execFileSync(py, [script, `${dos}/lots.json`, dos], { encoding: "utf8", timeout: 240_000, maxBuffer: 4e6 }));
+}
+
+/** Le texte à coller tel quel dans ChatGPT (Hippolyte fait ses carrousels lui-même). */
+function promptCarrousel(p: any): string {
+  const j = new Date(`${p.jour}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  return [`🖼️ BRIEF À COLLER DANS CHATGPT · carrousel du ${j}`, "", `Fais-moi un carrousel de ${p.brief.slides.length} slides (1080 × 1350) dans notre DA habituelle, sur : ${p.sujet}.`,
+    `Accroche de la slide 1 : « ${p.accroche} »`, "", ...p.brief.slides.map((s: any, i: number) => `Slide ${i + 1} — ${s.titre}${s.texte ? `\nTexte : ${s.texte}` : ""}${s.visuel ? `\nVisuel : ${s.visuel}` : ""}`),
+    "", `Design : ${p.brief.design}`, "N'ajoute aucun chiffre ni aucun fait : seulement ce qui est écrit ici. Ne retouche pas le visage des personnes."].join("\n");
+}
+
+/** Le recul d'Iris sur ce qu'on publie : design noté sur les images, répétitions, angles morts, une décision. */
+async function verifierRecul(r: any) {
+  if (!r || typeof r !== "object") throw new Error("« recul » obligatoire : { design: [{post, note, premier_regard, marche, a_corriger, face_a}], repetitions, angles_morts, decision }");
+  const design = (Array.isArray(r.design) ? r.design : []).map((d: any) => ({ post: String(d.post ?? ""), note: Number(d.note), premier_regard: couper(d.premier_regard, 200), marche: couper(d.marche, 250), a_corriger: couper(d.a_corriger, 300), face_a: couper(d.face_a, 200) }));
+  const mal = design.find((d: any) => !/^https:\/\//.test(d.post) || !(d.note >= 0 && d.note <= 10) || d.a_corriger.length < 15);
+  if (mal) throw new Error(`recul.design : post (son adresse), note de 0 à 10 et « a_corriger » précis : ${JSON.stringify(mal)}`);
+  const { data } = await supabase.from("iris_nos_posts").select("url").eq("projet", "lpcs").eq("plateforme", "instagram").gte("publie_le", new Date(Date.now() - 7 * 864e5).toISOString());
+  if ((data?.length ?? 0) >= 2 && design.length < 2) throw new Error("recul.design : au moins 2 de nos posts récents, jugés sur leurs images (planches « nous-… »)");
+  const recul = { design: design.slice(0, 6), repetitions: couper(r.repetitions, 400), angles_morts: couper(r.angles_morts, 400), decision: couper(r.decision, 250) };
+  if (recul.repetitions.length < 15 || recul.angles_morts.length < 15 || recul.decision.length < 15) throw new Error("recul : « repetitions », « angles_morts » et « decision » (la seule chose à changer d'abord) obligatoires");
+  return recul;
+}
+
+const PASTILLE: Record<string, string> = { fort: "🟢 Fort", moyen: "🟡 Moyen", pari: "🟠 Pari" };
+/** Le message WhatsApp, écrit par le script pour que les chiffres soient exacts. */
+function messagePlan(plan: any[], recos: any[], recul: any, verdicts: Record<string, any>): string {
+  const j = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  const f = (x: string) => x === "carrousel" ? "🖼️ Carrousel" : "🎬 Vidéo (faite par le serveur)";
+  const un = (a: string) => recos.find(r => r.action === a)?.quoi;
+  return ["🧠 *Iris · tes 3 prochains posts*", "",
+    ...plan.filter(p => p.ferme).flatMap((p, i) => [`*${i + 1}. ${j(p.jour)} · ${p.heure}* · ${f(p.format)}`, p.sujet, `Accroche : « ${p.accroche} »`, `${PASTILLE[p.potentiel]} : ${p.preuve_resume}`, ""]),
+    `*En réserve* : ${plan.filter(p => !p.ferme).map(p => `${p.sujet} (${p.format === "carrousel" ? "carrousel" : "vidéo"}, ${p.potentiel})`).join(" · ")}`, "",
+    ...Object.entries(verdicts).map(([r, v]) => `${r === "tiktok" ? "TikTok" : "Instagram"} : ${v.verdict}. ${couper(v.resume, 160)}`),
+    un("continuer") && `✅ On continue : ${couper(un("continuer"), 180)}`, un("arreter") && `⛔ On arrête : ${couper(un("arreter"), 180)}`,
+    recul && `🎨 Design : ${recul.decision}`,
+    "", "Le détail et les preuves : DAEDALUS › LPCS › Analyse. Les briefs des carrousels suivent."].filter(x => x !== undefined && x !== false && x !== null).join("\n");
+}
+
+/** Le plan écrit par Iris : vérifié (preuves, dosage, faisabilité, neutralité, chiffres), puis appliqué. */
 async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
-  if (!Array.isArray(brut) || !brut.length) throw new Error("bilan de la semaine sans « agenda » : l'agenda de la semaine suivante est obligatoire");
-  const { suivante, fin_suivante } = lundis();
-  const posts = brut.map((x: any) => ({
+  if (!Array.isArray(brut) || !brut.length) throw new Error("analyse sans « agenda » : le plan des prochains posts est obligatoire");
+  const { du, ferme_au, au } = fenetrePlan();
+  const posts: any[] = brut.map((x: any) => ({
     jour: String(x.jour ?? ""), heure: String(x.heure ?? "").replace(/h/i, ":").replace(/^(\d):/, "0$1:"),
     format: String(x.format ?? PROJETS[projet].formats[0]).toLowerCase(),
     plateformes: (Array.isArray(x.plateformes) ? x.plateformes : reseauxDe(projet)).map((r: string) => String(r).toLowerCase()).filter((r: string) => reseauxDe(projet).includes(r)),
-    sujet: couper(String(x.sujet ?? "").trim(), 200), quoi: couper(String(x.quoi ?? "").trim(), 500), pourquoi: couper(String(x.pourquoi ?? "").trim(), 300),
+    sujet: couper(String(x.sujet ?? "").trim(), 200), quoi: couper(String(x.quoi ?? "").trim(), 600), pourquoi: couper(String(x.pourquoi ?? "").trim(), 300),
     pilier: x.pilier ? String(x.pilier) : undefined, test: x.test === true ? true : undefined,
-  }));
-  const formats = PROJETS[projet].formats;
-  const faux = posts.find(p => !/^\d{4}-\d{2}-\d{2}$/.test(p.jour) || p.jour < suivante || p.jour > fin_suivante || !/^\d{2}:\d{2}$/.test(p.heure) || !formats.includes(p.format) || !p.plateformes.length || !p.sujet || !p.quoi);
-  if (faux) throw new Error(`entrée d'agenda refusée (jour entre ${suivante} et ${fin_suivante}, heure HH:MM, format ${formats.join("|")}, sujet et quoi obligatoires) : ${JSON.stringify(faux)}`);
+    accroche: couper(String(x.accroche ?? "").trim(), 140), pourquoi_ce_format: couper(String(x.pourquoi_ce_format ?? "").trim(), 300),
+    refs: (Array.isArray(x.preuves) ? x.preuves : []).map((r: any) => String(r?.ref ?? r)), brief: x.brief,
+  })).sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
+  const formats = projet === "lpcs" ? ["video", "carrousel"] : PROJETS[projet].formats;
+  const faux = posts.find(p => !/^\d{4}-\d{2}-\d{2}$/.test(p.jour) || p.jour < du || p.jour > au || !/^\d{2}:\d{2}$/.test(p.heure) || !formats.includes(p.format) || !p.plateformes.length || !p.sujet || !p.quoi);
+  if (faux) throw new Error(`entrée du plan refusée (jour entre ${du} et ${au}, heure HH:MM, format ${formats.join("|")}, sujet et quoi obligatoires) : ${JSON.stringify({ ...faux, brief: undefined })}`);
+  for (const p of posts) p.ferme = p.jour <= ferme_au;
   if (projet === "lpcs") {
-    // 23/12, règle 6 : FAISABLE (la chaîne ne fabrique que des candidats déclarés avec une tête et ≥ 15 mesures sourcées,
-    // et « Le vote » seulement s'il reste un scrutin récent pas encore traité) et NEUTRE (bords alternés).
-    // 23/12 (Hippolyte) : 4 carrousels + 3 vidéos par semaine, un post par jour.
-    const nb = (x: string) => posts.filter(p => p.format === x).length;
-    if (nb("carrousel") !== 4 || nb("video") !== 3 || posts.length !== 7 || new Set(posts.map(p => p.jour)).size !== 7)
-      throw new Error(`dosage refusé : ${nb("carrousel")} carrousel(s), ${nb("video")} vidéo(s), ${posts.length} entrée(s). Il faut exactement 4 « carrousel » et 3 « video », une entrée par jour.`);
+    if (posts.length !== 6 || new Set(posts.map(p => p.jour)).size !== 6) throw new Error(`il faut 6 entrées, une par jour du ${du} au ${au} (${posts.length} trouvée(s))`);
+    const nb = (l: any[], x: string) => l.filter(p => p.format === x).length, fermes = posts.filter(p => p.ferme);
+    if (!nb(fermes, "carrousel") || !nb(fermes, "video") || nb(posts, "carrousel") < 2 || nb(posts, "video") < 2) throw new Error(`dosage refusé : au moins 1 carrousel et 1 vidéo dans les 3 fermes, au moins 2 de chaque sur les 6 (ici ${nb(posts, "carrousel")} carrousel(s), ${nb(posts, "video")} vidéo(s))`);
+    // Les preuves : elles doivent exister dans le vivier du dossier ; le potentiel est calculé ici.
+    const vivier = await lireVivier(), gens = await gensLpcs();
+    if (!vivier.percees?.length) throw new Error("vivier de sujets absent : relance --dossier d'abord");
+    for (const p of posts) {
+      const n = noterSujet(p.sujet, p.refs, vivier, gens);
+      if (n.inconnues.length) throw new Error(`${p.jour} : preuve(s) inconnue(s) ${n.inconnues.join(", ")} (prends des « ref » de sujets_eprouves.percees)`);
+      if (!n.potentiel) throw new Error(`${p.jour} « ${p.sujet} » : aucune preuve sur ce sujet${n.hors_sujet.length ? ` (${n.hors_sujet.join(", ")} parle(nt) d'autre chose : même personnalité ou même thème exigé)` : ""}. Choisis un sujet éprouvé.`);
+      Object.assign(p, { potentiel: n.potentiel, preuves: n.preuves, preuve_resume: n.resume });
+      if (p.accroche.length < 10) throw new Error(`${p.jour} : « accroche » obligatoire (la première phrase vue, 110 signes environ)`);
+      if (p.pourquoi_ce_format.length < 20) throw new Error(`${p.jour} : « pourquoi_ce_format » obligatoire (carrousel ou vidéo : la raison chiffrée)`);
+      if (p.format === "video" && !/^(le vote|portrait|programme|duel)\b/.test(norme(p.sujet).trim())) throw new Error(`${p.jour} : le sujet d'une vidéo commence par « Le vote : », « Portrait : », « Programme : » ou « Duel : »`);
+    }
+    if (posts.filter(p => p.ferme && p.potentiel === "pari").length > 1 || posts.filter(p => p.potentiel === "pari").length > 2) throw new Error(`trop de paris (1 au plus dans les fermes, 2 sur les 6) : ${posts.filter(p => p.potentiel === "pari").map(p => `${p.jour} ${p.preuve_resume}`).join(" ; ")}`);
     const f = await faisabiliteLpcs();
     for (const p of posts) {
       const texte = `${p.sujet} ${p.quoi}`;
@@ -890,12 +1042,23 @@ async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
         if (maigres.length) throw new Error(`carrousel pas faisable (${p.jour}) : ${maigres.map(c => `${c.nom} (${c.mesures_sourcees} mesures sourcées, il en faut 15)`).join(", ")}`);
       }
       const pasCandidats = nommesDans(texte, f.non_declares).filter(n => !nommesDans(texte, f.candidats).some(c => norme(c.nom) === norme(n.nom)));
-      if (p.format === "video" && pasCandidats.length) throw new Error(`agenda pas faisable (${p.jour}) : ${pasCandidats.map(c => c.nom).join(", ")} n'est pas candidat déclaré : la chaîne vidéo ne traite que les candidats du dossier (candidats[])`);
-      const ns = nommesDans(texte, f.candidats);
-      const impossibles = ns.filter(c => p.format === "video" && !c.faisable_en_video);
-      if (impossibles.length) throw new Error(`agenda pas faisable (${p.jour}) : ${impossibles.map(c => `${c.nom} (${c.mesures_sourcees} mesures sourcées${c.tete_disponible === false ? ", pas de tête" : ""})`).join(", ")}. Candidats faisables en vidéo : ${f.candidats.filter(c => c.faisable_en_video).map(c => c.nom).join(", ")}`);
+      if (p.format === "video" && pasCandidats.length) throw new Error(`plan pas faisable (${p.jour}) : ${pasCandidats.map(c => c.nom).join(", ")} n'est pas candidat déclaré : la chaîne vidéo ne traite que les candidats du dossier (candidats[])`);
+      const impossibles = nommesDans(texte, f.candidats).filter(c => p.format === "video" && !c.faisable_en_video);
+      if (impossibles.length) throw new Error(`plan pas faisable (${p.jour}) : ${impossibles.map(c => `${c.nom} (${c.mesures_sourcees} mesures sourcées${c.tete_disponible === false ? ", pas de tête" : ""})`).join(", ")}. Candidats faisables en vidéo : ${f.candidats.filter(c => c.faisable_en_video).map(c => c.nom).join(", ")}`);
       if (/\ble vote\b|\bscrutin|\bhemicycle\b/.test(norme(p.format === "video" ? texte : p.sujet)) && !f.scrutins.some(s => !s.deja_fait))
-        throw new Error(`agenda pas faisable (${p.jour}) : format « Le vote » demandé mais aucun scrutin des 14 derniers jours n'est encore à traiter (scrutins_disponibles)`);
+        throw new Error(`plan pas faisable (${p.jour}) : « Le vote » demandé mais aucun scrutin des 14 derniers jours n'est encore à traiter (scrutins_disponibles)`);
+      if (p.format === "carrousel" && p.ferme) {
+        // Le brief : 6 à 10 slides, et chaque chiffre écrit doit exister dans les faits du site.
+        const sl = (Array.isArray(p.brief?.slides) ? p.brief.slides : []).map((s: any) => ({ titre: couper(String(s.titre ?? "").trim(), 120), texte: couper(String(s.texte ?? "").trim(), 320), visuel: couper(String(s.visuel ?? "").trim(), 260) }));
+        if (sl.length < 6 || sl.length > 10 || sl.some((s: any) => !s.titre || !s.visuel) || String(p.brief?.design ?? "").length < 20) throw new Error(`${p.jour} : « brief » obligatoire pour un carrousel ferme : { slides: 6 à 10 × {titre, texte, visuel}, design }`);
+        p.brief = { slides: sl, design: couper(p.brief.design, 500) };
+        const ecrit = [p.accroche, ...sl.flatMap((s: any) => [s.titre, s.texte])].join("\n");
+        const m = await matiere(personnesDans(`${p.sujet} ${ecrit}`, gens), f.scrutins.filter(() => /\bvote\b/.test(norme(p.sujet))).map(s => String(s.numero)));
+        const permis = new Set(nombresDe(m.texte).map(x => x.n)), inventes = [...new Set(nombresDe(ecrit).filter(x => (Number(x.n.replace(",", ".")) > 10 || x.unite) && !["2026", "2027"].includes(x.n) && !permis.has(x.n)).map(x => x.n))];
+        if (inventes.length) throw new Error(`${p.jour} : chiffre(s) absent(s) des faits du site : ${inventes.join(", ")}. Lis-les avec --faits <slug> [mot] ou --faits <n° de scrutin>.`);
+        p.prompt_chatgpt = promptCarrousel(p);
+      } else delete p.brief;
+      delete p.refs;
     }
     const parBloc: Record<string, string[]> = {};
     for (const p of posts) for (const c of nommesDans(`${p.sujet} ${p.quoi}`, f.candidats)) if (c.bloc !== "autre") (parBloc[c.bloc] ??= []).push(`${c.nom} (${p.jour})`);
@@ -903,19 +1066,18 @@ async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
     const max = Math.max(0, ...Object.values(parBloc).map(l => l.length));
     const blocs = Object.keys(parBloc).length;
     if (n >= 3 && (blocs < 2 || (n >= 5 && blocs < 3) || max > Math.ceil(n * 0.6)))
-      throw new Error(`agenda pas neutre : ${Object.entries(parBloc).map(([b, l]) => `${b} ${l.length} (${l.join(", ")})`).join(" ; ")}. Alterne les bords : au moins 2 blocs (3 dès 5 personnalités nommées), aucun au-delà de 60 % des personnalités nommées de la semaine.`);
+      throw new Error(`plan pas neutre : ${Object.entries(parBloc).map(([b, l]) => `${b} ${l.length} (${l.join(", ")})`).join(" ; ")}. Alterne les bords : au moins 2 blocs (3 dès 5 personnalités nommées), aucun au-delà de 60 % des personnalités nommées.`);
   }
-  return posts.sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
+  return posts;
 }
 
-async function appliquerAgenda(projet: Projet, semaine: string, posts: any[]) {
-  const { suivante, fin_suivante } = lundis();
-  await poserEtat(`agenda_iris_${projet}`, { du: suivante, au: fin_suivante, semaine, posts, cree_le: new Date().toISOString() });
+async function appliquerAgenda(projet: Projet, cycle: string, posts: any[]) {
+  const { du, ferme_au, au } = fenetrePlan();
+  await poserEtat(`agenda_iris_${projet}`, { du, ferme_au, au, semaine: cycle, posts, cree_le: new Date().toISOString() });
   if (projet !== "lpcs") return;
-  // Les créneaux pas encore lancés de cette semaine-là sont refaits d'après l'agenda d'Iris (lib/agenda.ts le lit).
-  const { error } = await supabase.from("agenda_posts").delete().eq("statut", "prevu")
-    .gte("creneau", parisVersIso(suivante, "00:00")).lte("creneau", parisVersIso(fin_suivante, "23:59"))
-    .gt("creneau", new Date(Date.now() + 6 * 3600e3).toISOString());
+  await noterHistorique(posts, cycle);
+  // Tous les créneaux à venir pas encore lancés sont refaits d'après ce plan (lib/agenda.ts le lit).
+  const { error } = await supabase.from("agenda_posts").delete().eq("statut", "prevu").gte("creneau", parisVersIso(du, "00:00"));
   if (error) throw new Error(`agenda_posts : ${error.message}`);
   await ouvrirCreneaux(9);
 }
@@ -928,7 +1090,7 @@ async function consignesPour(agent: string, projet?: Projet): Promise<string[]> 
   return out;
 }
 const texteConsignes = (regles: string[]) => regles.length
-  ? `RÈGLES DE LA SEMAINE (bilan d'Iris du dimanche, tirées de nos chiffres) — à appliquer, sauf si elles contredisent une règle de vérité ou de neutralité :\n${regles.map(r => `- ${r}`).join("\n")}`
+  ? `RÈGLES EN COURS (dernière analyse d'Iris, tirées de nos chiffres) — à appliquer, sauf si elles contredisent une règle de vérité ou de neutralité :\n${regles.map(r => `- ${r}`).join("\n")}`
   : "";
 
 async function enregistrer(fichier: string) {
@@ -938,7 +1100,7 @@ async function enregistrer(fichier: string) {
   if (!["post", "concurrents", "semaine"].includes(a.sorte)) throw new Error(`sorte inconnue : ${a.sorte}`);
   if (!a.titre || !a.resume) throw new Error("titre et resume obligatoires");
   const semaine = a.sorte === "semaine";
-  const cible = String(a.cible ?? (semaine ? semaineISO() : a.sorte === "concurrents" ? aujourdhui() : ""));
+  const cible = String(a.cible ?? (semaine ? aujourdhui() : a.sorte === "concurrents" ? aujourdhui() : ""));
   const reseaux = reseauxDe(projet);
   const recos = (Array.isArray(a.recommandations) ? a.recommandations : []).map((r: any, i: number) => ({
     id: semaine ? `${cible}-${i + 1}` : undefined,
@@ -956,7 +1118,7 @@ async function enregistrer(fichier: string) {
   let suivi: any[] = [], verdicts: Record<string, any> = {}, consignes: any[] = [], nosSucces: any[] = [];
   if (semaine) {
     // 23/12 (critique du bilan du 21/12, choix d'Hippolyte) : un bilan vérifiable d'une semaine sur l'autre.
-    const { suivante } = lundis();
+    const { du: suivante } = fenetrePlan();
     for (const r of recos) {
       const ou = `recommandation ${r.id} (« ${couper(r.quoi, 60)} »)`;
       if (!CONFIANCES.has(r.confiance)) throw new Error(`${ou} : « confiance » = solide | indice | a_tester`);
@@ -965,11 +1127,15 @@ async function enregistrer(fichier: string) {
       if (!r.mesure || !r.seuil || !/^\d{4}-\d{2}-\d{2}$/.test(r.juger_le ?? "") || r.juger_le! < suivante) throw new Error(`${ou} : « mesure » (le chiffre qu'on regardera), « seuil » (à partir de quand c'est confirmé) et « juger_le » (AAAA-MM-JJ, à partir du ${suivante}) obligatoires`);
     }
     const tests = recos.filter((r: any) => r.action === "tester" || r.action === "essayer");
-    if (tests.length !== 1) throw new Error(`exactement UN test par semaine (action « tester ») : ${tests.length} trouvé(s). Les autres idées attendent la semaine suivante.`);
-    tests[0].action = "tester";
-    if (!tests[0].variable) throw new Error(`le test ${tests[0].id} doit dire la SEULE chose qui change (« variable », ex. « l'accroche en question ; même candidat, même thème, même heure »)`);
+    const enCours = (await aJuger(projet, cible)).filter(r => r.action === "tester" && r.juger_le && r.juger_le > aujourdhui());
+    if (enCours.length && tests.length) throw new Error(`un test est déjà en cours (${enCours[0].id}, jugé le ${enCours[0].juger_le}) : n'en ajoute pas, un seul à la fois`);
+    if (!enCours.length && tests.length !== 1) throw new Error(`exactement UN test (action « tester ») : ${tests.length} trouvé(s)`);
+    if (tests[0]) {
+      tests[0].action = "tester";
+      if (!tests[0].variable) throw new Error(`le test ${tests[0].id} doit dire la SEULE chose qui change (« variable », ex. « l'accroche en question ; même candidat, même thème, même heure »)`);
+    }
     // Verdict par réseau : chaque réseau qui a publié cette semaine.
-    const { data: pw } = await supabase.from("iris_nos_posts").select("plateforme").eq("projet", projet).gte("publie_le", parisVersIso(lundis().cette_semaine, "00:00"));
+    const { data: pw } = await supabase.from("iris_nos_posts").select("plateforme").eq("projet", projet).gte("publie_le", new Date(Date.now() - 7 * 864e5).toISOString());
     const actifs = reseaux.filter(r => (pw ?? []).some((x: any) => x.plateforme === r));
     verdicts = Object.fromEntries(Object.entries(a.verdicts ?? {}).map(([k, v]: [string, any]) => [simple(k), { verdict: simple(v?.verdict), resume: couper(String(v?.resume ?? "").trim(), 300) }]));
     const sansVerdict = actifs.filter(r => !verdicts[r] || !VERDICTS.has(verdicts[r].verdict) || !verdicts[r].resume);
@@ -991,15 +1157,14 @@ async function enregistrer(fichier: string) {
     if (!nosSucces.length) throw new Error("« nos_succes » obligatoire : ce que nos meilleurs posts des 4 dernières semaines ont en commun (nos_meilleurs_4_semaines), AVANT les concurrents");
   }
   const agenda = semaine ? await verifierAgenda(projet, a.agenda) : null;
+  const recul = semaine && projet === "lpcs" ? await verifierRecul(a.recul) : null;
+  const suivre = semaine && projet === "lpcs" ? (Array.isArray(a.suivre) ? a.suivre : []).map((x: any) => pseudoPropre(x?.pseudo ?? x)).filter(Boolean).slice(0, 2) : [];
   let whatsapp = String(a.whatsapp ?? "").trim();
-  if (whatsapp.split("\n").length > 7 || whatsapp.length > 900) throw new Error("whatsapp trop long : 5 lignes, 700 signes au plus");
-  if (semaine) {
-    const l = whatsapp.split("\n").filter(x => x.trim()).length, w = simple(whatsapp);
-    if (l < 3 || l > 6 || !/continu/.test(w) || !/arret/.test(w) || !/test/.test(w)) throw new Error("whatsapp obligatoire le dimanche : 3 à 5 lignes, avec ce qu'on CONTINUE, ce qu'on ARRÊTE et ce qu'on TESTE");
-  }
+  if (!semaine && (whatsapp.split("\n").length > 7 || whatsapp.length > 900)) throw new Error("whatsapp trop long : 5 lignes, 700 signes au plus");
+  if (semaine) whatsapp = projet === "lpcs" ? messagePlan(agenda!, recos, recul, verdicts) : whatsapp || String(a.resume);
   if (ARG("--verifier")) {
     // 23/12 : contrôle à blanc (Iris peut corriger AVANT d'enregistrer ; rien n'est écrit ni envoyé).
-    console.log(`Analyse valable : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s)${agenda ? `, agenda de ${agenda.length} post(s)` : ""}${semaine ? `, ${consignes.length} consigne(s) aux agents` : ""}). Rien n'est enregistré (--verifier).`);
+    console.log(`Analyse valable : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s)${agenda ? `, agenda de ${agenda.length} post(s)` : ""}${semaine ? `, ${consignes.length} consigne(s) aux agents` : ""}). Rien n'est enregistré (--verifier).${semaine && projet === "lpcs" ? `\nPotentiel calculé : ${agenda!.map(p => `${p.jour} ${p.potentiel} (${p.preuve_resume})`).join(" | ")}` : ""}`);
     return;
   }
   const { error } = await supabase.from("analyste_notes").upsert({
@@ -1007,16 +1172,24 @@ async function enregistrer(fichier: string) {
     recommandations: recos.slice(0, 10).map((r: any) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined))),
     details: {
       points: a.points ?? [], concurrents: a.concurrents ?? [], suivi: a.suivi ?? [], ...(agenda ? { agenda } : {}),
-      ...(semaine ? { verdicts, suivi_recommandations: suivi, consignes_agents: consignes, nos_succes: nosSucces } : {}),
+      ...(semaine ? { verdicts, suivi_recommandations: suivi, consignes_agents: consignes, nos_succes: nosSucces, ...(recul ? { recul } : {}) } : {}),
     },
     whatsapp: whatsapp || null, cree_le: new Date().toISOString(),
   }, { onConflict: "projet,sorte,cible" });
   if (error) throw new Error(`analyste_notes : ${error.message}`);
   if (agenda) await appliquerAgenda(projet, cible, agenda);
   if (semaine) await poserEtat(`consignes_agents_${projet}`, { semaine: cible, regles: consignes.map(c => ({ ...c, depuis: cible })), cree_le: new Date().toISOString() });
+  if (suivre.length) {
+    // Un compte de la niche repéré par Iris : suivi chaque jour ensuite (15 concurrents TikTok au plus, coût Treg).
+    const deja = (await concurrents(projet)).filter(c => c.plateforme === "tiktok").length;
+    if (deja < 15) await inscrireConcurrents(projet, "tiktok", suivre.slice(0, 15 - deja));
+  }
   if (whatsapp) {
     const tete = `🧠 Analyste · ${PROJETS[projet].nom}`;
-    await informer({ agent: "analyste", equipe: "marketing", societe: projet === "lpcs" ? "lpcs" : "daedalus", texte: `${tete}\n${whatsapp}\n(Le détail dans DAEDALUS › Projets › ${PROJETS[projet].nom} › Analyste)`, cle: `analyste:${projet}:${a.sorte}:${cible}` });
+    if (semaine && projet === "lpcs") {
+      await informer({ agent: "analyste", equipe: "marketing", societe: "lpcs", texte: whatsapp, cle: `analyste:lpcs:semaine:${cible}` });
+      for (const p of agenda!.filter(x => x.ferme && x.format === "carrousel")) await informer({ agent: "analyste", equipe: "marketing", societe: "lpcs", texte: p.prompt_chatgpt, cle: `analyste:lpcs:brief:${cible}:${p.jour}` });
+    } else await informer({ agent: "analyste", equipe: "marketing", societe: projet === "lpcs" ? "lpcs" : "daedalus", texte: `${tete}\n${whatsapp}\n(Le détail dans DAEDALUS › Projets › ${PROJETS[projet].nom} › Analyste)`, cle: `analyste:${projet}:${a.sorte}:${cible}` });
   }
   console.log(`Analyse enregistrée : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s))${agenda ? `, agenda de ${agenda.length} post(s) appliqué` : ""}${semaine ? `, ${consignes.length} consigne(s) aux agents` : ""}${whatsapp ? ", WhatsApp envoyé" : ""}.`);
 }
@@ -1086,16 +1259,15 @@ async function decouvrir() {
   console.log(`Découverte ${projet} : ${candidats.length} comptes lus, ${usd.toFixed(4)} $.`);
 }
 
-/** Dimanche 17 h (minuterie du serveur) : demande à Hippolyte les captures de rétention TikTok de la semaine, et ouvre
- *  3 h pendant lesquelles une image légendée du nom du compte (« lpcs ») leur est rangée (fonction qg). */
+/** Le matin de l'analyse : demande (facultative) les captures de rétention TikTok, et ouvre la fenêtre pendant laquelle une
+ *  image légendée du nom du compte (« lpcs ») leur est rangée (fonction qg). */
 async function rappelRetention() {
-  const fin = new Date(Date.now() + 3.5 * 3600e3).toISOString();
+  const fin = new Date(Date.now() + 5 * 3600e3).toISOString();
   await poserEtat("retention_attente", { depuis: new Date().toISOString(), jusqu_a: fin });
   await informer({
     agent: "analyste", societe: "lpcs", cle: `retention-rappel-${aujourdhui()}`,
-    texte: "📉 Captures de rétention TikTok (2 min) pour le bilan d'Iris de 20 h.\n"
-      + "Dans TikTok : ouvre chaque vidéo de la semaine → ••• → Statistiques → fais une capture de la courbe de rétention (« Rétention des spectateurs », avec le % regardé en entier).\n"
-      + "Envoie-les ici avec la légende « lpcs » (tu peux ajouter le sujet : « lpcs Villepin »). Jusqu'à 20 h 30.",
+    texte: "📉 Iris analyse tes comptes à 14 h. Si tu as 2 min, envoie-lui la courbe de rétention de tes derniers TikTok : elle verra à quelle seconde les gens partent.\n"
+      + "TikTok : ouvre la vidéo → ••• → Statistiques → capture de « Rétention des spectateurs ». Légende : « lpcs » + le sujet (« lpcs Villepin »).\nSinon, ne fais rien : l'analyse se fait quand même.",
   });
   console.log("Rappel envoyé, fenêtre jusqu'à", fin);
 }
@@ -1147,9 +1319,13 @@ async function main() {
     const repos = projet === "lpcs" && !x && (plan.posts ?? []).some((p: any) => p.jour === jourVoulu);
     if (ARG("--json") && repos) return console.log(JSON.stringify({ repos: true }));
     if (ARG("--json")) { if (x || regles.length) console.log(JSON.stringify({ ...(x ?? { sans_entree: true }), ...(regles.length ? { consignes_agents: regles } : {}) })); return; }
-    if (x) console.log(`L'agenda de la semaine (bilan d'Iris du dimanche, d'après nos chiffres et ceux des concurrents) prévoit pour aujourd'hui : SUJET « ${x.sujet} » — ${x.quoi}${x.pourquoi ? ` (pourquoi : ${x.pourquoi})` : ""}. Suis-le, sauf s'il a déjà été traité un jour précédent (alors prends le plus proche dans le même esprit et dis-le dans le journal).`);
+    if (x) console.log(`Le plan d'Iris (d'après nos chiffres et ceux des concurrents) prévoit pour aujourd'hui : SUJET « ${x.sujet} » — ${x.quoi}${x.pourquoi ? ` (pourquoi : ${x.pourquoi})` : ""}. Suis-le, sauf s'il a déjà été traité un jour précédent (alors prends le plus proche dans le même esprit et dis-le dans le journal).`);
     if (regles.length) console.log(`${x ? "\n" : ""}${texteConsignes(regles)}`);
     return;
+  }
+  if (ARG("--faits")) {
+    const i = process.argv.indexOf("--faits");
+    return console.log(await faitsPour(process.argv[i + 1] ?? "", process.argv.slice(i + 2).join(" ")));
   }
   if (ARG("--consignes-agents")) {
     // 23/12 : pour Edgar (et tout agent) : les règles de la semaine posées par le bilan d'Iris (vide = aucune).

@@ -53,7 +53,7 @@ async function rattacherPublications(): Promise<number> {
       if (deja.some(x => x.plateforme === plateforme)) continue;
       const candidats = (posts ?? []).filter((x: any) => x.plateforme === plateforme && !pris.has(`${x.plateforme}:${x.post_id}`)
         && Math.abs(Date.parse(x.publie_le) - t) <= 4 * H
-        && (plateforme === "tiktok" || (c.format === "reel" ? video(x.format) : !video(x.format))))
+        && (plateforme === "tiktok" || (video(c.format) ? video(x.format) : !video(x.format))))
         .sort((a: any, b: any) => Math.abs(Date.parse(a.publie_le) - t) - Math.abs(Date.parse(b.publie_le) - t));
       const x = candidats[0];
       if (!x) continue;
@@ -161,7 +161,7 @@ async function planifier() {
   if (paris.getDay() === 1 && paris.getHours() >= 6) {
     const { data: plan } = await supabase.from("qg_etat").select("valeur").eq("cle", "agenda_iris_lpcs").maybeSingle();
     const lundi = paris.toLocaleDateString("sv-SE");
-    if (!((plan?.valeur as any)?.du >= lundi)) await reviser().catch(e => console.log(`Révision : ${(e as Error).message}`));
+    if (!((plan?.valeur as any)?.au >= lundi)) await reviser().catch(e => console.log(`Révision : ${(e as Error).message}`));
   }
   const publies = await rattacherPublications();
   const ouverts = await ouvrirCreneaux();
@@ -184,9 +184,8 @@ async function planifier() {
     }
     // « video » (21/12/2026) : fabriquée la nuit par le serveur (lpcs-lancer.sh, d'après l'agenda d'Iris) et envoyée sur WhatsApp
     // à 9 h 10. Rien à produire ici, et pas d'alerte « pas prête » : seul le rattachement de la publication (plus haut) la suit.
-    if (l.format === "video") continue;
-    // « carrousel » (23/12/2026) : préparé la veille à 21 h 30 par ~/lpcs/carrousels/carrousel.py (sujet d'Iris → texte d'Edgar →
-    // design ChatGPT), qui dépose la demande à l'heure du créneau. Aucune tâche à Rose ici ; l'alerte « manqué » reste.
+    // « carrousel » (26/12/2026) : fait à la main par Hippolyte d'après le brief d'Iris. Rien à produire, donc jamais d'alerte « pas prêt ».
+    if (l.format === "video" || (l.format === "carrousel" && process.env.ANCIEN_CARROUSEL !== "1")) continue;
     if (reste < -30 * 60e3) {
       if (["prevu", "rappel", "en_production"].includes(l.statut)) {
         await supabase.from("agenda_posts").update({ statut: "manque", note: "rien de prêt à l'heure", maj_le: maj }).eq("creneau", l.creneau);
