@@ -228,7 +228,9 @@ export function noterSujet(sujet: string, refs: string[], vivier: any, gens: Per
   const surLeSujet = ps.filter(p => p.personnes.some(n => qui.includes(n)) || p.themes.some(t => quoi.includes(t)) || [...mots(p.accroche)].some(x => m.has(x)));
   const dehors = surLeSujet.filter(p => p.origine !== "nous");
   const comptes = new Set(dehors.map(p => cleCompte(p.compte))).size, nous = surLeSujet.some(p => p.origine === "nous");
-  const potentiel: Potentiel | null = (dehors.length >= 3 && comptes >= 2) || (nous && comptes >= 2) ? "fort"
+  // « Fort » : si le sujet nomme quelqu’un, au moins 2 percées doivent parler de cette personne (un thème commun ne suffit pas).
+  const directes = qui.length ? dehors.filter(p => p.personnes.some(n => qui.includes(n))) : dehors;
+  const potentiel: Potentiel | null = directes.length >= 2 && ((dehors.length >= 3 && comptes >= 2) || (nous && comptes >= 2)) ? "fort"
     : comptes >= 2 || nous || (dehors.length >= 1 && ps.length >= 2) ? "moyen" : dehors.length ? "pari" : null;
   const top = [...surLeSujet].sort((a, b) => b.x - a.x);
   return {
