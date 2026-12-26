@@ -3,6 +3,7 @@ import { supabase } from "../config/supabase.js";
 import { igGet, instagram } from "./instagram.js";
 import { lireCompte, type CompteLu } from "./social/lecteurs.js";
 import { chercherTikTok, enFrancais } from "./social/chasse.js";
+import { aRegarder, bilanRecettes } from "./iris-recettes.js";
 
 /**
  * Iris 4 (26/12/2026, demande d'Hippolyte) : « des sujets éprouvés par la concurrence, on prend ceux qui marchent ».
@@ -212,7 +213,11 @@ export async function construireVivier(gens: Personne[], nous: any[]) {
   const personnes = tri(gens.map(g => [g.nom, bilan(autres.filter(t => t.personnes.includes(g.nom)))]));
   const themes = tri(Object.keys(THEMES).map(k => [k, bilan(autres.filter(t => t.themes.includes(k)))]));
   await poser("iris_recherche_lpcs", { ...recherche, chauds: Object.keys(personnes).slice(0, 4) });
-  const vivier = { le: new Date().toISOString(), posts_juges: autres.length, comptes_lus: new Set(autres.map(t => cleCompte(t.compte))).size, percees: retenues, personnes, themes };
+  // Les recettes : la même construction refaite sur plusieurs personnalités. Leurs meilleurs posts restent toujours citables.
+  const recettes = bilanRecettes(autres, t => t.x >= PERCEE && assez(t), norme, cleCompte);
+  const cites = new Set(retenues.map(t => t.ref));
+  for (const ref of recettes.flatMap(r => r.meilleures)) if (!cites.has(ref)) { cites.add(ref); retenues.push(tous.find(t => t.ref === ref)!); }
+  const vivier = { le: new Date().toISOString(), posts_juges: autres.length, comptes_lus: new Set(autres.map(t => cleCompte(t.compte))).size, percees: retenues, personnes, themes, recettes };
   await poser("iris_vivier_lpcs", vivier);
   return vivier;
 }
@@ -236,13 +241,20 @@ export function noterSujet(sujet: string, refs: string[], vivier: any, gens: Per
   return {
     potentiel, inconnues, hors_sujet: ps.filter(p => !surLeSujet.includes(p)).map(p => p.ref),
     preuves: top.slice(0, 5).map(({ ref, compte, reseau, famille, url, x, mesure, valeur, base, accroche }) => ({ ref, compte, reseau, famille, url, x, mesure, valeur, base, accroche })),
-    resume: top.length ? `${top.length} percée(s), ${comptes} compte(s) concurrent(s)${nous ? " et nous" : ""} ; la plus forte : ×${String(top[0].x).replace(".", ",")} (${top[0].compte})` : "aucune preuve",
+    resume: top.length ? resumer(surLeSujet, comptes, nous) : "aucune preuve",
   };
 }
 
 /* ─────────────── Le bulletin d'Iris : annoncé / constaté ─────────────── */
 
 /** `x72(post)` = résultat à 72 h face à notre normale, ou null s'il est trop tôt. */
+/** « 5 posts sur ce sujet ont percé chez 2 comptes ; le plus vu : 925 300 vues (@games_leaks) » */
+function resumer(l: Preuve[], comptes: number, nous: boolean): string {
+  const m = [...l].sort((a, b) => (b.mesure === "vues" ? b.valeur : 0) - (a.mesure === "vues" ? a.valeur : 0))[0];
+  const chez = comptes ? `chez ${comptes} compte${comptes > 1 ? "s" : ""}${nous ? " et chez nous" : ""}` : "chez nous";
+  return `${l.length} post${l.length > 1 ? "s" : ""} sur ce sujet ${l.length > 1 ? "ont" : "a"} percé ${chez} ; le plus ${m.mesure === "vues" ? "vu" : "aimé"} : ${m.valeur.toLocaleString("fr-FR")} ${m.mesure === "vues" ? "vues" : "j'aime"} (${m.compte})`;
+}
+
 export async function pronostics(nous: any[], gens: Personne[], x72: (p: any) => number | null) {
   const h = ((await etat("iris_sujets_historique")).sujets ?? []) as any[];
   const suivis = h.filter(s => Date.parse(s.jour) < Date.now()).slice(-40).map(s => {
@@ -252,7 +264,7 @@ export async function pronostics(nous: any[], gens: Personne[], x72: (p: any) =>
       if (Math.abs(ecart) > 2.5 * JOUR || familleDe(p.plateforme, p.format, p.duree_s) !== s.format) return false;
       return qui.length ? personnesDans(p.legende, gens).some(n => qui.includes(n)) : [...mots(p.legende ?? "")].some(x => m.has(x));
     }).map(p => ({ reseau: p.plateforme, url: p.url, vues: p.dernier?.vues ?? null, x_normale_72h: x72(p) }));
-    return { jour: s.jour, sujet: s.sujet, format: s.format, potentiel: s.potentiel, poste: posts.length > 0, posts };
+    return { jour: s.jour, sujet: s.sujet, format: s.format, recette: s.recette, potentiel: s.potentiel, poste: posts.length > 0, posts };
   });
   const parPotentiel = Object.fromEntries(["fort", "moyen", "pari"].map(k => {
     const v = suivis.filter(s => s.potentiel === k).flatMap(s => s.posts.map(p => p.x_normale_72h)).filter((x): x is number => x != null);
@@ -264,7 +276,7 @@ export async function noterHistorique(posts: any[], cycle: string) {
   const h = ((await etat("iris_sujets_historique")).sujets ?? []) as any[];
   const jours = new Set(posts.map(p => p.jour));
   const garde = h.filter(s => !(jours.has(s.jour) || s.jour > (posts[posts.length - 1]?.jour ?? "")));   // une réserve remplacée n'a jamais été annoncée
-  await poser("iris_sujets_historique", { sujets: [...garde, ...posts.map(p => ({ jour: p.jour, sujet: p.sujet, format: p.format, potentiel: p.potentiel, cycle }))].slice(-200) });
+  await poser("iris_sujets_historique", { sujets: [...garde, ...posts.map(p => ({ jour: p.jour, sujet: p.sujet, format: p.format, recette: p.remake?.recette, potentiel: p.potentiel, cycle }))].slice(-200) });
 }
 
 /* ─────────────── Les images à regarder ─────────────── */
@@ -272,16 +284,20 @@ export async function noterHistorique(posts: any[], cycle: string) {
 /** Les visuels de nos derniers posts et des meilleurs carrousels concurrents (API officielle, gratuite). */
 export async function visuels(vivier: any, nous: any[]) {
   const ig = await instagram();
-  const lots: { nom: string; titre: string; url: string | null; images: string[]; video: string | null }[] = [];
+  const lots: { nom: string; titre: string; url: string | null; images: string[]; video: string | null; ref?: string; page?: string }[] = [];
+  const refParUrl = new Map<string, string>((vivier.percees ?? []).filter((p: Preuve) => p.url).map((p: Preuve) => [p.url!, p.ref]));
   const champs = "permalink,media_type,media_url,thumbnail_url,caption,timestamp,children{media_url,media_type}";
   const lot = (m: any, nom: string, titre: string) => ({
-    nom, titre, url: m.permalink, images: m.media_type === "CAROUSEL_ALBUM" ? (m.children?.data ?? []).filter((c: any) => c.media_type !== "VIDEO" && c.media_url).slice(0, 10).map((c: any) => c.media_url) : [m.thumbnail_url].filter(Boolean),
+    nom, titre, url: m.permalink, ref: refParUrl.get(m.permalink), images: m.media_type === "CAROUSEL_ALBUM" ? (m.children?.data ?? []).filter((c: any) => c.media_type !== "VIDEO" && c.media_url).slice(0, 10).map((c: any) => c.media_url) : [m.thumbnail_url].filter(Boolean),
     video: m.media_type === "VIDEO" ? m.media_url ?? null : null,
   });
   if (ig) {
-    const r: any = await igGet(`${ig.compte}/media`, { fields: champs, limit: "12" }).catch(() => null);
+    const r: any = await igGet(`${ig.compte}/media`, { fields: champs, limit: "40" }).catch(() => null);
     const recents = (r?.data ?? []).filter((m: any) => Date.now() - Date.parse(m.timestamp) < 10 * JOUR).slice(0, 6);
     recents.forEach((m: any, i: number) => lots.push(lot(m, `nous-${i + 1}`, `NOUS · ${String(m.timestamp).slice(0, 10)} · ${String(m.caption ?? "").slice(0, 80)}`)));
+    // Nos posts qui ont percé, même plus anciens : des modèles aussi.
+    const gagnants = (r?.data ?? []).filter((m: any) => !recents.includes(m) && refParUrl.has(m.permalink)).slice(0, 2);
+    gagnants.forEach((m: any, i: number) => lots.push(lot(m, `nous-succes-${i + 1}`, `NOTRE SUCCÈS · ${refParUrl.get(m.permalink)} · ${String(m.caption ?? "").slice(0, 80)}`)));
     const vus = new Set<string>(); let n = 0;
     for (const p of (vivier.percees ?? []) as Preuve[]) {
       if (n >= 5) break;
@@ -293,6 +309,8 @@ export async function visuels(vivier: any, nous: any[]) {
       n++; lots.push(lot(m, `concurrent-${n}`, `${p.compte} · ×${p.x} · ${p.ref} · ${p.accroche.slice(0, 80)}`));
     }
   }
+  // 26/12 : les vidéos qui percent, ouvertes image par image avec leurs paroles (lues sur la page publique, rien n'est gardé).
+  aRegarder(vivier).forEach((p, i) => lots.push({ nom: `modele-${i + 1}`, titre: `${p.compte} · ${p.valeur} ${p.mesure} · ×${p.x} · ${p.ref} · ${p.accroche.slice(0, 80)}`, url: p.url, ref: p.ref, images: p.miniature ? [p.miniature] : [], video: null, page: p.url! }));
   const mur = (l: any[]) => l.filter(x => x.miniature).slice(0, 12).map(x => x.miniature as string);
   lots.push({ nom: "mur-nous", titre: "NOS DERNIÈRES COUVERTURES", url: null, images: mur(nous), video: null });
   lots.push({ nom: "mur-concurrents", titre: "LES COUVERTURES QUI PERCENT AILLEURS", url: null, images: mur((vivier.percees ?? []).filter((p: Preuve) => p.origine !== "nous")), video: null });

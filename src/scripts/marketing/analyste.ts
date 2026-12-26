@@ -7,6 +7,7 @@ import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib
 import { chercherTikTok } from "../../lib/social/chasse.js";
 import { ouvrirCreneaux, parisVersIso } from "../../lib/agenda.js";
 import { construireVivier, familleDe, lireVivier, noterHistorique, noterSujet, personnesDans, pronostics, releverInstagram, releverTikTok, visuels } from "../../lib/iris-sujets.js";
+import { RECETTES } from "../../lib/iris-recettes.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 
@@ -431,8 +432,8 @@ const CONSIGNE: Record<string, string> = {
   semaine: "ANALYSE DES 3 JOURS (partie L de ta consigne, règles du 26/12) : 1) nos posts, chiffres ET design (regarde les planches d'images du dossier) ; 2) les sujets ÉPROUVÉS chez les concurrents (sujets_eprouves : chaque preuve a une « ref ») ; 3) les 6 prochains posts : 3 fermes + 3 en réserve, carrousel ou vidéo selon ce que le sujet demande, chacun avec ses preuves ; 4) le brief slide par slide de chaque carrousel ferme",
 };
 
-async function confier(projet: Projet, sorte: "post" | "concurrents" | "semaine", cible: string, quoi: string, agent = IRIS) {
-  if (await noteExiste(projet, sorte, cible) || await tacheOuverte(projet, sorte, cible)) return false;
+async function confier(projet: Projet, sorte: "post" | "concurrents" | "semaine", cible: string, quoi: string, agent = IRIS, refaire = false) {
+  if ((!refaire && await noteExiste(projet, sorte, cible)) || await tacheOuverte(projet, sorte, cible)) return false;
   const fichier = `~/lpcs/iris/analyste-${projet}-${sorte}.json`;
   const consigne = `ANALYSTE (partie L de ta consigne : « consigne iris tache L ») — projet « ${PROJETS[projet].nom} », ${CONSIGNE[sorte]}${quoi ? ` : ${quoi}` : ""}. Dossier pré-calculé : \`npx tsx src/scripts/marketing/analyste.ts --dossier --projet ${projet} --sorte ${sorte} --cible ${cible} --sortie ${fichier}\`. Écris ton analyse au format de la partie L dans ~/lpcs/iris/analyse-${projet}-${sorte}.json puis \`npx tsx src/scripts/marketing/analyste.ts --enregistrer ~/lpcs/iris/analyse-${projet}-${sorte}.json\`. Hippolyte ne veut PAS de données brutes : des verdicts et des recommandations, chacune prouvée par un chiffre du dossier.`;
   const { error } = await supabase.from("qg_taches").insert({ agent, societe: "lpcs", consigne, donnee_par: "analyste", parametres: { origine: "analyste", projet, sorte, cible, ...(agent !== IRIS ? { secours: true } : {}) } });
@@ -855,9 +856,12 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
         posts_juges: vivier.posts_juges, comptes_lus: vivier.comptes_lus, personnes: vivier.personnes, themes: vivier.themes,
         percees: vivier.percees.map(({ miniature: _m, base: b, ...p }) => ({ ...p, base: b })),
       };
+      base.recettes = { lecture: "Les constructions qui reviennent chez ceux qui percent, avec leur vrai bilan sur 21 jours (posts essayés, percées, comptes). Chaque post du plan reprend UNE recette (« remake.recette ») et UN post modèle que tu as regardé (« remake.modele »).", liste: vivier.recettes, proposees: (await etat<any>("iris_recettes_lpcs")).proposees ?? [] };
       const v72 = Object.fromEntries(["tiktok", "instagram"].map(r => [r, mediane(nousBruts.filter(p => p.plateforme === r).map(p => aLAge(p.serie ?? [], 72)))]));
       base.mes_pronostics = await pronostics(nousBruts, gens, p => { const v = aLAge(p.serie ?? [], 72), n = v72[p.plateforme]; return v && n ? arrondi(v / n, 2) : null; });
       base.planches = await fairePlanches(vivier, nousBruts).catch(e => { console.error(`planches : ${(e as Error).message}`); return []; });
+      // Ce qui a vraiment été ouvert : un modèle jamais regardé est refusé à l'enregistrement.
+      await poserEtat("iris_regardes_lpcs", { le: new Date().toISOString(), fichiers: Object.fromEntries((base.planches as any[]).filter(p => p.ref).map(p => [p.ref, { fichier: p.fichier, vues: p.vues }])) });
     }
     // Captures de la rétention TikTok envoyées par Hippolyte sur WhatsApp le dimanche (16/12) : la courbe « qui décroche à
     // quelle seconde », que l'API ne donne pas. Seulement celles reçues depuis la dernière analyse.
@@ -959,7 +963,7 @@ async function fairePlanches(vivier: any, nous: any[]) {
   const dos = `${process.env.HOME}/lpcs/iris/planches`;
   mkdirSync(dos, { recursive: true });
   writeFileSync(`${dos}/lots.json`, JSON.stringify(await visuels(vivier, nous)));
-  return JSON.parse(execFileSync(py, [script, `${dos}/lots.json`, dos], { encoding: "utf8", timeout: 240_000, maxBuffer: 4e6 }));
+  return JSON.parse(execFileSync(py, [script, `${dos}/lots.json`, dos], { encoding: "utf8", timeout: 420_000, maxBuffer: 4e6 }));
 }
 
 /** Le texte à coller tel quel dans ChatGPT (Hippolyte fait ses carrousels lui-même). */
@@ -967,7 +971,8 @@ function promptCarrousel(p: any): string {
   const j = new Date(`${p.jour}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   return [`🖼️ BRIEF À COLLER DANS CHATGPT · carrousel du ${j}`, "", `Fais-moi un carrousel de ${p.brief.slides.length} slides (1080 × 1350) dans notre DA habituelle, sur : ${p.sujet}.`,
     `Accroche de la slide 1 : « ${p.accroche} »`, "", ...p.brief.slides.map((s: any, i: number) => `Slide ${i + 1} — ${s.titre}${s.texte ? `\nTexte : ${s.texte}` : ""}${s.visuel ? `\nVisuel : ${s.visuel}` : ""}`),
-    "", `Design : ${p.brief.design}`, "N'ajoute aucun chiffre ni aucun fait : seulement ce qui est écrit ici. Ne retouche pas le visage des personnes."].join("\n");
+    ...(p.remake ? ["", `Construction à reprendre (elle a déjà marché, ${p.remake.source.valeur.toLocaleString("fr-FR")} ${p.remake.source.mesure} chez ${p.remake.source.compte}) : ${p.remake.on_garde}`, `Ce qui doit être à nous : ${p.remake.on_change}`] : []),
+    "", `Design : ${p.brief.design}`, "N'ajoute aucun chiffre ni aucun fait : seulement ce qui est écrit ici. Ne retouche pas le visage des personnes. Ne copie ni image, ni phrase, ni logo d'un autre compte."].join("\n");
 }
 
 /** Le recul d'Iris sur ce qu'on publie : design noté sur les images, répétitions, angles morts, une décision. */
@@ -990,12 +995,37 @@ function messagePlan(plan: any[], recos: any[], recul: any, verdicts: Record<str
   const f = (x: string) => x === "carrousel" ? "🖼️ Carrousel" : "🎬 Vidéo (faite par le serveur)";
   const un = (a: string) => recos.find(r => r.action === a)?.quoi;
   return ["🧠 *Iris · tes 3 prochains posts*", "",
-    ...plan.filter(p => p.ferme).flatMap((p, i) => [`*${i + 1}. ${j(p.jour)} · ${p.heure}* · ${f(p.format)}`, p.sujet, `Accroche : « ${p.accroche} »`, `${PASTILLE[p.potentiel]} : ${p.preuve_resume}`, ""]),
+    ...plan.filter(p => p.ferme).flatMap((p, i) => [`*${i + 1}. ${j(p.jour)} · ${p.heure}* · ${f(p.format)}`, p.sujet, `Accroche : « ${p.accroche} »`, ...(p.remake ? [`Inspiré de ${p.remake.source.compte === "nous" ? "notre post" : p.remake.source.compte} (${p.remake.source.valeur.toLocaleString("fr-FR")} ${p.remake.source.mesure}) : ${p.remake.recette_nom}`, p.remake.source.url] : []), `${PASTILLE[p.potentiel]} : ${p.preuve_resume}`, ""]),
     `*En réserve* : ${plan.filter(p => !p.ferme).map(p => `${p.sujet} (${p.format === "carrousel" ? "carrousel" : "vidéo"}, ${p.potentiel})`).join(" · ")}`, "",
     ...Object.entries(verdicts).map(([r, v]) => `${r === "tiktok" ? "TikTok" : "Instagram"} : ${v.verdict}. ${couper(v.resume, 160)}`),
     un("continuer") && `✅ On continue : ${couper(un("continuer"), 180)}`, un("arreter") && `⛔ On arrête : ${couper(un("arreter"), 180)}`,
     recul && `🎨 Design : ${recul.decision}`,
     "", "Le détail et les preuves : DAEDALUS › LPCS › Analyse. Les briefs des carrousels suivent."].filter(x => x !== undefined && x !== false && x !== null).join("\n");
+}
+
+/** « Le post d'origine → notre version » : un modèle réel, regardé, démonté, et ce qu'on en garde et change. */
+function verifierRemake(p: any, vivier: any, regardes: Record<string, any>) {
+  const r = p.remake ?? {}, ou = `${p.jour} « ${p.sujet} » : remake`;
+  const m = (vivier.percees ?? []).find((x: any) => x.ref === String(r.modele ?? ""));
+  if (!m) throw new Error(`${ou}.modele : la « ref » d'un post de sujets_eprouves.percees (le post qu'on se réapproprie)`);
+  if (!regardes[m.ref]) throw new Error(`${ou}.modele ${m.ref} : tu ne l'as pas regardé. Prends un modèle présent dans « planches » : ${Object.keys(regardes).join(", ")}`);
+  const rec = RECETTES.find(x => x.id === r.recette);
+  if (!rec || rec.format !== p.format) throw new Error(`${ou}.recette : ${RECETTES.filter(x => x.format === p.format).map(x => x.id).join(" | ")} pour un post « ${p.format} »`);
+  if (rec.type && !norme(p.sujet).trim().startsWith(rec.type)) throw new Error(`${ou} : la recette « ${rec.id} » demande un sujet « ${rec.type} : … »`);
+  const t = (k: string, n: number) => { const v = couper(String(r[k] ?? "").trim(), n); if (v.length < 20) throw new Error(`${ou}.${k} : obligatoire, précis (${k === "mecanique" ? "accroche, déroulé, objet visuel vus sur la planche" : k === "on_garde" ? "ce qu'on reprend de sa construction" : "ce qui devient à nous : DA, faits, ton neutre"})`); return v; };
+  return { modele: m.ref, recette: rec.id, recette_nom: rec.nom, deroule: rec.deroule, visuel: rec.visuel, mecanique: t("mecanique", 450), on_garde: t("on_garde", 300), on_change: t("on_change", 300),
+    source: { compte: m.compte, reseau: m.reseau, url: m.url, valeur: m.valeur, mesure: m.mesure === "likes" ? "j'aime" : "vues", x: m.x, accroche: m.accroche } };
+}
+
+/** La planche du post d'origine, gardée pour DAEDALUS (les liens des réseaux expirent en quelques heures). */
+async function garderModeles(posts: any[]) {
+  const vus = (await etat<any>("iris_regardes_lpcs")).fichiers ?? {};
+  for (const ref of new Set<string>(posts.map(p => p.remake?.modele).filter(Boolean))) {
+    const f = vus[ref]?.fichier; if (!f || !existsSync(f)) continue;
+    const chemin = `iris/modeles/${ref}.jpg`, { error } = await supabase.storage.from("publications").upload(chemin, readFileSync(f), { contentType: "image/jpeg", upsert: true });
+    if (error) { console.error(`planche ${ref} : ${error.message}`); continue; }
+    for (const p of posts) if (p.remake?.modele === ref) p.remake.planche = supabase.storage.from("publications").getPublicUrl(chemin).data.publicUrl;
+  }
 }
 
 /** Le plan écrit par Iris : vérifié (preuves, dosage, faisabilité, neutralité, chiffres), puis appliqué. */
@@ -1009,7 +1039,7 @@ async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
     sujet: couper(String(x.sujet ?? "").trim(), 200), quoi: couper(String(x.quoi ?? "").trim(), 600), pourquoi: couper(String(x.pourquoi ?? "").trim(), 300),
     pilier: x.pilier ? String(x.pilier) : undefined, test: x.test === true ? true : undefined,
     accroche: couper(String(x.accroche ?? "").trim(), 140), pourquoi_ce_format: couper(String(x.pourquoi_ce_format ?? "").trim(), 300),
-    refs: (Array.isArray(x.preuves) ? x.preuves : []).map((r: any) => String(r?.ref ?? r)), brief: x.brief,
+    refs: (Array.isArray(x.preuves) ? x.preuves : []).map((r: any) => String(r?.ref ?? r)), brief: x.brief, remake: x.remake,
   })).sort((a, b) => (a.jour + a.heure).localeCompare(b.jour + b.heure));
   const formats = projet === "lpcs" ? ["video", "carrousel"] : PROJETS[projet].formats;
   const faux = posts.find(p => !/^\d{4}-\d{2}-\d{2}$/.test(p.jour) || p.jour < du || p.jour > au || !/^\d{2}:\d{2}$/.test(p.heure) || !formats.includes(p.format) || !p.plateformes.length || !p.sujet || !p.quoi);
@@ -1020,7 +1050,7 @@ async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
     const nb = (l: any[], x: string) => l.filter(p => p.format === x).length, fermes = posts.filter(p => p.ferme);
     if (!nb(fermes, "carrousel") || !nb(fermes, "video") || nb(posts, "carrousel") < 2 || nb(posts, "video") < 2) throw new Error(`dosage refusé : au moins 1 carrousel et 1 vidéo dans les 3 fermes, au moins 2 de chaque sur les 6 (ici ${nb(posts, "carrousel")} carrousel(s), ${nb(posts, "video")} vidéo(s))`);
     // Les preuves : elles doivent exister dans le vivier du dossier ; le potentiel est calculé ici.
-    const vivier = await lireVivier(), gens = await gensLpcs();
+    const vivier = await lireVivier(), gens = await gensLpcs(), regardes = (await etat<any>("iris_regardes_lpcs")).fichiers ?? {};
     if (!vivier.percees?.length) throw new Error("vivier de sujets absent : relance --dossier d'abord");
     for (const p of posts) {
       const n = noterSujet(p.sujet, p.refs, vivier, gens);
@@ -1031,6 +1061,8 @@ async function verifierAgenda(projet: Projet, brut: unknown): Promise<any[]> {
       if (p.pourquoi_ce_format.length < 20) throw new Error(`${p.jour} : « pourquoi_ce_format » obligatoire (carrousel ou vidéo : la raison chiffrée)`);
       if (p.format === "video" && !/^(le vote|portrait|programme|duel)\b/.test(norme(p.sujet).trim())) throw new Error(`${p.jour} : le sujet d'une vidéo commence par « Le vote : », « Portrait : », « Programme : » ou « Duel : »`);
     }
+    for (const p of posts) p.remake = verifierRemake(p, vivier, regardes);
+    if (new Set(posts.filter(p => p.ferme).map(p => p.remake.recette)).size < 2) throw new Error("les 3 posts fermes reprennent tous la même recette : varie-les");
     if (posts.filter(p => p.ferme && p.potentiel === "pari").length > 1 || posts.filter(p => p.potentiel === "pari").length > 2) throw new Error(`trop de paris (1 au plus dans les fermes, 2 sur les 6) : ${posts.filter(p => p.potentiel === "pari").map(p => `${p.jour} ${p.preuve_resume}`).join(" ; ")}`);
     const f = await faisabiliteLpcs();
     for (const p of posts) {
@@ -1157,6 +1189,14 @@ async function enregistrer(fichier: string) {
     if (!nosSucces.length) throw new Error("« nos_succes » obligatoire : ce que nos meilleurs posts des 4 dernières semaines ont en commun (nos_meilleurs_4_semaines), AVANT les concurrents");
   }
   const agenda = semaine ? await verifierAgenda(projet, a.agenda) : null;
+  if (semaine && projet === "lpcs") {
+    // Aucun code de travail (« p-a43b0b7 ») dans ce qu'Hippolyte lit : remplacé par le compte.
+    const comptes = new Map<string, string>(((await lireVivier()).percees ?? []).map((p: any) => [p.ref, p.compte === "nous" ? "notre post" : p.compte]));
+    const clair = (x: any): any => typeof x === "string" ? x.replace(/\bp-[0-9a-f]{7}\b/g, r => comptes.get(r) ?? "un post") : Array.isArray(x) ? x.map(clair) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, clair(v)])) : x;
+    for (const k of ["titre", "resume", "recul", "points", "concurrents", "nos_succes"]) if (a[k]) a[k] = clair(a[k]);
+    for (const l of [recos, suivi, consignes]) l.forEach((r: any) => Object.assign(r, Object.fromEntries(Object.entries(r).filter(([k]) => k !== "id").map(([k, v]) => [k, clair(v)]))));
+    for (const p of agenda!) for (const k of ["quoi", "pourquoi", "pourquoi_ce_format"]) p[k] = clair(p[k]);
+  }
   const recul = semaine && projet === "lpcs" ? await verifierRecul(a.recul) : null;
   const suivre = semaine && projet === "lpcs" ? (Array.isArray(a.suivre) ? a.suivre : []).map((x: any) => pseudoPropre(x?.pseudo ?? x)).filter(Boolean).slice(0, 2) : [];
   let whatsapp = String(a.whatsapp ?? "").trim();
@@ -1166,6 +1206,15 @@ async function enregistrer(fichier: string) {
     // 23/12 : contrôle à blanc (Iris peut corriger AVANT d'enregistrer ; rien n'est écrit ni envoyé).
     console.log(`Analyse valable : ${projet} · ${a.sorte} · ${cible} (${recos.length} recommandation(s)${agenda ? `, agenda de ${agenda.length} post(s)` : ""}${semaine ? `, ${consignes.length} consigne(s) aux agents` : ""}). Rien n'est enregistré (--verifier).${semaine && projet === "lpcs" ? `\nPotentiel calculé : ${agenda!.map(p => `${p.jour} ${p.potentiel} (${p.preuve_resume})`).join(" | ")}` : ""}`);
     return;
+  }
+  if (agenda && projet === "lpcs") await garderModeles(agenda);
+  // Une recette neuve, vue chez au moins 2 posts : proposée à Hippolyte, construite seulement s'il le veut.
+  if (semaine && projet === "lpcs" && Array.isArray(a.recettes_proposees) && a.recettes_proposees.length) {
+    const connus = new Map<string, any>(((await lireVivier()).percees ?? []).map((p: any) => [p.ref, p]));
+    const neuves = a.recettes_proposees.filter((r: any) => r?.nom && r?.mecanique && Array.isArray(r.modeles) && r.modeles.filter((x: any) => connus.has(String(x))).length >= 2).slice(0, 2)
+      .map((r: any) => ({ nom: couper(r.nom, 60), mecanique: couper(r.mecanique, 400), pour_nous: couper(r.pour_nous, 300), le: cible, modeles: r.modeles.map((x: any) => connus.get(String(x))).filter(Boolean).slice(0, 4).map((x: any) => ({ compte: x.compte, url: x.url, valeur: x.valeur, mesure: x.mesure })) }));
+    const deja = ((await etat<any>("iris_recettes_lpcs")).proposees ?? []).filter((r: any) => !neuves.some((n: any) => norme(n.nom) === norme(r.nom)));
+    await poserEtat("iris_recettes_lpcs", { proposees: [...neuves, ...deja].slice(0, 6) });
   }
   const { error } = await supabase.from("analyste_notes").upsert({
     projet, sorte: a.sorte, cible, titre: couper(a.titre, 160), resume: couper(a.resume, 600), verdict: a.verdict ?? null,
@@ -1294,8 +1343,8 @@ async function main() {
     return;
   }
   if (ARG("--enregistrer")) return enregistrer(VAL("--enregistrer")!);
-  // --analyser lpcs : confie l’analyse du jour tout de suite, sans attendre 14 h.
-  if (ARG("--analyser")) return console.log(await confier(VAL("--analyser") as Projet, "semaine", aujourdhui(), "") ? "Analyse confiée à Iris" : "Analyse déjà faite ou en cours");
+  // --analyser lpcs [--refaire] [--consigne "…"] : confie l’analyse du jour tout de suite (--refaire : même si elle existe déjà).
+  if (ARG("--analyser")) return console.log(await confier(VAL("--analyser") as Projet, "semaine", aujourdhui(), VAL("--consigne") ?? "", IRIS, ARG("--refaire")) ? "Analyse confiée à Iris" : "Analyse déjà faite ou en cours");
   if (ARG("--concurrents")) {
     const i = process.argv.indexOf("--concurrents");
     const [projet, plateforme, liste] = process.argv.slice(i + 1, i + 4);
