@@ -13,6 +13,10 @@ on:
       max_items:
         type: number
         default: 50
+      secours:
+        description: Analyses approfondies par DeepSeek (aucun compte Claude disponible sur le serveur)
+        type: boolean
+        default: false
 concurrency:
   group: legislative-analysis
   cancel-in-progress: false
@@ -34,13 +38,11 @@ jobs:
       - uses: ./.github/actions/setup-data-job
       # 1) Dossiers récents actifs + promulgués (fenêtre standard).
       - run: npm run automation:legislative:summaries
-      # 2) ANALYSES APPROFONDIES (Premium / Pro) : lues dans le texte officiel (texte adopté,
-      #    exposé des motifs, étude d'impact). Quelques dossiers par passage, les textes votés
-      #    d'abord, AVANT le rattrapage (qui épuise le quota gratuit du jour) ; un dossier dont le texte n'a pas changé n'est pas refait.
-      #    DeepSeek payant (26/10/2026) : le gratuit n'en sortait presque aucune (quota épuisé, JSON
-      #    cassé), et un abonné voyait le résumé court à la place. Ce workflow ne tourne qu'en
-      #    heures creuses ; 0,30 $ au plus par passage, ~0,02-0,05 $ par texte nouveau.
-      - run: npm run automation:legislative:deep -- --payant --max=6 --parallele=2 --budget=0.3
+      # 2) ANALYSES APPROFONDIES (Premium / Pro) : plus ici depuis le 28/12/2026. Le serveur les écrit avec
+      #    l'abonnement Claude d'Hippolyte (lpcs-serveur/lois/analyses.sh, minuterie lpcs-analyses-lois) ;
+      #    DeepSeek ne sert plus que de secours : ce script relance ce workflow avec « secours » si aucun compte n'est disponible.
+      - if: ${{ inputs.secours }}
+        run: npm run automation:legislative:deep -- --payant --max=6 --parallele=2 --budget=0.3
         continue-on-error: true
         timeout-minutes: 25
       # 3) Comble le RETARD : dossiers sans analyse (anciens, Sénat…), par lots, jusqu'à épuisement.

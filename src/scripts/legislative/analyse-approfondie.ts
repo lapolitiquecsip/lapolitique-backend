@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import pdf from "pdf-parse/lib/pdf-parse.js";
 import { supabase } from "../../config/supabase.js";
 import { resilientDeepSeek, DEEPSEEK_FLASH } from "../../lib/deepseek-client.js";
@@ -21,6 +23,8 @@ import { resilientDeepSeek, DEEPSEEK_FLASH } from "../../lib/deepseek-client.js"
 //   npx tsx src/scripts/legislative/analyse-approfondie.ts --max=5
 //   Campagne payante (DeepSeek), dossiers actifs depuis un an, 6 $ au plus par passage :
 //   npx tsx src/scripts/legislative/analyse-approfondie.ts --payant --depuis=365 --max=300 --parallele=5 --budget=6
+//   Sur le serveur, avec un abonnement Claude (28/12/2026, demande d'Hippolyte), sans facturation :
+//   npx tsx src/scripts/legislative/analyse-approfondie.ts --claude --max=6   # sort en code 3 si aucun compte n'est disponible
 //   Chiffrage sans appel au modèle : ajouter --mesurer
 
 const args = process.argv.slice(2);
@@ -29,6 +33,9 @@ const FORCE = args.includes("--force");
 const MAX = Number(opt("max") || 6);
 const UN_DOSSIER = opt("dossier");
 const PAYANT = args.includes("--payant");
+const CLAUDE = args.includes("--claude");           // abonnement Claude du serveur, par la commande `claude`
+const COUPE = PAYANT || CLAUDE;                     // une réponse ratée se règle en coupant l'extrait, pas en reposant la question
+const MODELE_CLAUDE = process.env.LPCS_MODELE_LOIS || "claude-sonnet-5-6";
 const DEPUIS = Number(opt("depuis") || 0);          // jours ; 0 = dossiers prioritaires seulement
 const BUDGET = Number(opt("budget") || 0);          // dollars par passage ; 0 = sans plafond
 const PARALLELE = Math.max(1, Number(opt("parallele") || 1));
@@ -208,7 +215,7 @@ const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 // Plus rien à faire dans ce passage : quota gratuit du jour ou solde payant épuisé.
 // En payant, « 402 Insufficient Balance » = solde vidé en cours de passage.
-const ARRET = /Aucun modèle gratuit disponible|Solde DeepSeek épuisé|Insufficient Balance|\b402\b/;
+const ARRET = /Comptes Claude indisponibles|Aucun modèle gratuit disponible|Solde DeepSeek épuisé|Insufficient Balance|\b402\b/;
 
 /**
  * Un appel au modèle qui doit rendre du JSON ; un JSON mal formé est redemandé.
@@ -220,10 +227,41 @@ const ARRET = /Aucun modèle gratuit disponible|Solde DeepSeek épuisé|Insuffic
 type Cout = { usd: number; entree?: number; cache?: number; sortie?: number };
 /** Tout ce qui a été facturé dans ce passage, échecs compris (le solde en témoigne). */
 let DEPENSE_TOTALE = 0;
-async function demanderJson(systeme: string, contenu: string, maxTokens: number, cout: Cout, essais = 4): Promise<any> {
+/**
+ * Un appel par l'abonnement Claude. `~/bin/claude` choisit le compte (CLAUDE_CONFIG_DIR d'abord, puis les autres
+ * si une limite est atteinte). Aucun outil : le modèle ne fait que lire et répondre. Les clés d'API sont retirées
+ * de l'environnement, sinon la commande les utiliserait et l'appel serait facturé.
+ */
+function appelClaude(systeme: string, contenu: string): Promise<string> {
+  return new Promise((ok, non) => {
+    const env = { ...process.env, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR || `${process.env.HOME}/.claude-c3` };
+    for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"]) delete env[k];
+    const p = spawn(`${process.env.HOME}/bin/claude`, ["-p", "--model", MODELE_CLAUDE, "--tools", "", "--system-prompt", systeme],
+      { env, cwd: tmpdir(), timeout: 900000 });
+    let sortie = "", erreur = "";
+    p.stdout.setEncoding("utf8").on("data", t => { sortie += t; });
+    p.stderr.setEncoding("utf8").on("data", t => { erreur += t; });
+    p.stdin.on("error", () => {});
+    p.on("error", non);
+    p.on("close", code => {
+      if (sortie.length < 600 && /hit your .*limit|usage limit|out of (extra )?usage|limit reached|can.t use your Claude|plan has ended|past due|run \/login|Invalid API key|OAuth token|not logged in|authentication_error/i.test(sortie + erreur))
+        return non(new Error(`Comptes Claude indisponibles : ${sortie.trim().slice(0, 160)}`));
+      if (code !== 0) return non(new Error(`claude a rendu ${code} : ${(erreur || sortie).trim().slice(0, 200)}`));
+      ok(sortie);
+    });
+    p.stdin.end(contenu);
+  });
+}
+
+async function demanderJson(systeme: string, contenu: string, maxTokens: number, cout: Cout, essais = CLAUDE ? 2 : 4): Promise<any> {
   let derniere: any;
   for (let essai = 1; essai <= essais; essai++) {
     try {
+      if (CLAUDE) {
+        const m = (await appelClaude(`${systeme}\n\nRéponds uniquement par l'objet JSON demandé, sans texte autour.`, contenu)).match(/\{[\s\S]*\}/);
+        if (!m) throw new Error("réponse sans JSON");
+        return JSON.parse(m[0]);
+      }
       const r = await resilientDeepSeek.createMessage({
         // En payant, plafond large : le modèle raisonne d'abord, et 25 000 tokens de
         // réflexion avaient suffi à tronquer une réponse plafonnée à 32 000.
@@ -247,8 +285,8 @@ async function demanderJson(systeme: string, contenu: string, maxTokens: number,
       if (ARRET.test(String((e as Error).message))) throw e;
       console.warn(`    ! essai ${essai}/${essais} : ${(e as Error).message}`);
       if (essai === essais) break;
-      const quota = !PAYANT && essai === 1 && !/JSON/.test(String((e as Error).message));
-      await pause(quota ? 330000 : (PAYANT ? 10000 : 30000) * essai);
+      const quota = !COUPE && essai === 1 && !/JSON/.test(String((e as Error).message));
+      await pause(quota ? 330000 : (COUPE ? 10000 : 30000) * essai);
     }
   }
   throw derniere;
@@ -344,7 +382,7 @@ async function analyser(d: { id: string; title: string; short_title: string | nu
   // 1. Les mesures, tranche d'articles par tranche : rien n'est coupé.
   // En payant, des tranches plus petites : une tranche de 45 000 caractères a produit
   // une réponse trop longue (tronquée) ; 20 000 restent sous le plafond.
-  const parts = tranches(docs.final.texte, PAYANT ? 20000 : 45000);
+  const parts = tranches(docs.final.texte, PAYANT ? 20000 : CLAUDE ? 40000 : 45000);
   const mesures: any[] = [];
   /**
    * Les mesures d'un extrait. Une réponse tronquée ne se répare pas en reposant la
@@ -355,10 +393,10 @@ async function analyser(d: { id: string; title: string; short_title: string | nu
     try {
       const r = await demanderJson(SYSTEME_MESURES,
         `LOI : ${d.title}\n\n${docs.rejet ? `SITUATION : ${docs.rejet}\n\n` : ""}EXPOSÉ DES MOTIFS (pour le contexte) :\n${expose.slice(0, 15000)}\n\nEXTRAIT ${etiquette} DU TEXTE ADOPTÉ :\n${part}`,
-        16000, cout, PAYANT ? 1 : 4);
+        16000, cout, COUPE ? 1 : 4);
       return Array.isArray(r.mesures) ? r.mesures : [];
     } catch (e: any) {
-      if (!PAYANT || ARRET.test(e.message) || profondeur >= 3 || part.length < 6000) throw e;
+      if (!COUPE || ARRET.test(e.message) || profondeur >= 3 || part.length < 6000) throw e;
       const moities = tranches(part, Math.ceil(part.length / 2));
       const morceaux = moities.length > 1 ? moities : [part.slice(0, part.length / 2), part.slice(part.length / 2)];
       console.warn(`    ↳ extrait ${etiquette} trop long : coupé en ${morceaux.length}`);
@@ -371,7 +409,7 @@ async function analyser(d: { id: string; title: string; short_title: string | nu
     const liste = await mesuresDe(part, `${k + 1}/${parts.length}`);
     mesures.push(...liste);
     console.log(`    tranche ${k + 1}/${parts.length} : ${liste.length} mesures`);
-    if (!PAYANT) await pause(15000); // quotas par minute des modèles gratuits
+    if (!COUPE) await pause(15000); // quotas par minute des modèles gratuits
   }
   // 2. La vue d'ensemble, sur le texte entier.
   const analyse = await demanderJson(SYSTEME_ANALYSE,
@@ -509,7 +547,7 @@ async function main() {
     console.log("--- Solde DeepSeek épuisé : campagne en attente d'une recharge (platform.deepseek.com/top_up). ---");
     return;
   }
-  console.log(`--- ANALYSES APPROFONDIES${PAYANT ? " (DeepSeek payant)" : ""} : ${ids.length} dossier(s) à voir, ${MAX} au plus${BUDGET ? `, ${BUDGET} $ au plus` : ""}, ${PARALLELE} en parallèle ---`);
+  console.log(`--- ANALYSES APPROFONDIES${PAYANT ? " (DeepSeek payant)" : CLAUDE ? ` (abonnement Claude, ${MODELE_CLAUDE})` : ""} : ${ids.length} dossier(s) à voir, ${MAX} au plus${BUDGET ? `, ${BUDGET} $ au plus` : ""}, ${PARALLELE} en parallèle ---`);
 
   // Plusieurs dossiers à la fois : chacun passe une à deux minutes à attendre le
   // modèle. Les plafonds (nombre, budget) sont vérifiés avant chaque dossier.
@@ -534,6 +572,7 @@ async function main() {
   if (BUDGET && depense >= BUDGET) console.log(`  Plafond du passage atteint (${BUDGET} $).`);
   const reste = Math.max(0, ids.length - suivant);
   console.log(`--- TERMINÉ : ${faits} analyse(s) écrite(s)${PAYANT ? `, ${DEPENSE_TOTALE.toFixed(3)} $ facturés (échecs compris)` : ""}, ${reste} dossier(s) restant(s) ---`);
+  if (CLAUDE && /Comptes Claude indisponibles/.test(arret)) process.exitCode = 3;   // le lanceur passe alors au secours
 }
 
-main().then(() => process.exit(0)).catch(e => { console.error(e); process.exit(1); });
+main().then(() => process.exit(process.exitCode ?? 0)).catch(e => { console.error(e); process.exit(1); });
