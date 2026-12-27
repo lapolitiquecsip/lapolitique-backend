@@ -29,4 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
+      # Soldes Treg, DeepSeek, Anthropic pour le message WhatsApp de 9 h (27/12/2026) : ici parce que cette tâche a déjà les trois clés
+      # et passe à 05:20 UTC. Lecture seule, aucun appel d'IA DeepSeek.
+      - run: npx tsx src/scripts/automation/soldes.ts
+        continue-on-error: true
+        timeout-minutes: 3
       - run: npm run automation:executif-annonces

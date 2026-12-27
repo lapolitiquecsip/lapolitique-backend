@@ -93,7 +93,7 @@ export async function transcriptionTreg(url: string): Promise<string> {
  * sur WhatsApp (demande d'Hippolyte du 02/12). `hier` = dernier relevé de la veille, pour la dépense du jour.
  */
 export async function releverSoldeTreg(): Promise<number | null> {
-  if (!tregActif()) return null;
+  if (!process.env.TREG_TOKEN) return null;   // lire le solde est gratuit : la pause des appels payants ne s'y applique pas (27/12)
   const org = process.env.TREG_ORG_ID || "119090";
   const r = await fetch(`https://treg.to/orgs/${org}/balance`, { headers: { "X-Treg-Token": process.env.TREG_TOKEN! }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
   const j: any = r?.ok ? await r.json().catch(() => null) : null;

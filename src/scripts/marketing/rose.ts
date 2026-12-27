@@ -63,6 +63,8 @@ async function rendre(projetFichier: string, dossier: string) {
 async function deposer(dossier: string) {
   const meta = JSON.parse(readFileSync(join(dossier, "meta.json"), "utf8"));
   if (!meta.titre || !meta.legende) throw new Error("meta.json : titre et legende sont obligatoires");
+  const { data: atelier } = await supabase.from("qg_etat").select("valeur").eq("cle", "ancien_atelier").maybeSingle();
+  if ((atelier?.valeur as any)?.actif !== true) throw new Error("Carrousels sur WhatsApp arrêtés (Hippolyte, 27/12/2026) : il les fait avec ChatGPT, à partir du mail d'idées de 21 h.");
   const rendu = existsSync(join(dossier, "variantes.json")) ? JSON.parse(readFileSync(join(dossier, "variantes.json"), "utf8")) : null;
   // Variantes : celles de l'atelier (--rendre), sinon les slides montées à la main (une seule couleur).
   const locales: VarianteLocale[] = meta.slides?.length

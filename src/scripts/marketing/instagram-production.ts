@@ -274,6 +274,7 @@ async function fabriquer(sujet: Sujet, couleurs: CouleurAtelier[], ref: string, 
 }
 
 async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, k: Consignes = {}, cleForcee?: string) {
+  if (!ESSAI && !(await ancienAtelierActif())) throw new Error("Carrousels sur WhatsApp arrêtés (Hippolyte, 27/12/2026) : il les fait avec ChatGPT, à partir du mail d'idées de 21 h.");
   // 4 palettes profondes de l'atelier pas encore publiées sur le compte (posts faits à la main compris).
   const usages = await couleursPubliees(NAV).catch(e => { console.log(`::notice::couleurs publiées illisibles : ${(e as Error).message}`); return []; });
   const palettes = await couleursAtelier(NAV);
@@ -421,6 +422,7 @@ async function creneauOuvert(): Promise<boolean> {
 
 /** Chaque idée ★★★★★ récente pas encore traitée : un post de l'atelier, dans la file des créneaux. */
 async function preparerIdees(): Promise<number> {
+  if (!(await ancienAtelierActif())) { console.log("Carrousels sur WhatsApp arrêtés (Hippolyte, 27/12/2026) : il les fait avec ChatGPT, à partir du mail d'idées de 21 h."); return 0; }
   const depuis = jourDe(new Date(Date.now() - 86400e3));
   const { data } = await supabase.from("veille_posts").select("cle, importance, titre, faits, jour").eq("statut", "pret").eq("importance", 5).gte("jour", depuis)
     .not("faits", "is", null).order("detecte_le", { ascending: false }).limit(30);
