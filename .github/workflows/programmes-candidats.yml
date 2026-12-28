@@ -63,7 +63,9 @@ jobs:
         continue-on-error: true
         env:
           EXPLAIN_BATCH: "240"
-          EXPLAIN_MINUTES: "8"
+          # 28/12/2026 (Gustave) : 8 min ne réécrivaient que ~49 « ? » par passage (appels de 20 à 107 s) ;
+          # 20 min tiennent dans les 45 min du job (passage complet observé : 17 min).
+          EXPLAIN_MINUTES: "20"
       # Résumés des vidéos et débats à partir de ce qui y est dit (récap Pro, fiches).
       - run: npx tsx src/scripts/data/resumer-videos.ts --jours=7 --max=12
         continue-on-error: true
