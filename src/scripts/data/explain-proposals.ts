@@ -94,6 +94,9 @@ const DEFAUTS = [
   // chiffre sans source, « 1er producteur agricole de l'UE » attribué à l'INSEE, à Agreste…
   /\(source officielle/i, /dépense courante de santé[^.]{0,60}12\s?%/i, /400\s000 exploitants/i,
   /prélèvements obligatoires[^.]{0,40}43\s?%/i, /(?:premier|1\s?(?:er|ᵉʳ)) producteur agricole de l['’]Union/i,
+  // 28/12/2026 (Gustave) : « dépense de santé (environ 12 % du PIB, parmi les plus élevées de l'OCDE) »,
+  // « dont la dépense courante représente environ 12 % » : 3 « ? » que le motif ci-dessus ne voyait pas.
+  /12\s?% du PIB[^.]{0,60}OCDE|OCDE[^.]{0,60}12\s?% du PIB|dépense[^.]{0,40}santé[^.]{0,40}12\s?%|santé[^.]{0,40}dépense courante[^.]{0,40}12\s?%/i,
   // Âge légal donné sans sa suspension (loi de financement de la Sécurité sociale pour 2026).
   /mont[ée]e en charge[^.]{0,40}2030/i,
   /(?:âge légal|départ)[^.]{0,90}(?:fixé|est|été fixé)[^.]{0,40}\b64 ans(?![^.]{0,250}(?:suspen|génération|1969))/i,
