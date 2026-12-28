@@ -45,8 +45,8 @@ export async function creneauxEntre(debut: number, fin: number): Promise<Creneau
       ? (iris!.posts ?? []).filter((p: any) => p.jour === jour).map((p: any) => ({
           // 21/12/2026 : « video » reste « video » (avant : rangée en « reel », Edgar relançait l'ancien kit v4 en double de la vidéo de la nuit).
           heure: p.heure, format: p.format === "carrousel" ? "carrousel" : p.format === "video" ? "video" : "reel",
-          // « video » (16/12/2026) = la vidéo motion design fabriquée la nuit par le serveur et envoyée sur WhatsApp à 9 h 10.
-          contenu: `${p.format === "video" ? "Vidéo auto (WhatsApp 9 h 10) : " : ""}${String(p.sujet ?? p.quoi ?? "")}`.slice(0, 300),
+          // « video » (16/12/2026) = une idée de vidéo ; depuis le 28/12/2026 elle n'est fabriquée que si Hippolyte la choisit le matin sur WhatsApp.
+          contenu: `${p.format === "video" ? "Idée de vidéo : " : ""}${String(p.sujet ?? p.quoi ?? "")}`.slice(0, 300),
           pilier: p.pilier ?? undefined, plateformes: p.plateformes?.length ? p.plateformes : ["instagram", "tiktok"],
         }))
       : cal[nom] ?? [];

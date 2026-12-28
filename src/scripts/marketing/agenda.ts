@@ -182,8 +182,8 @@ async function planifier() {
         continue;
       }
     }
-    // « video » (21/12/2026) : fabriquée la nuit par le serveur (lpcs-lancer.sh, d'après l'agenda d'Iris) et envoyée sur WhatsApp
-    // à 9 h 10. Rien à produire ici, et pas d'alerte « pas prête » : seul le rattachement de la publication (plus haut) la suit.
+    // « video » (21/12/2026) : idée proposée à Hippolyte à 7 h 45, fabriquée seulement s'il la choisit (28/12/2026).
+    // Rien à produire ici, et pas d'alerte « pas prête » : seul le rattachement de la publication (plus haut) la suit.
     // « carrousel » (26/12/2026) : fait à la main par Hippolyte d'après le brief d'Iris. Rien à produire, donc jamais d'alerte « pas prêt ».
     if (l.format === "video" || (l.format === "carrousel" && process.env.ANCIEN_CARROUSEL !== "1")) continue;
     if (reste < -30 * 60e3) {

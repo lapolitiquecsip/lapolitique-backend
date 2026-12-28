@@ -476,8 +476,8 @@ async function demarrages(projet: Projet): Promise<number> {
   return n;
 }
 
-/** 26/12/2026 (Hippolyte) : une analyse tous les 3 jours, plus tous les 7. À 14 h, pour que le plan soit prêt avant 18 h 45
- *  (heure où le serveur écrit le texte de la vidéo du lendemain). */
+/** 26/12/2026 (Hippolyte) : une analyse tous les 3 jours, plus tous les 7. À 14 h, pour que le plan nourrisse le message d'idées du lendemain, 7 h 45
+ *  (28/12/2026 : aucune vidéo ne se fait seule, Hippolyte choisit). */
 const CYCLE_JOURS = 3, HEURE_ANALYSE = 14;
 const plusJours = (jour: string, n: number) => new Date(Date.parse(`${jour}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const jourDe = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
@@ -681,7 +681,7 @@ function nommesDans<T extends { nom: string }>(texte: string, gens: T[]): T[] {
 /** Les agents qui reçoivent les « consignes aux agents » du bilan, par projet. */
 function agentsDe(projet: Projet): Record<string, string> {
   const hippolyte = "Hippolyte : ce qu'il fait à la main (validation, publication, réponses)";
-  if (projet === "lpcs") return { chaine_video_lpcs: "la chaîne automatique des vidéos LPCS (texte et réalisation par Claude Sonnet 5.6, les nuits où tu prévois une vidéo)", edgar: "Edgar : le texte des carrousels LPCS (accroche, titres, points, légende)", hippolyte };
+  if (projet === "lpcs") return { chaine_video_lpcs: "la chaîne des vidéos LPCS (texte et réalisation par Claude, au montage dynamique, seulement quand Hippolyte choisit un sujet le matin)", edgar: "Edgar : le texte des carrousels LPCS (accroche, titres, points, légende)", hippolyte };
   return { [`redacteur_${projet}`]: `le rédacteur des contenus de ${PROJETS[projet]?.nom ?? projet}`, hippolyte };
 }
 
@@ -876,12 +876,12 @@ async function dossier(projet: Projet, sorte: string, cible: string) {
         + "Trois types de carrousel, et seulement ceux-là (les faits viennent de la base du site) : 1) « Programme de <candidat> » (ou un seul thème de son programme), candidat avec au moins 15 mesures sourcées ; "
         + "2) un thème comparé : « <Candidat A> et <Candidat B> : <thème> », ou un thème seul (« Le logement : ce que proposent les candidats ») ; 3) « Le vote : <texte> », un texte des scrutins_disponibles. "
         + "« quoi » d'un carrousel = l'angle, le fait qui doit servir d'accroche, les thèmes à mettre en premier. Ne reprends pas un candidat déjà traité en carrousel « Programme » dans les 30 derniers jours (nos_posts). "
-        + "« video » = la vidéo motion design fabriquée AUTOMATIQUEMENT sur le serveur la nuit des jours où tu en prévois une : "
-        + "45 à 60 s, voix off, vraies photos libres, dessins animés. Depuis le 25/12/2026 (choix d'Hippolyte), elle est réalisée de bout en bout par Claude SONNET 5.6 et le STYLE dépend du type de sujet. Quatre types, et le SUJET doit commencer par le mot du type : "
-        + "1) « Le vote : <texte> » = une loi votée à l'Assemblée ces 14 derniers jours, style reportage façon Vox (papier, photos annotées, surlignages, hémicycle) ; "
-        + "2) « Portrait : <candidat> » = son parcours public en dates (études, métiers, fonctions, sans vie privée ni affaires), style album de papier découpé ; "
-        + "3) « Programme : <candidat> » (avec un thème si tu veux) = ce qu'il propose, style économie illustrée (un objet du quotidien par mesure) ; "
-        + "4) « Duel : <candidat A> et <candidat B> » (avec un thème) = mesure contre mesure, égalité stricte, style affiche. "
+        + "« video » = une idée de vidéo PROPOSÉE à Hippolyte dans son message de 7 h 45 ; elle n'est fabriquée que s'il la choisit : "
+        + "45 à 60 s, voix off, vraies prises de parole, vraies photos libres, montage très rythmé (style unique depuis le 28/12/2026). Quatre types, et le SUJET doit commencer par le mot du type : "
+        + "1) « Le vote : <texte> » = une loi votée à l'Assemblée ces 14 derniers jours ; "
+        + "2) « Portrait : <candidat> » = son parcours public en dates (études, métiers, fonctions, sans vie privée ni affaires) ; "
+        + "3) « Programme : <candidat> » (avec un thème si tu veux) = ce qu'il propose ; "
+        + "4) « Duel : <candidat A> et <candidat B> » (avec un thème) = mesure contre mesure, égalité stricte. "
         + "VARIE les types : pas deux fois le même dans le plan sauf si nos chiffres le justifient. Tu ne choisis pas le style, il suit le type. « quoi » = l'angle, le fait qui sert d'accroche, le thème à mettre en premier ; pas de consigne de scène ou de bonhomme (l'ancien style). "
         + "Dans tes prochaines analyses, compare les vidéos d'avant et d'après le 25/12, et les quatre styles entre eux. "
         + "NOUVEAUX FORMATS : si nos chiffres, la rétention ou les concurrents montrent qu'un format qui n'existe pas encore marcherait mieux, PROPOSE-LE dans ton bilan (paragraphe « Nouveau format à construire » : quoi, pourquoi chiffré, exemple de vidéo) mais ne le mets PAS dans l'agenda : il est d'abord construit et testé dans la semaine (Hippolyte valide), puis tu pourras le demander à l'analyse suivante. "
@@ -992,7 +992,7 @@ const PASTILLE: Record<string, string> = { fort: "🟢 Fort", moyen: "🟡 Moyen
 /** Le message WhatsApp, écrit par le script pour que les chiffres soient exacts. */
 function messagePlan(plan: any[], recos: any[], recul: any, verdicts: Record<string, any>): string {
   const j = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-  const f = (x: string) => x === "carrousel" ? "🖼️ Carrousel" : "🎬 Vidéo (faite par le serveur)";
+  const f = (x: string) => x === "carrousel" ? "🖼️ Carrousel" : "🎬 Vidéo (à choisir le matin)";
   const un = (a: string) => recos.find(r => r.action === a)?.quoi;
   return ["🧠 *Iris · tes 3 prochains posts*", "",
     ...plan.filter(p => p.ferme).flatMap((p, i) => [`*${i + 1}. ${j(p.jour)} · ${p.heure}* · ${f(p.format)}`, p.sujet, `Accroche : « ${p.accroche} »`, ...(p.remake ? [`Inspiré de ${p.remake.source.compte === "nous" ? "notre post" : p.remake.source.compte} (${p.remake.source.valeur.toLocaleString("fr-FR")} ${p.remake.source.mesure}) : ${p.remake.recette_nom}`, p.remake.source.url] : []), `${PASTILLE[p.potentiel]} : ${p.preuve_resume}`, ""]),
