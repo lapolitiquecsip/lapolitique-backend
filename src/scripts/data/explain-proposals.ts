@@ -89,6 +89,11 @@ const DEFAUTS = [
   /le·la|candidat·e|il·elle|le ou la candidat|la ou le candidat|la candidate ou le candidat|le candidat ou la candidate|\bil ou elle\b/i,
   // Chiffres donnés sans source jusqu'au 17/12/2026, auxquels l'IA en a ajouté une (279 en ligne).
   /43\s?%[^.]{0,120}\([^)]*(INSEE|OCDE|Eurostat)/i, /12\s?%[^.]{0,120}\([^)]*(INSEE|OCDE|DREES)/i, /400\s000[^.]{0,120}\([^)]*(INSEE|Agreste|minist)/i,
+  // 27/12/2026 (Gustave) : les mêmes chiffres retirés, sous les formes que les motifs ci-dessus ne
+  // voyaient pas (~215 en ligne) : source fictive « (source officielle) », OCDE hors parenthèses,
+  // chiffre sans source, « 1er producteur agricole de l'UE » attribué à l'INSEE, à Agreste…
+  /\(source officielle/i, /dépense courante de santé[^.]{0,60}12\s?%/i, /400\s000 exploitants/i,
+  /prélèvements obligatoires[^.]{0,40}43\s?%/i, /(?:premier|1\s?(?:er|ᵉʳ)) producteur agricole de l['’]Union/i,
   // Âge légal donné sans sa suspension (loi de financement de la Sécurité sociale pour 2026).
   /mont[ée]e en charge[^.]{0,40}2030/i,
   /(?:âge légal|départ)[^.]{0,90}(?:fixé|est|été fixé)[^.]{0,40}\b64 ans(?![^.]{0,250}(?:suspen|génération|1969))/i,
