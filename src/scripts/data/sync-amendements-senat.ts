@@ -222,9 +222,9 @@ async function main() {
     for (let dernier = ""; ;) {
       let q = supabase.from("amendements_senat").select(colonnes.join(",")).order("uid").limit(1000);
       if (dernier) q = q.gt("uid", dernier);
-      const { data, error } = await q;
+      const { data, error } = await q.overrideTypes<Array<Record<string, unknown> & { uid: string }>, { merge: false }>();
       if (error) throw error;
-      for (const l of data ?? []) avant.set(l.uid, l as any);
+      for (const l of data ?? []) avant.set(l.uid, l);
       if (!data || data.length < 1000) break;
       dernier = data[data.length - 1].uid;
     }
