@@ -1,3 +1,4 @@
+import { CODE_UNION_CENTRISTE } from "./groupes-senat.js";
 /**
  * Groupe de vote de chaque parti suivi, à l'Assemblée (code d'organe PO de l'open data AN,
  * comme src/lib/data/partyGroups.ts du site) et au Sénat (senators.senate_group).
@@ -12,7 +13,7 @@ export const GROUPES_PARTIS: Record<string, { an?: { po: string; nom: string }; 
   "parti-socialiste": { an: { po: "PO845419", nom: "Le groupe socialiste" }, senat: { code: "SER", nom: "Le groupe socialiste (SER)" } },
   "renaissance": { an: { po: "PO845407", nom: "Ensemble pour la République" }, senat: { code: "RDPI", nom: "Le groupe RDPI (Renaissance)" } },
   "les-republicains": { an: { po: "PO845425", nom: "La Droite républicaine" }, senat: { code: "Les Républicains", nom: "Le groupe Les Républicains" } },
-  "les-democrates": { an: { po: "PO845454", nom: "Les Démocrates (MoDem)" }, senat: { code: "UC", nom: "L'Union centriste (MoDem)" } },
+  "les-democrates": { an: { po: "PO845454", nom: "Les Démocrates (MoDem)" }, senat: { code: CODE_UNION_CENTRISTE, nom: "L'Union centriste (MoDem)" } },
   "horizons": { an: { po: "PO845470", nom: "Horizons" }, senat: { code: "Les Indépendants", nom: "Les Indépendants (Horizons)" } },
   "parti-communiste-francais": { an: { po: "PO845514", nom: "La GDR (communistes)" }, senat: { code: "CRCE-K", nom: "Le groupe CRCE-K (communistes)" } },
   "liot": { an: { po: "PO845485", nom: "Le groupe LIOT" } },

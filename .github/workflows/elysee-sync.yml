@@ -1,7 +1,9 @@
 name: Elysee (presidence)
 on:
-  schedule:
-    - cron: '15 4 * * *'   # quotidien, hors heures de pointe
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '15 4 * * *'   # quotidien, hors heures de pointe
   workflow_dispatch:
 concurrency:
   group: elysee-sync
@@ -22,32 +24,32 @@ jobs:
       - id: budget
         run: npm run automation:budget-check
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
-      - run: npm run data:sync-elysee
+      - run: for i in 1 2 3; do npm run data:sync-elysee && exit 0; echo "::warning::essai $i raté, nouvel essai dans 5 min"; [ $i -lt 3 ] && sleep 300; done; exit 1
       # Fil video (chaine YouTube officielle de l Elysee)
+      # 24/12 : YouTube refuse souvent les machines de GitHub ; les fils vidéo tournent aussi depuis le serveur (minuterie fils-videos).
       - run: npm run data:sync-elysee-videos
+        continue-on-error: true
       # Fil video de l'Assemblee nationale (chaine officielle LCP)
       - run: npm run data:sync-an-videos
+        continue-on-error: true
       # Fil video du Senat (chaine officielle Public Senat)
       - run: npm run data:sync-senat-videos
+        continue-on-error: true
       # Resumes IA des comptes rendus du Conseil des ministres
       - run: npm run data:summarize-elysee
         if: steps.budget.outputs.has_budget == 'true'
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       # Seed des engagements figés (programme officiel 2022)
       - run: npm run data:sync-president-program
         if: steps.budget.outputs.has_budget == 'true'
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       # Évaluation ANCRÉE de l'avancement : preuves officielles (scrutins/dossiers) + web
       # (Wikipédia), puis connaissance des faits 2022-2026. C'est CETTE passe qui fixe les statuts.
       - run: npm run data:assess-program
         if: steps.budget.outputs.has_budget == 'true'
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}   # optionnel : recherche web plein-texte

@@ -1,0 +1,499 @@
+{
+ "couleur": "dominique-de-villepin",
+ "entete": "Présidentielle 2027",
+ "kicker": "Programme de Dominique de Villepin",
+ "plans": [
+  {
+   "gabarit": "hook",
+   "voix": "400 taxes remplacées par 9 impôts.",
+   "texte": "400 taxes",
+   "bloc": "→ 9 impôts",
+   "source": "Programme · ch. 1",
+   "image": {
+    "type": "portrait",
+    "fichier": "exemples-v5/villepin.png"
+   },
+   "duree": 72
+  },
+  {
+   "gabarit": "mesure",
+   "voix": "Fiscalité : il propose de remplacer 400 taxes par neuf impôts.",
+   "theme": "Fiscalité",
+   "numero": 1,
+   "titre": "Neuf impôts",
+   "phrase": "Remplacer plus de 400 taxes par neuf impôts.",
+   "image": {
+    "type": "objet",
+    "fichier": "objets-v5/impots-pieces.png"
+   },
+   "source": "Programme · ch. 1 et 5",
+   "duree": 90,
+   "mots": [
+    {
+     "mot": "Fiscalité",
+     "debut": 0.1,
+     "fin": 0.31
+    },
+    {
+     "mot": ":",
+     "debut": 0.35,
+     "fin": 0.55
+    },
+    {
+     "mot": "il",
+     "debut": 0.59,
+     "fin": 0.8
+    },
+    {
+     "mot": "propose",
+     "debut": 0.84,
+     "fin": 1.05
+    },
+    {
+     "mot": "de",
+     "debut": 1.08,
+     "fin": 1.29
+    },
+    {
+     "mot": "remplacer",
+     "debut": 1.33,
+     "fin": 1.54
+    },
+    {
+     "mot": "400",
+     "debut": 1.57,
+     "fin": 1.78
+    },
+    {
+     "mot": "taxes",
+     "debut": 1.82,
+     "fin": 2.03
+    },
+    {
+     "mot": "par",
+     "debut": 2.06,
+     "fin": 2.27
+    },
+    {
+     "mot": "neuf",
+     "debut": 2.31,
+     "fin": 2.52
+    },
+    {
+     "mot": "impôts.",
+     "debut": 2.55,
+     "fin": 2.76
+    }
+   ]
+  },
+  {
+   "gabarit": "rideau",
+   "texte": "Démocratie",
+   "duree": 21
+  },
+  {
+   "gabarit": "mesure",
+   "voix": "Le droit de vote abaissé à seize ans.",
+   "theme": "Démocratie",
+   "numero": 2,
+   "titre": "Voter dès 16 ans",
+   "phrase": "Abaisser le droit de vote à 16 ans, avec un apprentissage civique.",
+   "image": {
+    "type": "objet",
+    "fichier": "objets-v5/urne.png"
+   },
+   "source": "Programme · ch. 8",
+   "duree": 84,
+   "mots": [
+    {
+     "mot": "Le",
+     "debut": 0.1,
+     "fin": 0.37
+    },
+    {
+     "mot": "droit",
+     "debut": 0.41,
+     "fin": 0.68
+    },
+    {
+     "mot": "de",
+     "debut": 0.72,
+     "fin": 0.99
+    },
+    {
+     "mot": "vote",
+     "debut": 1.04,
+     "fin": 1.3
+    },
+    {
+     "mot": "abaissé",
+     "debut": 1.35,
+     "fin": 1.62
+    },
+    {
+     "mot": "à",
+     "debut": 1.66,
+     "fin": 1.93
+    },
+    {
+     "mot": "seize",
+     "debut": 1.98,
+     "fin": 2.24
+    },
+    {
+     "mot": "ans.",
+     "debut": 2.29,
+     "fin": 2.55
+    }
+   ]
+  },
+  {
+   "gabarit": "chiffre",
+   "voix": "500 000 logements construits chaque année.",
+   "chiffre": "500 000",
+   "legende": "logements par an, planifiés avec les régions et les communes",
+   "image": {
+    "type": "objet",
+    "fichier": "objets-v5/logement-cles-maison.png"
+   },
+   "source": "Programme · ch. 12",
+   "duree": 84,
+   "mots": [
+    {
+     "mot": "500",
+     "debut": 0.1,
+     "fin": 0.45
+    },
+    {
+     "mot": "000",
+     "debut": 0.52,
+     "fin": 0.87
+    },
+    {
+     "mot": "logements",
+     "debut": 0.93,
+     "fin": 1.29
+    },
+    {
+     "mot": "construits",
+     "debut": 1.35,
+     "fin": 1.7
+    },
+    {
+     "mot": "chaque",
+     "debut": 1.77,
+     "fin": 2.12
+    },
+    {
+     "mot": "année.",
+     "debut": 2.18,
+     "fin": 2.54
+    }
+   ]
+  },
+  {
+   "gabarit": "avant_apres",
+   "voix": "Aujourd'hui, le vote blanc ne compte pas. Il propose de le compter.",
+   "theme": "Vote blanc",
+   "avant": "Pas compté",
+   "apres": "Compté",
+   "titreApres": "Il propose",
+   "source": "Programme · ch. 8",
+   "duree": 102,
+   "mots": [
+    {
+     "mot": "Aujourd'hui,",
+     "debut": 0.1,
+     "fin": 0.32
+    },
+    {
+     "mot": "le",
+     "debut": 0.36,
+     "fin": 0.58
+    },
+    {
+     "mot": "vote",
+     "debut": 0.62,
+     "fin": 0.84
+    },
+    {
+     "mot": "blanc",
+     "debut": 0.88,
+     "fin": 1.09
+    },
+    {
+     "mot": "ne",
+     "debut": 1.13,
+     "fin": 1.35
+    },
+    {
+     "mot": "compte",
+     "debut": 1.39,
+     "fin": 1.61
+    },
+    {
+     "mot": "pas.",
+     "debut": 1.65,
+     "fin": 1.87
+    },
+    {
+     "mot": "Il",
+     "debut": 1.91,
+     "fin": 2.13
+    },
+    {
+     "mot": "propose",
+     "debut": 2.17,
+     "fin": 2.39
+    },
+    {
+     "mot": "de",
+     "debut": 2.43,
+     "fin": 2.64
+    },
+    {
+     "mot": "le",
+     "debut": 2.68,
+     "fin": 2.9
+    },
+    {
+     "mot": "compter.",
+     "debut": 2.94,
+     "fin": 3.16
+    }
+   ]
+  },
+  {
+   "gabarit": "comparaison",
+   "voix": "Le Sénat et l'Assemblée : deux avis différents sur le texte.",
+   "theme": "Qui pense quoi",
+   "lignes": [
+    {
+     "nom": "Rassemblement national",
+     "phrase": "Voter contre le texte en première lecture.",
+     "image": {
+      "type": "logo",
+      "fichier": "illus/partis/rassemblement-national.png"
+     }
+    },
+    {
+     "nom": "La France insoumise",
+     "phrase": "Déposer une motion de rejet préalable.",
+     "image": {
+      "type": "logo",
+      "fichier": "illus/partis/la-france-insoumise.png"
+     }
+    },
+    {
+     "nom": "Dominique de Villepin",
+     "phrase": "Proposer un référendum sur la réforme.",
+     "image": {
+      "type": "portrait",
+      "fichier": "exemples-v5/villepin.png"
+     }
+    }
+   ],
+   "source": "Compte rendu AN, 12 déc. 2026",
+   "duree": 120,
+   "mots": [
+    {
+     "mot": "Le",
+     "debut": 0.1,
+     "fin": 0.39
+    },
+    {
+     "mot": "Sénat",
+     "debut": 0.44,
+     "fin": 0.72
+    },
+    {
+     "mot": "et",
+     "debut": 0.77,
+     "fin": 1.06
+    },
+    {
+     "mot": "l'Assemblée",
+     "debut": 1.11,
+     "fin": 1.4
+    },
+    {
+     "mot": ":",
+     "debut": 1.45,
+     "fin": 1.73
+    },
+    {
+     "mot": "deux",
+     "debut": 1.78,
+     "fin": 2.07
+    },
+    {
+     "mot": "avis",
+     "debut": 2.12,
+     "fin": 2.4
+    },
+    {
+     "mot": "différents",
+     "debut": 2.45,
+     "fin": 2.74
+    },
+    {
+     "mot": "sur",
+     "debut": 2.79,
+     "fin": 3.08
+    },
+    {
+     "mot": "le",
+     "debut": 3.13,
+     "fin": 3.41
+    },
+    {
+     "mot": "texte.",
+     "debut": 3.46,
+     "fin": 3.75
+    }
+   ]
+  },
+  {
+   "gabarit": "vote",
+   "voix": "Adopté : 312 pour, 201 contre.",
+   "issue": "Adopté",
+   "pour": 312,
+   "contre": 201,
+   "abstention": 34,
+   "groupes": [
+    {
+     "sigle": "RN",
+     "pour": 120,
+     "contre": 2,
+     "logo": "illus/partis/rassemblement-national.png"
+    },
+    {
+     "sigle": "LFI",
+     "pour": 0,
+     "contre": 71,
+     "logo": "illus/partis/la-france-insoumise.png"
+    },
+    {
+     "sigle": "SOC",
+     "pour": 60,
+     "contre": 3,
+     "logo": "illus/partis/parti-socialiste.png"
+    }
+   ],
+   "source": "Scrutin n° 1234, AN",
+   "duree": 108,
+   "mots": [
+    {
+     "mot": "Adopté",
+     "debut": 0.1,
+     "fin": 0.57
+    },
+    {
+     "mot": ":",
+     "debut": 0.65,
+     "fin": 1.12
+    },
+    {
+     "mot": "312",
+     "debut": 1.2,
+     "fin": 1.67
+    },
+    {
+     "mot": "pour,",
+     "debut": 1.75,
+     "fin": 2.22
+    },
+    {
+     "mot": "201",
+     "debut": 2.3,
+     "fin": 2.77
+    },
+    {
+     "mot": "contre.",
+     "debut": 2.85,
+     "fin": 3.32
+    }
+   ]
+  },
+  {
+   "gabarit": "frise",
+   "voix": "Le Sénat en janvier, puis la commission mixte en février.",
+   "theme": "La suite",
+   "etapes": [
+    {
+     "date": "12 déc.",
+     "label": "Vote à l'Assemblée"
+    },
+    {
+     "date": "Janv.",
+     "label": "Examen au Sénat"
+    },
+    {
+     "date": "Févr.",
+     "label": "Commission mixte paritaire"
+    }
+   ],
+   "source": "Agenda du Parlement",
+   "duree": 108,
+   "mots": [
+    {
+     "mot": "Le",
+     "debut": 0.1,
+     "fin": 0.38
+    },
+    {
+     "mot": "Sénat",
+     "debut": 0.43,
+     "fin": 0.71
+    },
+    {
+     "mot": "en",
+     "debut": 0.76,
+     "fin": 1.04
+    },
+    {
+     "mot": "janvier,",
+     "debut": 1.09,
+     "fin": 1.37
+    },
+    {
+     "mot": "puis",
+     "debut": 1.42,
+     "fin": 1.7
+    },
+    {
+     "mot": "la",
+     "debut": 1.75,
+     "fin": 2.03
+    },
+    {
+     "mot": "commission",
+     "debut": 2.08,
+     "fin": 2.36
+    },
+    {
+     "mot": "mixte",
+     "debut": 2.41,
+     "fin": 2.69
+    },
+    {
+     "mot": "en",
+     "debut": 2.74,
+     "fin": 3.02
+    },
+    {
+     "mot": "février.",
+     "debut": 3.07,
+     "fin": 3.35
+    }
+   ]
+  },
+  {
+   "gabarit": "fin",
+   "voix": "Bonne idée ? Dis-le en commentaire.",
+   "question": "Bonne idée ?",
+   "duree": 90
+  }
+ ],
+ "musique": null
+}

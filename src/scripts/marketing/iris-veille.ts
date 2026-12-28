@@ -76,6 +76,8 @@ type Instantane = { vues: number | null; likes: number | null; commentaires: num
 
 /** La raison d'un échec de lecture (null si la lecture a réussi). */
 const raisonDe = (lu: CompteLu) => (lu.ok === false ? lu.raison : null);
+/** Lecture non tentée par choix (Treg en pause) : jamais comptée comme compte illisible. */
+export const EN_PAUSE = /en pause/i;
 const tranche = (h: number) => (h < 24 ? "<24h" : h < 72 ? "24-72h" : h < 168 ? "3-7j" : ">7j");
 const engagement = (x: Partial<Instantane>) => {
   const v = [x.likes, x.commentaires, x.partages, x.enregistrements];
@@ -149,7 +151,7 @@ async function proposer() {
     const raison = raisonDe(lu) ?? "?";
     console.log(`✗ ${c.plateforme} ${c.pseudo} : ${raison}`);
     // Budget épuisé ou panne réseau : le compte reste proposé, on réessaiera.
-    if (!/budget|réseau|pas de jeton/.test(raison)) await supabase.from("iris_comptes").update({ statut: "refuse", notes: `illisible le ${jour} : ${raison}`.slice(0, 300) }).eq("id", c.id);
+    if (!/budget|réseau|pas de jeton|en pause/.test(raison)) await supabase.from("iris_comptes").update({ statut: "refuse", notes: `illisible le ${jour} : ${raison}`.slice(0, 300) }).eq("id", c.id);
   }
   if (!retenus.length) { console.log("Aucun compte à proposer."); return; }
   const { count } = await supabase.from("qg_demandes").select("id", { count: "exact", head: true }).eq("action", ACTION);
@@ -218,6 +220,9 @@ async function collecter(): Promise<{ lus: number; essais: number; nouvelles: nu
     essais++;
     const lu = await lireCompte(c.plateforme, c.pseudo);
     usd += lu.usd;
+    // 17/12/2026 : Treg en pause VOULUE (14/12) = comptes TikTok/LinkedIn mis de côté, pas une panne.
+    // Rien n'est enregistré : ni « illisible » dans le rapport, ni alarme, ni co-CEO qui s'inquiète.
+    if (EN_PAUSE.test(raisonDe(lu) ?? "")) { essais--; continue; }
     try { nouvelles += await enregistrer(c, lu, jour); } catch (e) { erreurs.push(`${c.plateforme} ${c.pseudo} : ${(e as Error).message}`); continue; }
     if (lu.ok) lus++;
     else if (/budget/.test(raisonDe(lu) ?? "")) budget = true;
@@ -343,7 +348,7 @@ async function etatDuJour() {
   const ids = new Set((suivis ?? []).map((c: any) => c.id));
   const { data: rel } = await supabase.from("iris_releves_comptes").select("compte, erreur").eq("jour", aujourdhui());
   const l = (rel ?? []).filter((r: any) => ids.has(r.compte));
-  const ko = l.filter((r: any) => r.erreur && !/budget/.test(r.erreur));
+  const ko = l.filter((r: any) => r.erreur && !/budget|en pause/i.test(r.erreur));
   if (l.length >= 3 && ko.length / l.length > 0.3) await passage(AGENT, "panne", `Veille : ${ko.length}/${l.length} comptes illisibles aujourd'hui (${ko[0].erreur})`);
 }
 
@@ -422,6 +427,9 @@ async function decisionsLecons() {
 async function main() {
   // Soldes Treg, DeepSeek et état du crédit Anthropic (lib/soldes.ts) : le QG les envoie sur WhatsApp chaque matin.
   await releverSoldes().then(v => console.log(`Soldes : Treg ${v.treg ?? "?"} $, DeepSeek ${v.deepseek ?? "?"} $, Anthropic ${v.anthropic ?? "?"}.`)).catch(() => null);
+  // 17/12/2026 (Hippolyte) : Iris = analyse du dimanche + suivi de NOS comptes, c'est tout. La veille quotidienne
+  // des médias (FranceInfo, Le Monde…) est arrêtée ; ce script ne relève plus que les soldes du matin.
+  if (process.argv.includes("--soldes")) return;
   await decisions();
   await decisionsLecons();
   if (PROPOSER) { await proposer(); return; }
@@ -439,9 +447,12 @@ async function main() {
   if (!suivis) { console.log("Veille : aucun compte suivi (liste à valider)."); return; }
   if (FORCER || (h >= 5 && h < 13)) await releveDuMatin();
   else console.log("Veille : relevé du matin seulement (5 h-13 h).");
-  // Quota Gemini gratuit remis à zéro à 9 h (heure de Paris, l'hiver) : analyses à partir de là.
-  if (ANALYSER || (h >= 9 && h < 23)) await analyses();
-  if (LECONS || (paris().getDay() === 0 && h >= 9)) await proposerLecons();
+  // 08/12/2026 (Hippolyte : « je ne veux pas utiliser la version gratuite de Gemini pour ça ») : les analyses et les
+  // leçons du dimanche passent à Iris (Codex, iris-chasse.ts → tâches codex:iris) ; les posts exceptionnels des comptes
+  // suivis y entrent comme pépites. L'ancienne analyse Gemini ne tourne plus que si IRIS_GEMINI=1 ou à la demande.
+  const gemini = process.env.IRIS_GEMINI === "1";
+  if (ANALYSER || (gemini && h >= 9 && h < 23)) await analyses();
+  if (LECONS || (gemini && paris().getDay() === 0 && h >= 9)) await proposerLecons();
   await etatDuJour();
 }
 

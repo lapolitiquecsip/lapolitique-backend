@@ -105,7 +105,11 @@ export type Tache = {
 export async function tachesAFaire(agents: string[]): Promise<Tache[]> {
   const { data } = await supabase.from("qg_taches").select("*").in("agent", agents).eq("statut", "a_faire").order("cree_le").limit(5);
   const prises: Tache[] = [];
+  // 15/12/2026 : une tâche peut attendre son jour (parametres.pas_avant, ISO) ; pour_le reste l'échéance.
+  const maintenant = Date.now();
   for (const t of (data ?? []) as Tache[]) {
+    const pasAvant = Date.parse(String((t.parametres as any)?.pas_avant ?? ""));
+    if (pasAvant > maintenant) continue;
     const { data: ok } = await supabase.from("qg_taches").update({ statut: "en_cours", maj_le: new Date().toISOString() })
       .eq("id", t.id).eq("statut", "a_faire").select("id").maybeSingle();
     if (ok) prises.push(t);
@@ -117,4 +121,22 @@ export async function tachesAFaire(agents: string[]): Promise<Tache[]> {
 export async function tacheFinie(t: Pick<Tache, "id" | "agent" | "consigne">, ok: boolean, resultat: string, equipe: Equipe | string, demande?: string) {
   await supabase.from("qg_taches").update({ statut: ok ? "faite" : "echec", resultat: resultat.slice(0, 2000), demande: demande ?? null, maj_le: new Date().toISOString() }).eq("id", t.id);
   await noter({ agent: t.agent, equipe, genre: ok ? "succes" : "panne", message: `${ok ? "Tâche faite" : "Tâche échouée"} : ${t.consigne.slice(0, 200)} — ${resultat.slice(0, 300)}`, demande });
+}
+
+/* ───────────── Messages d'information sur WhatsApp (09/12/2026, table qg_messages) ───────────── */
+
+/**
+ * Un message « pour que tu saches », SANS bouton (résultats de la chasse d'Iris, bilan du compte…) : le co-CEO
+ * l'envoie au passage suivant (chaque minute), les images d'abord puis le texte. Fenêtre de 24 h fermée : il prévient
+ * par le modèle approuvé, et tout part dès qu'Hippolyte répond. `cle` = un seul message par clé.
+ */
+export async function informer(m: {
+  agent: string; equipe?: Equipe | string; texte: string; images?: { url: string; legende?: string }[]; cle?: string; societe?: Societe;
+}): Promise<boolean> {
+  const { error } = await supabase.from("qg_messages").insert({
+    agent: m.agent, equipe: m.equipe ?? "marketing", societe: m.societe ?? "lpcs", texte: m.texte.slice(0, 8000),
+    images: (m.images ?? []).filter(i => /^https?:\/\//.test(i.url)).slice(0, 6), cle: m.cle ?? null,
+  });
+  if (error && !/duplicate key/.test(error.message)) { console.warn(`[QG] message non déposé : ${error.message}`); return false; }
+  return !error;
 }

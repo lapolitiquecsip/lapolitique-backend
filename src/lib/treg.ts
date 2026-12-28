@@ -18,7 +18,12 @@ import { disponible, noter, type Poste } from "./budget-claude.js";
  */
 export type ResultatTreg = { ok: true; sortie: any; usd: number } | { ok: false; raison: string; usd: number };
 
-export const tregActif = () => !!process.env.TREG_TOKEN;
+/** 14/12/2026 : Treg EN PAUSE (demande d Hippolyte) : aucun appel payant, chaque appelant passe à son secours. Remettre false pour relancer. */
+export const TREG_EN_PAUSE = true;
+/** Seule exception à la pause (14/12/2026, accord d'Hippolyte) : le poste « analyste » (concurrents suivis et nos
+ *  comptes, 0,50 $ par mois au plus, part `analyste` de budget-claude.ts). Tout autre appel reste coupé. */
+const PERMIS_EN_PAUSE = new Set<string>(["analyste"]);
+export const tregActif = (poste?: string) => (!TREG_EN_PAUSE || (poste != null && PERMIS_EN_PAUSE.has(poste))) && !!process.env.TREG_TOKEN;
 const GET = /^(scrapecreators|tikhub)\./;
 
 let depenseOperation = 0;
@@ -31,7 +36,7 @@ export const plafondAtteint = () => {
 
 /** `poste` : la part du budget qui paie (« treg » par défaut ; « veille » pour Iris, 1 $ par mois). */
 export async function appelerTreg(outil: string, input: Record<string, unknown>, { maxUsd = 0.05, poste = "treg" as Poste } = {}): Promise<ResultatTreg> {
-  if (!tregActif()) return { ok: false, raison: "pas de jeton", usd: 0 };
+  if (!tregActif(poste)) return { ok: false, raison: !process.env.TREG_TOKEN ? "pas de jeton Treg" : "Treg en pause", usd: 0 };
   const operation = Number(process.env.TREG_PLAFOND_OPERATION || 0);
   if (operation ? depenseOperation >= operation : (await disponible(poste)) < maxUsd) return { ok: false, raison: `budget « ${poste} » épuisé`, usd: 0 };
   const get = GET.test(outil);
@@ -88,7 +93,7 @@ export async function transcriptionTreg(url: string): Promise<string> {
  * sur WhatsApp (demande d'Hippolyte du 02/12). `hier` = dernier relevé de la veille, pour la dépense du jour.
  */
 export async function releverSoldeTreg(): Promise<number | null> {
-  if (!tregActif()) return null;
+  if (!process.env.TREG_TOKEN) return null;   // lire le solde est gratuit : la pause des appels payants ne s'y applique pas (27/12)
   const org = process.env.TREG_ORG_ID || "119090";
   const r = await fetch(`https://treg.to/orgs/${org}/balance`, { headers: { "X-Treg-Token": process.env.TREG_TOKEN! }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
   const j: any = r?.ok ? await r.json().catch(() => null) : null;

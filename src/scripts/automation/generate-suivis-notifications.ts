@@ -157,7 +157,8 @@ export async function generateSuivisNotifications() {
   const pros = new Set((await fetchAll("profiles", "id", q => q.eq("subscription_tier", "pro"))).map((p: any) => p.id));
   const suivis = (await fetchAll("user_suivis", "user_id, kind, ref, label", q => q))
     .filter((s: any) => !["parti", "candidat"].includes(s.kind) || accords.has(s.user_id))
-    .filter((s: any) => s.kind !== "parti" || pros.has(s.user_id));
+    // 10/12/2026 (Hippolyte) : suivre un parti = recevoir ses VOTES sur chaque texte (alertes-textes), plus ses actus.
+    .filter((s: any) => s.kind !== "parti");
   console.log(`> ${suivis.length} suivi(s) élargi(s).`);
   if (!suivis.length) return 0;
   const depuis = new Date(Date.now() - JOURS * 86400000).toISOString();

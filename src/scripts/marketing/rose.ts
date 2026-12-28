@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { supabase } from "../../config/supabase.js";
 import type { ActuAtelier } from "../../lib/basile.js";
 import { demander, passage, tacheFinie } from "../../lib/qg.js";
+import { heureParis, quandParis } from "../../lib/agenda.js";
 import { couleursAtelier, rendreActuAjuste, rendreActuAtelier } from "../../lib/visuels/atelier.js";
 import { plancheCouleurs } from "../../lib/visuels/charte.js";
 import { couleursPubliees, proposerCouleurs } from "../../lib/visuels/couleurs.js";
@@ -62,6 +63,8 @@ async function rendre(projetFichier: string, dossier: string) {
 async function deposer(dossier: string) {
   const meta = JSON.parse(readFileSync(join(dossier, "meta.json"), "utf8"));
   if (!meta.titre || !meta.legende) throw new Error("meta.json : titre et legende sont obligatoires");
+  const { data: atelier } = await supabase.from("qg_etat").select("valeur").eq("cle", "ancien_atelier").maybeSingle();
+  if ((atelier?.valeur as any)?.actif !== true) throw new Error("Carrousels sur WhatsApp arrêtés (Hippolyte, 27/12/2026) : il les fait avec ChatGPT, à partir du mail d'idées de 21 h.");
   const rendu = existsSync(join(dossier, "variantes.json")) ? JSON.parse(readFileSync(join(dossier, "variantes.json"), "utf8")) : null;
   // Variantes : celles de l'atelier (--rendre), sinon les slides montées à la main (une seule couleur).
   const locales: VarianteLocale[] = meta.slides?.length
@@ -93,21 +96,23 @@ async function deposer(dossier: string) {
   const choix = variantes.map((v, i) => `${i + 1}. ${v.libelle}`).join(" · ");
   const d = await demander({
     agent: NOEMIE, equipe: "marketing", action: "publier_instagram", cle: `ig-rose-${id}`,
-    titre: `Post de Rose : ${essai ? "🧪 TEST — " : ""}${meta.titre}${version > 1 ? ` (v${version})` : ""}`,
-    resume: `${essai ? "TEST : RIEN n'est publié · " : ""}${variantes.length > 1 ? `Couleurs : ${choix} · ` : ""}${v1.slides.length} slides, textes d'Edgar relus · publication au prochain créneau libre (13 h ou 18 h)`,
+    titre: `${meta.agenda ? "Carrousel" : "Post de Rose"} : ${essai ? "🧪 TEST — " : ""}${meta.titre}${version > 1 ? ` (v${version})` : ""}`,
+    resume: meta.agenda ? `${v1.slides.length} slides · texte d'Edgar, relu et mis en page par ChatGPT · pour ${quandParis(meta.heure)}${(meta.a_regarder ?? []).length ? ` · ⚠️ À vérifier : ${meta.a_regarder.slice(0, 3).join(" / ").slice(0, 500)}` : ""}` : `${essai ? "TEST : RIEN n'est publié · " : ""}${variantes.length > 1 ? `Couleurs : ${choix} · ` : ""}${v1.slides.length} slides, textes d'Edgar relus · publication au prochain créneau libre (13 h ou 18 h)`,
     apercu: {
       format: "rose", image: planche ?? v1.slides[0], images: [...(planche ? [planche] : []), ...v1.slides], story: v1.story,
       planche, variantes, couleur: 1, legende: meta.legende,
       // Le publieur attend que l'heure soit passée, puis place le post au prochain créneau libre (sujet.file).
-      heure: new Date(Date.now() + 15 * 60e3).toISOString(), ref, version, etape: "post", dossier, parametres: { tache: meta.tache ?? null },
-      sujet: { type: meta.type ?? "rose", nom: meta.titre, slug: meta.slug ?? null, file: true, essai },
+      heure: meta.agenda ? new Date(meta.heure).toISOString() : new Date(Date.now() + 15 * 60e3).toISOString(), ref, version, etape: "post", dossier, parametres: { tache: meta.tache ?? null },
+      sujet: { type: meta.type ?? "rose", nom: meta.titre, slug: meta.slug ?? null, ...(meta.agenda ? { agenda: true } : { file: true }), essai },
       creneau: { heure: "13:00 ou 18:00", format: "carrousel", contenu: "Post de Rose (atelier)" },
       texte: `${variantes.length > 1 ? `COULEURS : ${choix}\n\n` : ""}LÉGENDE\n${meta.legende}\n\nSOURCES\n${sources.map((s, i) => `${i + 1}. ${s}`).join("\n") || "(aucune)"}`,
-      effet: essai
+      effet: meta.agenda
+        ? `✅ = bon : je te renvoie les images et la légende à ${heureParis(meta.heure)}, tu postes à la main\n✏️ puis ta consigne = ChatGPT corrige et te renvoie une nouvelle version\n❌ = abandonné`
+        : essai
         ? "✅ = Instagram contrôle les images, RIEN n'est publié (test)\n✏️ puis « 2 », « 3 » ou « 4 » = cette couleur ; ✏️ puis une consigne = Rose le refait\n❌ = post abandonné"
         : "✅ = publié au prochain créneau libre (13 h ou 18 h, 2 posts par jour au plus), en couleur 1\n✏️ puis « 2 », « 3 » ou « 4 » = cette couleur ; ✏️ puis une consigne = Rose le refait\n❌ = post abandonné, rien n'est publié",
     },
-    risque: "faible", expire_dans_heures: 72,
+    risque: "faible", expire_dans_heures: meta.agenda ? Math.max(6, (Date.parse(meta.heure) - Date.now()) / 3600e3 + 6) : 72,
   });
   if (meta.tache) {
     const { data: t } = await supabase.from("qg_taches").select("id, agent, consigne").eq("id", meta.tache).maybeSingle();

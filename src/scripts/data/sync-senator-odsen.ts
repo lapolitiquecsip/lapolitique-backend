@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
+import { actualiserBioDeSecours, normaliserGroupeSenat, partiSenateur } from "../../lib/groupes-senat.js";
 
 // Données officielles des sénateurs — ODSEN (open data du Sénat).
 // Remplit des champs précis et fiables (naissance, profession, groupe, commission…) pour
@@ -42,7 +43,7 @@ export async function syncSenatorOdsen() {
   const rows = parseCsv(text);
   const hdr = rows[0];
   const H = (name: string) => hdr.findIndex(h => h.toLowerCase().includes(name.toLowerCase()));
-  const iMat = H("Matricule"), iNom = H("Nom usuel"), iPre = H("nom usuel"), iEtat = H("tat"),
+  const iMat = H("Matricule"), iNom = H("Nom usuel"), iEtat = H("tat"),
         iNai = H("Date naissance"), iGrp = H("Groupe politique"), iCom = H("Commission permanente"),
         iCirc = H("Circonscription"), iMail = H("lectronique"), iCsp = H("Cat"), iProf = H("Description de la profession");
   // Prénom = colonne juste après "Nom usuel".
@@ -67,7 +68,7 @@ export async function syncSenatorOdsen() {
     throw new Error(`ODSEN illisible (${activeByMat.size} sénateurs actifs lus, colonnes ${iMat}/${iEtat}/${iNom}) : fichier indisponible ou changé. Aucune écriture.`);
   }
 
-  const { data: senators, error } = await supabase.from("senators").select("id, first_name, last_name, photo_url");
+  const { data: senators, error } = await supabase.from("senators").select("id, first_name, last_name, photo_url, biography, party");
   if (error) throw error;
 
   // Photo officielle senat.fr : {nom}_{prenom}{matricule}[_carre].jpg — on garde celle qui existe.
@@ -96,7 +97,7 @@ export async function syncSenatorOdsen() {
     };
     // « Aucun » / « Aucune » : le Sénat n'a pas encore reporté groupe et commission
     // (après un renouvellement). On garde alors la valeur lue sur senat.fr.
-    const grp = (r[iGrp] || "").trim(), com = (r[iCom] || "").trim();
+    const grp = normaliserGroupeSenat((r[iGrp] || "").trim()), com = (r[iCom] || "").trim();
     if (grp && !/^aucun/i.test(grp)) payload.senate_group = grp;
     if (com && !/^aucune?/i.test(com)) payload.committee = com;
     // Rattrapage photo : sénateur sans photo → on tente senat.fr (utile pour les nouveaux entrants
@@ -104,7 +105,22 @@ export async function syncSenatorOdsen() {
     if (!s.photo_url) { const p = await findPhoto(r[iNom] || "", r[iPrenom] || "", r[iMat] || ""); if (p) { payload.photo_url = p; photos++; } }
     const { error: upErr } = await supabase.from("senators").update(payload).eq("id", s.id);
     if (upErr) console.warn(`  ! update ${s.last_name}:`, upErr.message);
-    else ok++;
+    else {
+      ok++;
+      const party = partiSenateur(s.party, grp);
+      if (party !== s.party) {
+        const { error } = await supabase.from("senators").update({ party }).eq("id", s.id).eq("party", s.party);
+        if (error) throw error;
+      }
+      if (payload.senate_group && payload.committee && s.biography) {
+        const biography = actualiserBioDeSecours(s.biography, grp, com);
+        if (biography === s.biography) continue;
+        // Une biographie renseignée entre la lecture et l'écriture reste prioritaire.
+        const { error: bioErr } = await supabase.from("senators").update({ biography })
+          .eq("id", s.id).eq("biography", s.biography);
+        if (bioErr) throw bioErr;
+      }
+    }
   }
   // Statut « en fonction » : ACTIF dans ODSEN = en fonction ; absent = sorti (décès, démission,
   // remplacement par le suppléant…). Tolérant si la colonne `sitting` n'existe pas encore.
@@ -140,7 +156,7 @@ export async function syncSenatorOdsen() {
     newSen.push({
       first_name: pre.trim(), last_name: nom.trim(), slug, senate_matricule: mat,
       photo_url: await findPhoto(nom, pre, mat),
-      senate_group: (r[iGrp] || "").trim() || null, department: (r[iCirc] || "").trim() || null,
+      senate_group: normaliserGroupeSenat((r[iGrp] || "").trim()) || null, department: (r[iCirc] || "").trim() || null,
       birth_date: cleanDate(r[iNai]), profession: (r[iProf] || "").trim() || null,
       csp: (r[iCsp] || "").trim() || null, committee: (r[iCom] || "").trim() || null,
       email: (r[iMail] || "").trim() || null, sitting: true,

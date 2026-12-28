@@ -6,3 +6,4 @@ data/official-local/
 *.zip
 *.log
 scratch/
+scripts/extraits-pc.log

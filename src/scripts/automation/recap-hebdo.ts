@@ -9,7 +9,9 @@ import { faitsDesAlertes } from "../../lib/faits-suivis.js";
 import { envoyerMail, adressesDesMembres, gabarit, rubrique, ligne, bouton, esc, resumeCourt, SITE_URL, COULEURS, simulation, antiDoublon } from "../../lib/mail.js";
 
 /**
- * « La semaine politique en 5 minutes » — récap du samedi pour les membres Pro.
+ * « La semaine politique en 5 minutes » — récap du samedi pour les membres Pro et Premium,
+ * et « Mon brief politique » pour les comptes gratuits qui l'ont demandé (brief_consenti_le),
+ * avec un encart qui présente Premium.
  *
  * Partie commune (calculée une fois) : un édito rédigé par l'IA à partir de ce que
  * le site a publié dans la semaine, puis Parlement (lois, Assemblée, Sénat),
@@ -24,6 +26,7 @@ import { envoyerMail, adressesDesMembres, gabarit, rubrique, ligne, bouton, esc,
  *   --test=adresse@exemple.fr  : un seul envoi, à ce membre, à toute heure, sans journal
  *   --force                    : ignore l'heure (rattrapage)
  *   --apercu=fichier.html      : écrit l'e-mail du premier membre dans un fichier, n'envoie rien
+ *   --formule=gratuit          : avec --test, force la version (pro, premium, gratuit)
  *   --relecture                : vendredi soir — aperçu envoyé aux administrateurs, chaque ligne
  *                                avec « Retirer de l'envoi » ; l'édito est figé pour samedi
  */
@@ -34,6 +37,7 @@ const FORCE = process.argv.includes("--force");
 const RELECTURE = process.argv.includes("--relecture");
 // Lignes retirées à la relecture du vendredi (clé = titre normalisé).
 const cleTitre = (t: string) => crypto.createHash("md5").update(norm(String(t || "")).replace(/\s+/g, " ").trim().slice(0, 140)).digest("hex").slice(0, 16);
+type Formule = "pro" | "premium" | "gratuit";
 let EXCLUES = new Set<string>();
 let SAMEDI = "";
 const JOUR = 86400000;
@@ -226,8 +230,9 @@ function ligneR(o: Parameters<typeof ligne>[0], mode: "unique" | "libre" | "repe
 
 function composer(commun: Awaited<ReturnType<typeof semaine>>, ed: Awaited<ReturnType<typeof edito>>, perso: {
   prenom: string; votes: any[]; suivis: any[]; local: Info[]; sujets: (Info & { domaine: string })[]; lieu: string | null; demo: boolean; jeton: string | null;
-  textes: any[]; videos: Info[]; faits: Map<string, string>;
+  textes: any[]; videos: Info[]; faits: Map<string, string>; formule?: Formule;
 }, debut: Date, fin: Date) {
+  const formule: Formule = perso.formule || "pro";
   const blocs: string[] = [];
   NOUVEAU = antiDoublon();
   const mots = (s: string) => s.split(/\s+/).length;
@@ -312,15 +317,23 @@ function composer(commun: Awaited<ReturnType<typeof semaine>>, ed: Awaited<Retur
   // Le fil de la semaine (si la place le permet)
   if (commun.actualites.length && lecture < 650) blocs.push(rubrique("📰", "Aussi cette semaine", "#475569", lignes(commun.actualites.slice(0, 4), "#475569")));
 
+  // Compte gratuit : ce que Premium ajoute (seulement ce qui existe vraiment).
+  if (formule === "gratuit") blocs.push(`<div style="margin-top:30px;padding:18px 20px;border-radius:16px;background:#fff7ed;border:1px solid #fed7aa">
+      <div style="font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#c2410c">Avec Premium</div>
+      <div style="font-size:14px;line-height:1.6;color:${COULEURS.encre};margin-top:8px">▸ Une alerte à chaque vote des élus que vous suivez, sans limite d'élus<br>▸ Chaque loi expliquée mesure par mesure, avec l'analyse des votes<br>▸ Le budget de votre commune et de vos collectivités</div>
+      <div style="margin-top:12px">${bouton("Essayer Premium 7 jours gratuits", `${SITE_URL}/premium/?via=brief`, "#ea580c")}</div>
+      <div style="font-size:12px;color:${COULEURS.doux};margin-top:6px">Puis 3,99 € par mois, sans engagement. Rien n'est prélevé pendant l'essai.</div>
+    </div>`);
+
   const minutes = Math.max(3, Math.min(6, Math.round(lecture / 200)));
   const desabo = perso.jeton ? `${SITE_URL}/desabonnement/?t=${perso.jeton}` : `${SITE_URL}/dashboard#preferences`;
   const html = gabarit({
     preheader: ed?.accroche || "Ce qu'il faut retenir de la semaine politique.",
     surtitre: `Semaine du ${fmtJour(debut)} au ${fmtJour(fin)}`,
-    titre: "La semaine politique <span style=\"color:#a78bfa\">en 5 minutes</span>",
+    titre: formule === "gratuit" ? "Mon brief <span style=\"color:#a78bfa\">politique</span>" : "La semaine politique <span style=\"color:#a78bfa\">en 5 minutes</span>",
     sousTitre: `${perso.prenom ? `Bonjour ${esc(perso.prenom)} — ` : ""}lecture : ${minutes} min · sélectionné pour vous d'après votre profil.`,
     corps: blocs.join("") + bouton("Ouvrir mon espace", `${SITE_URL}/dashboard`, "#7c3aed"),
-    pied: `Vous recevez ce récap car vous êtes membre Pro de La Politique C'est Simple.<br>
+    pied: `${formule === "gratuit" ? "Vous recevez ce brief car vous l'avez demandé en créant votre compte gratuit" : `Vous recevez ce récap car vous êtes membre ${formule === "pro" ? "Pro" : "Premium"}`} de La Politique C'est Simple.<br>
       <a href="${SITE_URL}/dashboard#preferences" style="color:#64748b">Personnaliser mes alertes</a> · <a href="${desabo}" style="color:#64748b">Ne plus recevoir le récap</a>`,
   });
   return { html, desabo, minutes };
@@ -355,6 +368,7 @@ async function main() {
 
   // Destinataires : membres Pro (ou le membre de test).
   let ids: string[];
+  const formules = new Map<string, Formule>();
   if (RELECTURE) {
     ids = ((await supabase.from("administrateurs").select("user_id")).data || []).map((a: any) => a.user_id);
   } else if (TEST) {
@@ -367,13 +381,24 @@ async function main() {
     }
     if (!trouve) throw new Error(`Aucun compte pour ${TEST}`);
     ids = [trouve];
+    const t = (await supabase.from("profiles").select("subscription_tier").eq("id", trouve).maybeSingle()).data?.subscription_tier;
+    formules.set(trouve, arg("formule") as Formule || (t === "pro" ? "pro" : t === "elite" ? "premium" : "gratuit"));
   } else {
-    ids = (await fetchAll("profiles", "id", q => q.eq("subscription_tier", "pro"))).map((p: any) => p.id);
+    const payants = await fetchAll("profiles", "id, subscription_tier", q => q.in("subscription_tier", ["pro", "elite"]));
+    for (const p of payants) formules.set(p.id, p.subscription_tier === "pro" ? "pro" : "premium");
+    // Comptes gratuits : seulement ceux qui ont coché « Recevoir mon brief » (consentement explicite).
+    const consentis = (await fetchAll("user_preferences", "user_id", q => q.not("brief_consenti_le", "is", null))).map((p: any) => p.user_id);
+    if (consentis.length) {
+      const gratuits = await fetchAll("profiles", "id, subscription_tier", q => q.in("id", consentis));
+      for (const p of gratuits) if (!formules.has(p.id) && !["pro", "elite"].includes(p.subscription_tier)) formules.set(p.id, "gratuit");
+    }
+    ids = [...formules.keys()];
   }
   const prefs = new Map((await fetchAll("user_preferences", "user_id, interests, region, department, city, age_range, profession, perimetre, recap_hebdo, jeton_desabo, consentement_suivis", q => q.in("user_id", ids))).map((p: any) => [p.user_id, p]));
   const deja = TEST || APERCU || RELECTURE ? new Set<string>() : new Set((await fetchAll("recaps_envoyes", "user_id", q => q.eq("semaine", samedi))).map((r: any) => r.user_id));
   const destinataires = RELECTURE ? ids : ids.filter(id => (prefs.get(id)?.recap_hebdo ?? true) && !deja.has(id));
-  console.log(`[Récap] ${destinataires.length} destinataire(s) (${ids.length} membre(s) Pro, ${deja.size} déjà servi(s)).`);
+  const nb = (f: Formule) => [...formules.values()].filter(x => x === f).length;
+  console.log(`[Récap] ${destinataires.length} destinataire(s) (${ids.length} inscrit(s) : ${nb("pro")} Pro, ${nb("premium")} Premium, ${nb("gratuit")} gratuit(s) ; ${deja.size} déjà servi(s)).`);
   if (!destinataires.length) return;
 
   const commun = await semaine(debut.toISOString());
@@ -472,7 +497,7 @@ async function main() {
 
     const { html, desabo, minutes } = composer(commun, ed, {
       prenom: prenom.get(id) || "", votes, suivis, local, sujets, lieu: p?.city || null, demo, jeton: p?.jeton_desabo || null,
-      textes: textesSemaine, videos, faits,
+      textes: textesSemaine, videos, faits, formule: formules.get(id) || "pro",
     }, debut, fin);
 
     if (APERCU) {
@@ -481,6 +506,7 @@ async function main() {
     const adresse = adresses.get(id);
     if (!adresse) continue;
     const sujet = RELECTURE ? `[Relecture] Récap de samedi : retirez ce qui ne doit pas partir${ed?.accroche ? ` — ${ed.accroche}` : ""}`
+      : formules.get(id) === "gratuit" ? `Mon brief politique : ${ed?.accroche || `la semaine du ${fmtJour(debut)} au ${fmtJour(fin)}`}`
       : ed?.accroche ? `La semaine politique en 5 min : ${ed.accroche}` : `La semaine politique en 5 minutes — ${fmtJour(fin)}`;
     if (await envoyerMail(adresse, sujet.slice(0, 140), html, { desabo })) {
       envoyes++;

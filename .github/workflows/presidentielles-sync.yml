@@ -1,9 +1,11 @@
 name: Présidentielles 2027
 on:
-  schedule:
-    # 08:35 UTC, après la remise à zéro du quota Gemini gratuit (07:00 UTC). À 23:35 UTC
-    # (exécuté vers 02:30 par GitHub), le quota du jour était vide et le passage échouait.
-    - cron: '35 8 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # 08:35 UTC, après la remise à zéro du quota Gemini gratuit (07:00 UTC). À 23:35 UTC
+  # (exécuté vers 02:30 par GitHub), le quota du jour était vide et le passage échouait.
+  # lanceur: '35 8 * * *'
   workflow_dispatch:
 concurrency:
   group: presidentielles-sync
@@ -17,7 +19,6 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       TREG_TOKEN: ${{ secrets.TREG_TOKEN }}
       LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}   # recherche web des positions candidats
@@ -42,10 +43,24 @@ jobs:
       #    Propositions/idées de chaque candidat (site officiel du mouvement).
       # Une étape en échec n'annule plus les suivantes (31/10/2026) : le fil des candidats et les positions
       # passaient à la trappe. La tâche reste marquée en échec, l'alerte demeure.
+      # 13/12/2026 : chaque document (page, sous-pages, PDF) de 19 candidats est relu CHAQUE JOUR ; l'IA n'est
+      #    rappelée que si le texte officiel a changé (empreinte), les « ? » des propositions inchangées sont gardés.
       - run: npm run data:sync-candidate-proposals
+        timeout-minutes: 30
+        continue-on-error: true
       # 2bis) Explique chaque proposition (le « ? ») avec chiffres nationaux vérifiés.
       - run: npm run data:explain-proposals
         if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          EXPLAIN_BATCH: "480"
+      # 2ter) Contrôle de TOUS les candidats déclarés (0 €) : programme relu < 8 j, pages des programmes
+      #       repris à la main guettées, parution chez les candidats sans programme, « ? » manquants ou
+      #       défectueux. Écarts → tâche pour Gustave (une fois par semaine et par écart).
+      - run: npx tsx src/scripts/agents/controle-programmes.ts
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        continue-on-error: true
       # 3) Fil d'actualité de chaque candidat : chaque article est lu et contrôlé avant publication.
       - run: npm run automation:presidential-news
         if: ${{ !cancelled() }}

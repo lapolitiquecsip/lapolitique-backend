@@ -3,7 +3,6 @@ import crypto from "crypto";
 import * as cheerio from "cheerio";
 import { supabase } from "../../config/supabase.js";
 import { lireCycle, signaler, sansAccent } from "../../lib/cycles.js";
-import { PROGRAMS } from "../data/sync-candidate-proposals.js";
 import { lirePageOfficielle, liensDuTexte } from "../../lib/lecture-officielle.js";
 
 /**
@@ -45,15 +44,9 @@ const SITES: Record<string, { index: string[]; filiere: "sync-hebdo" | "agents" 
     ],
   },
 };
-// Les candidats déjà relevés chaque semaine : même adresse que la tâche existante, pour ne
-// pas tenir deux listes.
-const NOM_VERS_SLUG: Record<string, string> = {
-  "david lisnard": "david-lisnard", "bruno retailleau": "bruno-retailleau", "delphine batho": "delphine-batho",
-};
-for (const [nom, p] of Object.entries(PROGRAMS)) {
-  const slug = NOM_VERS_SLUG[nom];
-  if (slug) SITES[slug] = { filiere: "sync-hebdo", index: [p.base + p.index] };
-}
+// Les programmes écrits des autres candidats (sync-candidate-proposals, PROGRAMS) ne passent plus par
+// ici depuis le 13/12/2026 : cette tâche relit chaque document chaque jour, repère seule un texte modifié
+// ou une nouvelle page thème (empreinte), et controle-programmes.ts guette les parutions des autres.
 
 const propre = (u: string) => u.split("#")[0].split("?")[0].replace(/\/+$/, "") + "/";
 const md5 = (s: string) => crypto.createHash("md5").update(s).digest("hex");

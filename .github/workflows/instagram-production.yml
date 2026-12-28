@@ -3,9 +3,12 @@ name: Instagram — production (Noémie, Basile, Rose)
 # (Gemini gratuit, quota remis à zéro à 8 h). Toutes les 15 min, 8 h-21 h : refait les posts « ✏️ »
 # et publie ceux validés « ✅ » à l'heure de leur créneau. Voir src/scripts/marketing/instagram-production.ts.
 on:
-  schedule:
-    - cron: '10 7 * * *'
-    - cron: '*/15 7-20 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # 14/12/2026 : préparation des carrousels du jour EN PAUSE (Hippolyte les fait avec ChatGPT). Remettre la ligne pour relancer.
+  # - cron: '10 7 * * *'
+  # lanceur: '5 8,10,13,16,19 * * *'  (plafond IA du 14/12/2026 ; avant : '*/15 7-20 * * *')
   workflow_dispatch:
     inputs:
       mode:
@@ -27,7 +30,6 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       # Noémie relit le compte avant de choisir (pas de doublon avec ce qui est déjà paru).
       INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
       INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
@@ -44,7 +46,6 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
       INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
     steps:
@@ -56,3 +57,6 @@ jobs:
       - if: fromJSON(steps.besoin.outputs.refaire || '0') > 0
         run: npx playwright install --with-deps chromium
       - run: npx tsx src/scripts/marketing/instagram-production.ts --publier
+      # Agenda des posts (09/12) : ouvre les créneaux, lance Rose / Edgar à temps, rappels et suivi (src/scripts/marketing/agenda.ts).
+      - if: always()
+        run: npx tsx src/scripts/marketing/agenda.ts --planifier

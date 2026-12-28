@@ -6,11 +6,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { supabase } from "../../config/supabase.js";
 import { redigerActuAtelier, redigerProgramme, type ActuAtelier, type Consignes } from "../../lib/basile.js";
-import { publierCarrousel, publierReel, publierStory, verifierPublication, verifierReel } from "../../lib/instagram.js";
+import { igGet, publierCarrousel, publierReel, publierStory, verifierPublication, verifierReel } from "../../lib/instagram.js";
 import { historique, jugerIdees, postsDuCandidat, resumePost, themeCite, type PostPasse } from "../../lib/instagram-historique.js";
 import { leconsVeilleValidees } from "../../lib/iris-analyse.js";
 import { dernierRapport, inspirationForme, porteur, type RapportIris } from "../../lib/iris-rapport.js";
-import { aExecuter, aRevoir, demander, echec, encoreValidee, executee, noter, passage, tacheFinie, tachesAFaire } from "../../lib/qg.js";
+import { aExecuter, aRevoir, demander, echec, encoreValidee, executee, informer, noter, passage, tacheFinie, tachesAFaire } from "../../lib/qg.js";
+import { publierTikTok } from "../../lib/tiktok.js";
 import { couleursAtelier, rendreActuAjuste, rendreActuAtelier, rendreProgrammeAjuste, rendreProgrammeAtelier, type CouleurAtelier } from "../../lib/visuels/atelier.js";
 import { plancheCouleurs } from "../../lib/visuels/charte.js";
 import { couleursPubliees, proposerCouleurs, type Rvb } from "../../lib/visuels/couleurs.js";
@@ -273,6 +274,7 @@ async function fabriquer(sujet: Sujet, couleurs: CouleurAtelier[], ref: string, 
 }
 
 async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, k: Consignes = {}, cleForcee?: string) {
+  if (!ESSAI && !(await ancienAtelierActif())) throw new Error("Carrousels sur WhatsApp arrêtés (Hippolyte, 27/12/2026) : il les fait avec ChatGPT, à partir du mail d'idées de 21 h.");
   // 4 palettes profondes de l'atelier pas encore publiées sur le compte (posts faits à la main compris).
   const usages = await couleursPubliees(NAV).catch(e => { console.log(`::notice::couleurs publiées illisibles : ${(e as Error).message}`); return []; });
   const palettes = await couleursAtelier(NAV);
@@ -316,8 +318,15 @@ async function deposer(sujet: Sujet, c: Creneau, heureIso: string, version = 1, 
  * Le post part ensuite en validation sur WhatsApp, comme tous les autres : la tâche s'arrête là.
  */
 async function faireTaches() {
+  const ancien = await ancienAtelierActif();
   for (const t of await tachesAFaire([NOEMIE, AGENT, `${AGENT}#basile`])) {
     const p = (t.parametres ?? {}) as Record<string, any>;
+    // Ancien atelier coupé (09/12) : le post est confié à Rose, qui le fait au plugin carrousel v2.
+    if (!ancien) {
+      await supabase.from("qg_taches").insert({ agent: "claude:rose", consigne: `Carrousel (plugin carrousel-lpcs v2, jamais l'ancien atelier) : ${t.consigne}`, parametres: { ...p, transmis_par: t.id }, donnee_par: t.donnee_par ?? "co-ceo" });
+      await tacheFinie(t, true, "Transmis à Rose : l'ancien atelier est coupé depuis le 09/12 (plugin carrousel v2).", "marketing");
+      continue;
+    }
     try {
       const passe = [...(await historique()), ...(await enAttente())];
       const type = p.type === "programme" || p.slug ? "programme" : "actu";
@@ -413,6 +422,7 @@ async function creneauOuvert(): Promise<boolean> {
 
 /** Chaque idée ★★★★★ récente pas encore traitée : un post de l'atelier, dans la file des créneaux. */
 async function preparerIdees(): Promise<number> {
+  if (!(await ancienAtelierActif())) { console.log("Carrousels sur WhatsApp arrêtés (Hippolyte, 27/12/2026) : il les fait avec ChatGPT, à partir du mail d'idées de 21 h."); return 0; }
   const depuis = jourDe(new Date(Date.now() - 86400e3));
   const { data } = await supabase.from("veille_posts").select("cle, importance, titre, faits, jour").eq("statut", "pret").eq("importance", 5).gte("jour", depuis)
     .not("faits", "is", null).order("detecte_le", { ascending: false }).limit(30);
@@ -458,7 +468,20 @@ async function fileActive() {
   return (data ?? []).some((d: any) => d.apercu?.sujet?.file);
 }
 
+/**
+ * 09/12/2026, Hippolyte : « le nouveau post proposé ressemble à ceux d'avant que je n'aimais pas ». L'ancien atelier
+ * (idées ★★★★★ mises en carrousel, actu du calendrier, reel « atelier » d'Oscar) est COUPÉ : les sujets viennent de la
+ * sélection d'Iris (ce qui a surperformé dans la niche, moins de 7 jours), choisis par Hippolyte sur WhatsApp ; les
+ * carrousels sont faits par Rose (plugin carrousel-lpcs v2), les reels par le kit v4 (oscar --v4). Rallumer seulement
+ * sur sa demande : qg_etat « ancien_atelier » { "actif": true }.
+ */
+async function ancienAtelierActif(): Promise<boolean> {
+  const { data } = await supabase.from("qg_etat").select("valeur").eq("cle", "ancien_atelier").maybeSingle();
+  return (data?.valeur as any)?.actif === true;
+}
+
 async function preparer() {
+  if (!ESSAI && !(await ancienAtelierActif())) { console.log("Ancien atelier coupé (09/12) : les sujets viennent de la sélection d'Iris."); return; }
   if (!ESSAI) await preparerIdees();
   const creneaux = await creneauxDuJour();
   if (!creneaux.length && !TYPE_FORCE) { console.log("Aucun créneau aujourd'hui (repos ou montée en charge)."); return; }
@@ -517,15 +540,123 @@ async function preparerTest() {
   }
 }
 
-async function publier() {
+/* ─────────────────────────────── Jamais deux fois le même post (09/12) ─────────────────────────────── */
+// Incident du 09/12 : deux versions du même carrousel (« Privatiser l'audiovisuel public ? », v4 publiée le 08/12 à 18 h 27,
+// v3 validée ensuite) → la v3 est partie le lendemain à 13 h. Avant CHAQUE publication, on regarde ce qui est déjà en
+// ligne sur le compte (API Instagram : posts faits à la main compris) et ce que le QG a déjà publié ; un post publié
+// annule ses autres versions encore en attente.
+
+const motsDe = (t: string) => new Set(t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/#[\w-]+/g, " ").split(/[^a-z0-9]+/).filter(m => m.length > 3));
+const debutDe = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 110);
+const sujetDe = (n: unknown) => String(n ?? "").replace(/\((v\d+|refait[^)]*|[^)]*plugin[^)]*|[^)]*sans logo[^)]*)\)/gi, "").replace(/\s+/g, " ").trim().toLowerCase();
+function proches(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (debutDe(a) && debutDe(a) === debutDe(b)) return true;
+  const x = motsDe(a.slice(0, 600)), y = motsDe(b.slice(0, 600));
+  if (x.size < 8 || y.size < 8) return false;
+  let commun = 0;
+  for (const m of x) if (y.has(m)) commun++;
+  return commun / Math.min(x.size, y.size) >= 0.6;
+}
+
+/** Le lien du post déjà en ligne qui fait doublon avec cette demande (21 derniers jours), sinon null. */
+async function dejaEnLigne(d: { id: string }, a: any): Promise<string | null> {
+  const legende = String(a.legende ?? "");
+  const sujet = sujetDe(a.sujet?.nom);
+  // 1. Le compte lui-même (les posts faits à la main y sont aussi).
+  try {
+    const r: any = await igGet(`${process.env.INSTAGRAM_USER_ID || "17841472097024685"}/media`, { fields: "caption,permalink,timestamp", limit: 30 });
+    for (const m of (r.data ?? []) as any[]) {
+      if (Date.now() - Date.parse(m.timestamp) > 21 * 864e5) continue;
+      if (proches(legende, String(m.caption ?? ""))) return m.permalink;
+    }
+  } catch (e) { console.log(`Doublons (Instagram) : ${(e as Error).message.slice(0, 120)}`); }
+  // 2. Ce que le QG a déjà publié : même sujet (versions v2, v3…) ou même légende.
+  const { data } = await supabase.from("qg_demandes").select("id, apercu, resultat").eq("action", ACTION).eq("statut", "executee")
+    .gte("execute_le", new Date(Date.now() - 21 * 864e5).toISOString()).neq("id", d.id);
+  for (const x of (data ?? []) as any[]) {
+    if ((x.resultat as any)?.test) continue;
+    const ax = x.apercu ?? {};
+    if ((sujet && sujet === sujetDe(ax.sujet?.nom)) || proches(legende, String(ax.legende ?? ""))) return (x.resultat as any)?.lien ?? "(déjà publié)";
+  }
+  return null;
+}
+
+/** Un post est parti : ses autres versions (même sujet) en attente ou validées sont annulées. */
+async function annulerAutresVersions(d: { id: string }, a: any, lien: string | null) {
+  const sujet = sujetDe(a.sujet?.nom);
+  if (!sujet) return;
+  const { data } = await supabase.from("qg_demandes").select("id, apercu").eq("action", ACTION).in("statut", ["a_valider", "validee", "a_modifier"]).neq("id", d.id);
+  for (const x of (data ?? []) as any[]) {
+    if (sujetDe(x.apercu?.sujet?.nom) !== sujet || x.apercu?.sujet?.essai) continue;
+    await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { autre_version_publiee: lien, par: d.id } }).eq("id", x.id);
+  }
+}
+
+/** Une consigne d'Hippolyte sur un post devient une leçon durable (lue par Edgar, Rose et Iris). */
+async function instagramLecon(consigne: string, demande: string) {
+  const texte = consigne.replace(/📎\s*\S+/g, "").trim();
+  if (texte) await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texte, preuve: { demande } });
+}
+
+/**
+ * Mode de publication (09/12/2026, décision d'Hippolyte : « mets-les en brouillon, je gère après pour les poster ») :
+ * qg_etat « publication_mode » { instagram: "manuel" | "auto" } — défaut MANUEL. En manuel, rien n'est publié sur
+ * Instagram : à l'heure du créneau (15 min avant), la vidéo ou les images et la légende repartent sur WhatsApp, prêtes à
+ * poster, et le reel part en BROUILLON sur TikTok (boîte de réception de l'appli).
+ */
+async function modeInstagram(): Promise<"manuel" | "auto"> {
+  const { data } = await supabase.from("qg_etat").select("valeur").eq("cle", "publication_mode").maybeSingle();
+  return (data?.valeur as any)?.instagram === "auto" ? "auto" : "manuel";
+}
+
+async function remettrePret(d: { id: string; titre: string }, a: any) {
+  const hp = new Date(a.heure).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+  // Le créneau de l'agenda dit où poster (10/12 : 2 posts par jour sur TikTok, certains créneaux TikTok seulement).
+  const { data: cr } = await supabase.from("agenda_posts").select("plateformes").eq("creneau", new Date(a.heure).toISOString()).maybeSingle();
+  const plateformes: string[] = (cr?.plateformes as string[] | undefined) ?? ["instagram", "tiktok"];
+  const ou = plateformes.includes("instagram") && plateformes.includes("tiktok") ? "sur Instagram et TikTok" : plateformes.includes("tiktok") ? "sur TikTok SEULEMENT" : "sur Instagram SEULEMENT";
+  let tiktok = "";
+  if (a.format === "reel") {
+    const tt: any = plateformes.includes("tiktok") ? await publierTikTok(a.video_ig ?? a.video, a.legende ?? "", { brouillon: true }).catch(e => ({ erreur: (e as Error).message })) : null;
+    tiktok = !plateformes.includes("tiktok") ? "" : !tt ? "\nTikTok pas encore branché : poste-le à la main sur TikTok."
+      : tt.erreur ? `\nTikTok : ${tt.erreur} → poste-le à la main.`
+      : "\n🎵 TikTok : il t'attend en BROUILLON (notification « vidéo prête » dans l'appli) ; colle la même légende.";
+    await informer({ agent: NOEMIE, texte: `⏰ ${hp} : à poster maintenant ${ou} (reel) — « ${d.titre.replace(/^Reel [0-9:]+ : /, "")} »\nVidéo (qualité Instagram) : ${a.video_ig ?? a.video}${a.image ? `\nCouverture : ${a.image}` : ""}${tiktok}\nLa légende est dans le message suivant.`, cle: `pret-${d.id}` });
+  } else {
+    const choisie = retenue(a);
+    await informer({ agent: NOEMIE, texte: `⏰ ${hp} : à poster maintenant ${ou} (carrousel${plateformes.includes("tiktok") ? ", en mode photo sur TikTok" : ""}, ${choisie.images.length} images dans l'ordre ci-dessus) — « ${d.titre} »${choisie.story ? `\nStory : ${choisie.story}` : ""}\nLa légende est dans le message suivant.`, images: choisie.images.slice(0, 6).map((url: string, i: number) => ({ url, legende: `${i + 1}/${choisie.images.length}` })), cle: `pret-${d.id}` });
+    if (choisie.images.length > 6) await informer({ agent: NOEMIE, texte: `Images suivantes du carrousel :\n${choisie.images.slice(6).map((u: string, i: number) => `${i + 7}. ${u}`).join("\n")}`, cle: `pret-suite-${d.id}` });
+  }
+  await informer({ agent: NOEMIE, texte: a.legende ?? "", cle: `pret-legende-${d.id}` });
+  await executee(d as any, { manuel: true, remis_le: new Date().toISOString() });
+  console.log(`Prêt à poster (manuel) : ${d.titre}`);
+}
+
+async function publier(agendaSeul = false) {
+  const mode = await modeInstagram();
+  // --remettre-agenda (23/12) : les carrousels de l'agenda seulement, toutes les 10 min depuis le serveur (remise à l'heure).
+  const garde = (x: any) => !agendaSeul || !!x.apercu?.sujet?.agenda;
   // ✏️ : Basile et Rose refont le post avec la consigne, qui devient une leçon durable.
-  for (const d of (await aRevoir(NOEMIE)).filter(x => x.action === ACTION)) {
+  for (const d of (await aRevoir(NOEMIE)).filter(x => x.action === ACTION && garde(x))) {
     const a = d.apercu as any;
     const consigne = (d.commentaire ?? "").trim();
     if (!consigne || !a?.sujet) continue;
     if (a.format === "reel") {
       await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { refait: true } }).eq("id", d.id);
       const pr = a.parametres ?? {};
+      // Reel du kit v4 (09/12) : Edgar reprend SON script JSON avec la consigne, puis le redépose à Oscar v4.
+      if (pr.tache) {
+        const { data: tv4 } = await supabase.from("qg_taches").select("parametres").eq("id", pr.tache).maybeSingle();
+        await supabase.from("qg_taches").insert({
+          agent: "claude:redacteur", donnee_par: "hippolyte",
+          consigne: `Refaire le reel v4 « ${a.sujet?.nom ?? d.titre} » avec la consigne d'Hippolyte : ${consigne.replace(/📎\s*\S+/g, "").trim().slice(0, 500)}. Le script précédent est dans parametres.spec_precedent : corrige-le (dans ~/lpcs/travail/reels mis sur origin/main, oscar/SPEC-REEL-V4.md), vérifie les faits, puis \`npx tsx src/scripts/marketing/oscar.ts --deposer-v4 <fichier> --tache <id de cette tâche>\`.`,
+          parametres: { origine: "refaire-reel-v4", demande: d.id, spec_precedent: (tv4?.parametres as any)?.spec ?? null, consigne_hippolyte: consigne, choix: pr.choix ?? null },
+        });
+        await instagramLecon(consigne, d.id);
+        await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Edgar reprend le script du reel avec ta consigne, puis Oscar le remonte (kit v4) : il revient ici pour ✅." });
+        continue;
+      }
       await supabase.from("qg_taches").insert({ agent: OSCAR, consigne: `Refaire le reel ${a.sujet.nom}, ${a.sujet.theme} : ${consigne.slice(0, 300)}`,
         parametres: { ...pr, slug: a.sujet.slug, theme: a.sujet.theme, heure: a.heure, consigne: consigne.replace(/📎\s*\S+/g, "").trim(), test: !!a.sujet.essai, version: (a.version ?? 1) + 1 }, donnee_par: "hippolyte" });
       await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Oscar refait le reel avec ta consigne (au prochain tour du co-CEO, dans l'heure)." });
@@ -554,7 +685,7 @@ async function publier() {
       await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texteSeul, preuve: { demande: d.id, par: "rose" } });
       await supabase.from("qg_taches").insert({ agent: "claude:rose", consigne: `Refaire le post « ${a.sujet?.nom ?? d.titre} » : ${texteSeul.slice(0, 500)}`,
         parametres: { dossier: a.dossier ?? null, ref: a.ref, version: (a.version ?? 1) + 1, test: !!a.sujet?.essai, consigne: texteSeul }, donnee_par: "hippolyte" });
-      await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: "Rose refait le post avec ta consigne (le serveur la lance dans les 2 minutes)." });
+      await noter({ agent: NOEMIE, equipe: "marketing", genre: "info", demande: d.id, message: a.sujet?.agenda ? "ChatGPT corrige le carrousel avec ta consigne : nouvelle version dans une demi-heure environ." : "Rose refait le post avec ta consigne (le serveur la lance dans les 2 minutes)." });
       continue;
     }
     await supabase.from("instagram_lecons").insert({ source: "consigne", lecon: texteSeul, preuve: { demande: d.id } });
@@ -566,11 +697,11 @@ async function publier() {
     }
   }
   // ✅ : publication à l'heure prévue.
-  for (const d of await aExecuter(NOEMIE, ACTION)) {
+  for (const d of (await aExecuter(NOEMIE, ACTION)).filter(garde)) {
     const a = d.apercu as any;
     // Anciennes demandes d'image (avant le 02/12) : plus de suite, l'atelier fournit les images.
     if (a.etape === "image") { await executee(d, { abandonnee: "images de l'atelier depuis le 02/12" }); continue; }
-    if (Date.parse(a.heure) > Date.now()) continue;
+    if (Date.parse(a.heure) > Date.now() + (mode === "manuel" ? 15 * 60e3 : 0)) continue;
     if (a.sujet?.file && !a.sujet?.essai && a.format !== "reel" && !(await creneauOuvert())) {
       const h = await prochainCreneau();
       await supabase.from("qg_demandes").update({ apercu: { ...a, heure: h } }).eq("id", d.id);
@@ -578,17 +709,45 @@ async function publier() {
       continue;
     }
     if (!(await encoreValidee(d.id))) continue;
+    // Déjà en ligne (autre version validée, ou post fait à la main) : on ne publie pas, Hippolyte est prévenu.
+    if (!a.sujet?.essai) {
+      const doublon = await dejaEnLigne(d, a);
+      if (doublon) {
+        await supabase.from("qg_demandes").update({ statut: "annulee", resultat: { doublon } }).eq("id", d.id);
+        await noter({ agent: NOEMIE, equipe: "marketing", genre: "attention", demande: d.id, message: `Pas publié : « ${d.titre} » est déjà en ligne (${doublon}).` });
+        await informer({ agent: NOEMIE, texte: `🛑 Je n'ai PAS publié « ${d.titre} » : le même post est déjà en ligne (${doublon}). Rien à faire.`, cle: `doublon-${d.id}` });
+        console.log(`Doublon évité : ${d.titre} → ${doublon}`);
+        continue;
+      }
+    }
+    if (mode === "manuel" && !a.sujet?.essai) {
+      try { await remettrePret(d, a); } catch (e) { await echec(d, (e as Error).message); }
+      continue;
+    }
     if (a.format === "reel") {
       try {
         if (a.sujet?.essai) {
           const v = await verifierReel(a.video_ig ?? a.video, a.legende ?? "", a.image);
-          await executee(d, { test: true, ...v });
-          await noter({ agent: NOEMIE, equipe: "marketing", genre: "succes", demande: d.id, message: "Test réussi : Instagram a reçu et traité le reel (vidéo, couverture, légende), prêt à partir. Rien n'a été publié." });
+          const tt: any = await publierTikTok(a.video_ig ?? a.video, a.legende ?? "", { essai: true }).catch(e => ({ erreur: (e as Error).message }));
+          await executee(d, { test: true, ...v, tiktok: tt });
+          await noter({ agent: NOEMIE, equipe: "marketing", genre: "succes", demande: d.id, message: `Test réussi : Instagram a reçu et traité le reel (vidéo, couverture, légende), prêt à partir. ${tt?.essai ? `TikTok connecté (${tt.compte ?? "?"}, droits ${tt.scopes}).` : tt?.erreur ? `TikTok : ${tt.erreur}` : "TikTok pas encore connecté."} Rien n'a été publié.` });
         } else {
           const { id, permalink } = await publierReel(a.video_ig ?? a.video, a.legende ?? "", a.image);
           const { data: f } = await supabase.from("instagram_fiches").select("fiche").eq("ref", a.ref).maybeSingle();
           await supabase.from("instagram_posts").upsert({ media_id: id, format: "reel", publie_le: new Date().toISOString(), permalink, ref: a.ref, fiche: { ...(f?.fiche ?? {}), via: "qg" } });
-          await executee(d, { lien: permalink });
+          // TikTok (09/12) : le même reel, avec la même légende, si le compte est connecté (lib/tiktok.ts).
+          const tt: any = await publierTikTok(a.video_ig ?? a.video, a.legende ?? "").catch(e => ({ erreur: (e as Error).message }));
+          await executee(d, { lien: permalink, ...(tt ? { tiktok: tt } : {}) });
+          await annulerAutresVersions(d, a, permalink);
+          if (tt?.erreur) {
+            await noter({ agent: NOEMIE, equipe: "marketing", genre: "attention", demande: d.id, message: `Reel publié sur Instagram, mais pas sur TikTok : ${tt.erreur}` });
+            await informer({ agent: NOEMIE, texte: `⚠️ Le reel « ${d.titre} » est sur Instagram (${permalink}) mais TikTok l'a refusé : ${tt.erreur}` });
+          } else if (tt?.mode === "direct") {
+            await informer({ agent: NOEMIE, texte: `🎵 Reel publié sur Instagram ET TikTok${tt.prive ? ` (TikTok : ${tt.note})` : ""}.\nInstagram : ${permalink}${tt.lien ? `\nTikTok : ${tt.lien}` : ""}` });
+          } else if (tt?.mode === "brouillon") {
+            await informer({ agent: NOEMIE, texte: `🎵 Reel publié sur Instagram (${permalink}). Sur TikTok, il t'attend en brouillon : ouvre TikTok → notification « vidéo prête » (ou Boîte de réception), colle la légende du message suivant et appuie sur Publier.` });
+            await informer({ agent: NOEMIE, texte: a.legende ?? "" });
+          }
         }
       } catch (e) {
         await echec(d, (e as Error).message);
@@ -617,6 +776,7 @@ async function publier() {
       const couleur = ficheCouleur(a.sujet?.type, choisie.couleur, choisie.rvb);
       await supabase.from("instagram_posts").upsert({ media_id: id, format: "carrousel", publie_le: new Date().toISOString(), permalink, ref: a.ref, fiche: { ...(f?.fiche ?? {}), ...couleur, via: "qg" } });
       await executee(d, { lien: permalink, story });
+      await annulerAutresVersions(d, a, permalink);
       console.log(`Publié : ${d.titre} → ${permalink}`);
     } catch (e) {
       await echec(d, (e as Error).message);
@@ -638,6 +798,7 @@ async function main() {
   if (process.argv.includes("--preparer") || ESSAI) await preparer();
   // Les tâches du co-CEO : lancées exprès (--taches), et rattrapées à la préparation du matin.
   if (!ESSAI && (process.argv.includes("--taches") || process.argv.includes("--preparer"))) await faireTaches();
+  if (process.argv.includes("--remettre-agenda")) return publier(true);
   if (process.argv.includes("--publier")) await publier();
   if (!ESSAI) await passage(AGENT, "ok").catch(() => null);
 }

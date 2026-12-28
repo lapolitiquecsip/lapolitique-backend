@@ -1,12 +1,14 @@
 name: JORF promulgation sync
 
 on:
-  schedule:
-    # Le JO du jour paraît sur Légifrance/DILA le matin (édition parfois tardive). Pour que la
-    # loi soit inscrite « dès sa parution », on passe d'1×/jour à toutes les 2 h sur la fenêtre
-    # 06 h–22 h (Paris). Chaque run ne télécharge QUE la dernière archive JORFSIMPLE du jour
-    # (léger, idempotent) → aucun risque pour le flux DILA.
-    - cron: "0 4-20/2 * * *"
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # Le JO du jour paraît sur Légifrance/DILA le matin (édition parfois tardive). Pour que la
+  # loi soit inscrite « dès sa parution », on passe d'1×/jour à toutes les 2 h sur la fenêtre
+  # 06 h–22 h (Paris). Chaque run ne télécharge QUE la dernière archive JORFSIMPLE du jour
+  # (léger, idempotent) → aucun risque pour le flux DILA.
+  # lanceur: '0 4-20/2 * * *'
   workflow_dispatch:
 
 jobs:

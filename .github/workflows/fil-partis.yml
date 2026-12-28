@@ -4,8 +4,10 @@ name: Fil d'actualité des partis
 # Secours intégrés : Bing si Google News est muet, DeepSeek payant puis titres bruts si
 # l'IA gratuite refuse ; alarme (job en échec → e-mail GitHub) si rien n'entre en 48 h.
 on:
-  schedule:
-    - cron: '20 8,13,18 * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '20 8,13,18 * * *'
   workflow_dispatch:
 concurrency:
   group: fil-partis

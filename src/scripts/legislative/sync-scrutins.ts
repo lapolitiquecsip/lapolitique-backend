@@ -9,12 +9,29 @@ const URL = "https://data.assemblee-nationale.fr/static/openData/repository/17/l
 const chunks = <T>(values: T[], size = 500) => Array.from({ length: Math.ceil(values.length / size) }, (_, index) => values.slice(index * size, (index + 1) * size));
 const queryChunks = <T>(values: T[]) => chunks(values, 50);
 
+/**
+ * L'archive (32 Mo) est parfois coupée en route depuis les machines de GitHub (« other side closed »,
+ * 15/12/2026 à 2 h 45) alors qu'elle répond normalement ailleurs : trois essais espacés avant d'abandonner.
+ */
+async function telechargerArchive(): Promise<Response> {
+  let derniere: unknown;
+  for (let essai = 1; essai <= 3; essai++) {
+    try {
+      const r = await fetch(URL, { signal: AbortSignal.timeout(120_000) });
+      if (r.ok || r.status < 500) return r;
+      derniere = new Error(`AN scrutins archive HTTP ${r.status}`);
+    } catch (e) { derniere = e; }
+    if (essai < 3) await new Promise(f => setTimeout(f, 20_000 * essai));
+  }
+  throw derniere;
+}
+
 export async function syncScrutins() {
   const { data: run, error: runError } = await supabase.from("legislative_sync_runs").insert({ pipeline: "scrutins_an", status: "running" }).select("id").single();
   if (runError) throw runError;
   try {
     const [archiveResponse, dossiersResult, deputiesResult] = await Promise.all([
-      fetch(URL, { signal: AbortSignal.timeout(120_000) }),
+      telechargerArchive(),
       supabase.from("legislative_dossiers").select("id,official_id,title").eq("legislature", 17),
       supabase.from("deputies").select("an_id,first_name,last_name"),
     ]);

@@ -1,7 +1,9 @@
 name: Local elected officials (RNE)
 on:
-  schedule:
-    - cron: '8 2 * * 1'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '8 2 * * 1'
   workflow_dispatch:
     inputs:
       mode:

@@ -1,15 +1,17 @@
 name: Alertes membres et récap hebdomadaire
 on:
-  schedule:
-    # Toutes les heures : analyse des nouveaux textes et alertes « un texte vous concerne »
-    # (la seule alerte immédiate des membres Pro), mise à jour des suivis et du territoire.
-    - cron: '15 * * * *'
-    # Chaque soir : le résumé quotidien des membres NON Pro (inchangé pour eux).
-    - cron: '30 17 * * *'
-    # Samedi : « La semaine politique en 5 minutes ». Le script ne part qu'à 8 h,
-    # heure de Paris (6 h UTC l'été, 7 h UTC l'hiver).
-    - cron: '0 6,7 * * 6'
-    - cron: '0 16 * * 5'      # vendredi 18 h Paris (17 h l'hiver) : relecture du récap par l'administrateur
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # Toutes les heures : analyse des nouveaux textes et alertes « un texte vous concerne »
+  # (la seule alerte immédiate des membres Pro), mise à jour des suivis et du territoire.
+  # lanceur: '15 6,11,15,19 * * *'  (plafond IA du 14/12/2026 ; avant : '15 * * * *')
+  # Chaque soir : le résumé quotidien des membres NON Pro (inchangé pour eux).
+  # lanceur: '30 17 * * *'
+  # Samedi : « La semaine politique en 5 minutes ». Le script ne part qu'à 8 h,
+  # heure de Paris (6 h UTC l'été, 7 h UTC l'hiver).
+  # lanceur: '0 6,7 * * 6'
+  # lanceur: '0 16 * * 5'      # vendredi 18 h Paris (17 h l'hiver) : relecture du récap par l'administrateur
   workflow_dispatch:
     inputs:
       etape:

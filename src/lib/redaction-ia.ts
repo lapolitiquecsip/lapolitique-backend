@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { coutUsage, noter, type Poste } from "./budget-claude.js";
+import { verrouDeepSeek } from "./deepseek-verrou.js";
 
 /**
  * Rédaction détaillée à petit prix (29/10/2026, choix de l'éditeur) : DeepSeek V4-Pro rédige,
@@ -45,6 +46,7 @@ const lireJSON = (t: string) => { try { return JSON.parse(t.slice(t.indexOf("{")
 export async function redigerJSON(poste: Poste, { system, user, schema, detail = "", modele = REDACTEUR, reflexion = true }: { system: string; user: string; schema: any; detail?: string; modele?: string; reflexion?: boolean }):
   Promise<{ json: any | null; usd: number; modele: string }> {
   if (!process.env.DEEPSEEK_API_KEY) throw new Error("DEEPSEEK_API_KEY absente");
+  verrouDeepSeek();
   const consigne = `${system}\n\nFORMAT DE RÉPONSE : uniquement un objet JSON valide, sans texte autour, avec exactement ces clés (les « … » sont des textes, les listes peuvent être vides) :\n${JSON.stringify(gabarit(schema), null, 1)}`;
   let usd = 0;
   for (let essai = 1; essai <= 3; essai++) {

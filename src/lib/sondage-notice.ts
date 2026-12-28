@@ -37,9 +37,10 @@ export function acheteurDe(texte: string): string {
  * Loi n° 77-808 du 19 juillet 1977, art. 11 : ni publication, ni diffusion, ni commentaire
  * d'un sondage électoral la veille et le jour de chaque tour. L'outre-mer votant dès le
  * samedi, on se tait du vendredi 0 h au dimanche 20 h (Paris). Mêmes dates que le site
- * (src/lib/dynamiques.ts) ; à confirmer par le décret de convocation (début 2027).
+ * (src/lib/dynamiques.ts) : 11 et 25 avril 2027, annoncées par l'Élysée le 23/12/2026 ;
+ * décret de convocation attendu fin janvier 2027.
  */
-export const TOURS_PRESIDENTIELLE = ["2027-04-18", "2027-05-02"];
+export const TOURS_PRESIDENTIELLE = ["2027-04-11", "2027-04-25"];
 export function silenceSondages(maintenant = new Date()): string | null {
   for (const dimanche of TOURS_PRESIDENTIELLE) {
     const vendredi = new Date(new Date(dimanche + "T12:00:00Z").getTime() - 2 * 864e5).toISOString().slice(0, 10);

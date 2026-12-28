@@ -1,5 +1,6 @@
 import { igGet, instagram } from "../instagram.js";
 import { appelerTreg } from "../treg.js";
+import type { Poste } from "../budget-claude.js";
 
 /**
  * Lecteurs de comptes pour la veille d'Iris (Iris 2.0, 02/12/2026) : UN appel par compte rend son
@@ -49,9 +50,9 @@ async function lireInstagram(pseudo: string): Promise<CompteLu> {
   }
 }
 
-async function lireTikTok(pseudo: string): Promise<CompteLu> {
+async function lireTikTok(pseudo: string, poste: Poste = "veille"): Promise<CompteLu> {
   const source = "tiktok_crawl4ai";
-  const r = await appelerTreg("crawl4ai.tiktok.user.videos", { account: pseudo, limit: 30 }, { maxUsd: 0.002, poste: "veille" });
+  const r = await appelerTreg("crawl4ai.tiktok.user.videos", { account: pseudo, limit: 30 }, { maxUsd: 0.002, poste });
   if (r.ok === false) return { ok: false, raison: r.raison, source, usd: r.usd };
   const rows: any[] = r.sortie?.rows ?? [];
   if (!rows.length) return { ok: false, raison: "aucune vidéo (compte introuvable ?)", source, usd: r.usd };
@@ -85,8 +86,9 @@ async function lireLinkedIn(pseudo: string): Promise<CompteLu> {
   return { ok: true, nom: posts[0]?.author?.name ?? null, abonnes: null, nb_posts: null, publications, source, usd: r.usd };
 }
 
-export function lireCompte(plateforme: Plateforme, pseudo: string): Promise<CompteLu> {
-  return plateforme === "instagram" ? lireInstagram(pseudo) : plateforme === "tiktok" ? lireTikTok(pseudo) : lireLinkedIn(pseudo);
+/** `poste` : qui paie l'appel Treg (« veille » pour Iris, « analyste » pour l'analyste du 14/12). */
+export function lireCompte(plateforme: Plateforme, pseudo: string, poste: Poste = "veille"): Promise<CompteLu> {
+  return plateforme === "instagram" ? lireInstagram(pseudo) : plateforme === "tiktok" ? lireTikTok(pseudo, poste) : lireLinkedIn(pseudo);
 }
 
 export const urlCompte = (plateforme: Plateforme, pseudo: string) => ({

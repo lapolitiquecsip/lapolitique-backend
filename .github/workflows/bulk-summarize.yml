@@ -1,8 +1,10 @@
 name: Bulk Law Summarization
 
 on:
-  schedule:
-    - cron: '10 21 * * *'   # chaque jour ~23h10 Paris (heures creuses DeepSeek) : rattrape le backlog automatiquement
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '10 21 * * *'   # chaque jour ~23h10 Paris (heures creuses DeepSeek) : rattrape le backlog automatiquement
   workflow_dispatch:
     inputs:
       limit:
@@ -30,7 +32,6 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
           SUMMARIZE_LIMIT: ${{ inputs.limit || '40' }}
         run: npm run automation:law-summarizer

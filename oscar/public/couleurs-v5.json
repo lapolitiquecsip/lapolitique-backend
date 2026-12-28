@@ -1,0 +1,29 @@
+{
+  "_lisezmoi": "DA V5 « Affiche » (consignes d'Hippolyte, 13/12/2026). Un post = UN fond + UNE encre. Sujet = un candidat ou un parti → sa couleur attitrée (« sujets »), la même pour toute la campagne, jamais partagée. Sujet sans candidat → couleur de rubrique. Nouveau candidat : `python3 render.py --attribuer <slug> \"<Nom>\"` prend la première couleur libre de la réserve et l'écrit ici (ne jamais en inventer une à la main). Ce fichier sert aussi aux reels (même couleur pour le reel et le carrousel d'un sujet).",
+  "sujets": {
+    "dominique-de-villepin": { "nom": "Dominique de Villepin", "fond": "#EFC0D0", "encre": "#4B1A2F", "bouton": "#5E2240" },
+    "jean-luc-melenchon":    { "nom": "Jean-Luc Mélenchon",    "fond": "#FA1E1E", "encre": "#3A0507", "bouton": "#7E0508" },
+    "marine-le-pen":         { "nom": "Marine Le Pen",         "fond": "#B7D4FC", "encre": "#0B1A33", "bouton": "#0D3A8C" },
+    "les-ecologistes":       { "nom": "Les Écologistes",       "fond": "#8FDCAA", "encre": "#0B3320", "bouton": "#145233" }
+  },
+  "rubriques": {
+    "budget":        { "nom": "Budget, économie",        "fond": "#F1DFC0", "encre": "#3A2A10" },
+    "lois":          { "nom": "Lois, institutions",      "fond": "#BFE3E6", "encre": "#0A3238" },
+    "societe":       { "nom": "Société, santé, école",   "fond": "#C9B3E6", "encre": "#2A0F45" },
+    "international": { "nom": "International, défense",  "fond": "#CFE5D2", "encre": "#123524" },
+    "alerte":        { "nom": "Alerte actu",             "fond": "#FFD84A", "encre": "#2E2400" },
+    "site":          { "nom": "Site, fin de vidéo",      "fond": "#16161D", "encre": "#F8F5EE" }
+  },
+  "reserve": [
+    { "fond": "#FFC7A6", "encre": "#4A1D06", "bouton": "#8A3A10" },
+    { "fond": "#E3F07A", "encre": "#2C3605", "bouton": "#4D5E0A" },
+    { "fond": "#8EE0D2", "encre": "#05332C", "bouton": "#0B5A4E" },
+    { "fond": "#E6A8F0", "encre": "#3B0A40", "bouton": "#6E1A78" },
+    { "fond": "#BCC6D2", "encre": "#1B2430", "bouton": "#34465C" },
+    { "fond": "#F3EEE2", "encre": "#1A1A1A", "bouton": "#3A3A3A" },
+    { "fond": "#FF8F45", "encre": "#3A1400", "bouton": "#7A2E00" },
+    { "fond": "#FF6FB8", "encre": "#45002A", "bouton": "#7A004A" },
+    { "fond": "#A98BFF", "encre": "#1D0A4A", "bouton": "#3B1A8C" },
+    { "fond": "#B6BE7C", "encre": "#222806", "bouton": "#4A5512" }
+  ]
+}

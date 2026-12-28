@@ -1,3 +1,4 @@
+import { normaliserGroupeSenat } from "../lib/groupes-senat.js";
 import { createClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
 
@@ -52,8 +53,8 @@ export async function importSenators() {
         first_name: s.Prenom_usuel,
         last_name: s.Nom_usuel,
         photo_url: generatePhotoUrl(s.Prenom_usuel, s.Nom_usuel, s.Matricule),
-        party: s.Groupe_politique,
-        group_name: s.Groupe_politique,
+        senate_group: normaliserGroupeSenat(s.Groupe_politique || "") || null,
+        group_name: normaliserGroupeSenat(s.Groupe_politique || "") || null,
         department: s.Circonscription,
         department_code: s.Circonscription ? s.Circonscription.substring(0, 2) : '', 
         slug: generateSlug(s.Prenom_usuel, s.Nom_usuel),

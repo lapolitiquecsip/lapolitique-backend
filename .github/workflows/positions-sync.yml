@@ -1,7 +1,9 @@
 name: Positions déclaratives des élus (#3.2)
 on:
-  schedule:
-    - cron: '40 23 * * 0'   # chaque dimanche ~01h40 Paris (hebdo, heures creuses DeepSeek)
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '40 23 * * 0'   # chaque dimanche ~01h40 Paris (hebdo, heures creuses DeepSeek)
   workflow_dispatch:
   # Relance dès que ces relevés changent, sans attendre le dimanche suivant.
   push:
@@ -21,14 +23,17 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
       # "Ce qu'il dit" : questions écrites AN → entity_positions. Incrémental (seules les nouvelles
       # paires député×enjeu passent au LLM) → coût hebdomadaire minime.
-      - run: npm run data:sync-deputy-positions-questions
+      # Le serveur open data de l'AN tombe parfois 15 min (14/12/2026 : 503 puis coupures) : on n'échoue pas tout de suite,
+      # on réessaie à la fin du travail (étape « 2e chance »), une fois les autres relevés faits.
+      - id: questions
+        continue-on-error: true
+        run: npm run data:sync-deputy-positions-questions
         env:
           POSITIONS_WRITE: "1"
           POSITIONS_INCREMENTAL: "1"
@@ -41,6 +46,12 @@ jobs:
       # 2e source de parole : amendements des députés (fusion avec les positions issues des questions)
       - run: npm run data:sync-deputy-positions-amendments
         if: ${{ !cancelled() }}
+        env:
+          POSITIONS_WRITE: "1"
+          POSITIONS_INCREMENTAL: "1"
+      - name: Questions écrites AN, 2e chance
+        if: ${{ !cancelled() && steps.questions.outcome == 'failure' }}
+        run: sleep 300 && npm run data:sync-deputy-positions-questions
         env:
           POSITIONS_WRITE: "1"
           POSITIONS_INCREMENTAL: "1"

@@ -1,0 +1,48 @@
+name: Analyste — nos comptes, concurrents, recommandations
+# L'Analyste (14/12/2026) : voir src/scripts/marketing/analyste.ts.
+#   releve : toutes les 20 min (pg_cron « analyste-releve », migration 2026121402) — nos posts (LPCS Instagram + TikTok),
+#            concurrents 1×/jour, note de départ de chaque nouveau post, analyses confiées à Iris.
+#   etat   : ce qui est connecté et suivi (diagnostic).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "releve, etat ou decouvrir (recherche de concurrents : projet + mots-clés)"
+        type: choice
+        options: [releve, etat, decouvrir]
+        default: releve
+      projet:
+        description: "decouvrir : le compte (ex. lpcs)"
+        required: false
+        default: ""
+      mots:
+        description: "decouvrir : mots-clés TikTok séparés par ;"
+        required: false
+        default: ""
+      graines:
+        description: "decouvrir : pseudos TikTok à lire en plus (virgules)"
+        required: false
+        default: ""
+concurrency:
+  group: analyste-${{ inputs.mode }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  analyste:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+      INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+      TREG_TOKEN: ${{ secrets.TREG_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-data-job
+      - run: npx tsx src/scripts/marketing/analyste.ts --${{ inputs.mode }}
+        env:
+          ANALYSTE_PROJET: ${{ inputs.projet }}
+          ANALYSTE_MOTS: ${{ inputs.mots }}
+          ANALYSTE_GRAINES: ${{ inputs.graines }}

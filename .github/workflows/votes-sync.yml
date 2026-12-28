@@ -1,7 +1,9 @@
 name: Votes des élus (scrutins AN → front)
 on:
-  schedule:
-    - cron: '20 22 * * *'   # chaque jour ~00h20 Paris (heures creuses DeepSeek pour les résumés)
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # lanceur: '20 22 * * *'   # chaque jour ~00h20 Paris (heures creuses DeepSeek pour les résumés)
   workflow_dispatch:
 concurrency:
   group: votes-sync
@@ -56,9 +58,8 @@ jobs:
       - run: npm run automation:notifications
       # 4a) Notifications PERSONNALISÉES premium (flux entity_feed → profils/intérêts). Aucun coût IA.
       - run: npm run automation:interest-notifications
-      # 4b) Membres Pro : ce qu'a voté chaque parti suivi (votes importants un par un, amendements par jour).
-      - run: npm run automation:votes-partis
-        continue-on-error: true
+      # 4b) (retiré le 10/12/2026) votes des partis suivis : ils partent avec chaque texte voté (alertes-textes,
+      #     e-mail du soir) ; plus d'alerte séparée par vote ni de récap des amendements par parti (choix d'Hippolyte).
       # 4bis) Envoie par e-mail les notifications non encore envoyées (digest quotidien).
       #       Dry-run tant que RESEND_API_KEY n'est pas fourni (log seulement).
       - run: npm run automation:send-notification-emails -- --mode=immediat   # alertes de vote « dans l'heure » ; le résumé du soir part à 17:30 UTC (alertes-pro)

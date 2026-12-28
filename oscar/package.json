@@ -9,7 +9,9 @@
   },
   "dependencies": {
     "@remotion/cli": "4.0.534",
+    "@remotion/fonts": "4.0.534",
     "@remotion/google-fonts": "4.0.534",
+    "lucide": "^1.89.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "remotion": "4.0.534"

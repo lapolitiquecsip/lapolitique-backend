@@ -1,8 +1,10 @@
 name: Amendements de l'Assemblée (temps réel, Pro)
 on:
-  schedule:
-    # Toutes les heures : nouveaux amendements, sorts, détail (Eliasse, API publique de l'AN).
-    - cron: '7 * * * *'
+  # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
+  # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
+  # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
+  # Toutes les heures : nouveaux amendements, sorts, détail (Eliasse, API publique de l'AN).
+  # lanceur: '7 * * * *'
   workflow_dispatch:
 concurrency:
   group: amendements-an

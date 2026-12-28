@@ -246,7 +246,8 @@ async function main() {
     };
     const modifiees = aEcrire.filter(l => {
       const c = avant.get(l.uid);
-      return !c || Object.entries(l).some(([k, v]) => k !== "vu_le" && !pareil(v, c[k]));
+      // maj_le = l'heure du passage : toujours « différente », elle ne doit pas compter (08/12 : sans ça, 48 672/48 672 réécrites).
+      return !c || Object.entries(l).some(([k, v]) => k !== "vu_le" && k !== "maj_le" && !pareil(v, c[k]));
     });
     console.log(`[Sénat] ${modifiees.length} ligne(s) nouvelles ou modifiées sur ${aEcrire.length}.`);
     const lots = [modifiees.filter(l => "vu_le" in l), modifiees.filter(l => !("vu_le" in l))];

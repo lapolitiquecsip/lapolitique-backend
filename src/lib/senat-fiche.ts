@@ -1,3 +1,4 @@
+import { CODE_UNION_CENTRISTE } from "./groupes-senat.js";
 /**
  * Fiche officielle d'un sénateur sur senat.fr.
  *
@@ -43,7 +44,7 @@ export async function annuaireSenat(): Promise<Map<string, string>> {
 /** Codes de groupe utilisés dans la base (repris de l'open data du Sénat). */
 const GROUPES: [RegExp, string][] = [
   [/^Les Républicains/i, "Les Républicains"],
-  [/^Union Centriste/i, "UC"],
+  [/^Union Centriste/i, CODE_UNION_CENTRISTE],
   [/^Socialiste, [ÉE]cologiste et R[ée]publicain/i, "SER"],
   [/^Communiste R[ée]publicain Citoyen/i, "CRCE-K"],
   [/^Les Ind[ée]pendants/i, "Les Indépendants"],
@@ -54,7 +55,7 @@ const GROUPES: [RegExp, string][] = [
 ];
 
 export type FicheSenat = {
-  groupe: string | null;          // code (SER, UC…) ou « NI » pour les non-inscrits
+  groupe: string | null;          // code (SER, UCI…) ou « NI » pour les non-inscrits
   groupeLibelle: string | null;   // intitulé complet, tel qu'affiché par le Sénat
   lien: "membre" | "apparente" | "rattache" | null;
   commission: string | null;
@@ -78,7 +79,7 @@ export async function lireFicheSenat(url: string): Promise<FicheSenat | null> {
   let groupe: string | null = null, groupeLibelle: string | null = null, lien: FicheSenat["lien"] = null;
   if (/ne figurant sur la liste d.aucun groupe/i.test(fonctions)) { groupe = "NI"; groupeLibelle = "Non inscrit"; }
   else {
-    const m = fonctions.match(/(Membre|Pr[ée]sidente? |Vice-pr[ée]sidente? |Apparent[ée]e?|Rattach[ée]e?)\s*(?:du|au|de)\s+groupe\s+(.+?)(?=\s+(?:Membre|Pr[ée]sident|Vice-pr[ée]sident|Secr[ée]taire|Questeur)\b|$)/i);
+    const m = fonctions.match(/(Membre|Pr[ée]sidente? |Vice-pr[ée]sidente? |Apparent[ée]e?|Rattach[ée]e?)\s*(?:du|au|de)\s+groupe\s+(.+?)(?=\s+(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Questeur|Apparent[ée]e?|Rattach[ée]e?)(?![a-zà-ÿ])|$)/i);
     if (m) {
       // « Membre du groupe du Rassemblement… », suivi parfois d'une autre fonction.
       groupeLibelle = m[2].replace(/^(?:du|de la|des|de l['’])\s*/i, "").replace(/\s+Charg[ée]e? d['’]une mission.*$/i, "").trim();
@@ -86,8 +87,12 @@ export async function lireFicheSenat(url: string): Promise<FicheSenat | null> {
       lien = /^apparent/i.test(m[1]) ? "apparente" : /^rattach/i.test(m[1]) ? "rattache" : "membre";
     }
   }
-  const c = fonctions.match(/(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?(?: g[ée]n[ée]rale?)?)\s+de la (commission (?:des|de la|de l'|du)\s.+?)(?=\s+(?:Membre|Pr[ée]sident|Vice-pr[ée]sident|Secr[ée]taire|Rapporteur)\b|$)/i);
-  const commission = c ? c[1].replace(/^c/, "C").trim() : null;
+  // Toutes les commissions citées ; on garde la commission permanente (la commission des affaires
+  // européennes s'y ajoute, elle ne la remplace pas). « de l'aménagement » s'écrit sans espace après l'apostrophe.
+  // La fonction suivante peut commencer par « Premier/Première » (vice-président) ou « Délégué » : elle arrête la commission.
+  const cs = [...fonctions.matchAll(/(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Secr[ée]taire|Rapporteure?(?: g[ée]n[ée]rale?)?)\s+de la (commission (?:(?:des|de la|du)\s|de l['’]).+?)(?=\s+(?:Membre|Pr[ée]sidente?|Vice-pr[ée]sidente?|Premi(?:er|[èe]re)|D[ée]l[ée]gu[ée]e?|Secr[ée]taire|Rapporteure?|Questeur|Apparent[ée]e?|Rattach[ée]e?)(?![a-zà-ÿ])|$)/gi)]
+    .map(c => c[1].replace(/^c/, "C").trim());
+  const commission = cs.find(c => !/affaires europ[ée]ennes/i.test(c)) ?? cs[0] ?? null;
 
   // Corps de la fiche : de l'en-tête « Sénateur/Sénatrice de … » à « Page mise à jour ».
   const debut = l.findIndex(x => /^S[ée]nat(eur|rice) (de|du|des|d’|d')/i.test(x));

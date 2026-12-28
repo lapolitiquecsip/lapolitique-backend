@@ -1,0 +1,165 @@
+[
+ {
+  "slug": "debout-la-france",
+  "nom": "Debout la France",
+  "sigle": "DLF",
+  "fichier": "illus/partis/debout-la-france.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Debout%20la%20France%20logo%20(2017).svg?width=240"
+ },
+ {
+  "slug": "debout-ruffin",
+  "nom": "Debout !",
+  "sigle": "D!",
+  "fichier": "illus/partis/debout-ruffin.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Picardie%20debout.png?width=240"
+ },
+ {
+  "slug": "generation-ecologie",
+  "nom": "Génération Écologie",
+  "sigle": "GE",
+  "fichier": "illus/partis/generation-ecologie.png",
+  "source": "https://upload.wikimedia.org/wikipedia/fr/d/d8/G%C3%A9n%C3%A9ration_%C3%A9cologie_logo.png?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled"
+ },
+ {
+  "slug": "horizons",
+  "nom": "Horizons",
+  "sigle": "HOR",
+  "fichier": "illus/partis/horizons.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Logo%20Parti%20Politique%20Horizons%20-%202021.svg?width=240"
+ },
+ {
+  "slug": "la-france-insoumise",
+  "nom": "La France Insoumise",
+  "sigle": "LFI",
+  "fichier": "illus/partis/la-france-insoumise.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/LFI%20Logo%202024.svg?width=240"
+ },
+ {
+  "slug": "les-democrates",
+  "nom": "Les Démocrates (MoDem)",
+  "sigle": "MoDem",
+  "fichier": "illus/partis/les-democrates.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/MoDem%20logo.svg?width=240"
+ },
+ {
+  "slug": "les-ecologistes",
+  "nom": "Les Écologistes — EELV",
+  "sigle": "EELV",
+  "fichier": "illus/partis/les-ecologistes.png",
+  "source": "https://commons.wikimedia.org/wiki/File:Logo_Les_%C3%89cologistes_(France).png",
+  "maj": "2026-12-09 (logo actuel 2023, domaine public)"
+ },
+ {
+  "slug": "les-patriotes",
+  "nom": "Les Patriotes",
+  "sigle": "LP",
+  "fichier": "illus/partis/les-patriotes.png",
+  "source": "https://upload.wikimedia.org/wikipedia/fr/3/31/Les_Patriotes_2018.png?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled"
+ },
+ {
+  "slug": "les-republicains",
+  "nom": "Les Républicains",
+  "sigle": "LR",
+  "fichier": "illus/partis/les-republicains.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Les%20R%C3%A9publicains%20-%20logo%20(France%2C%202015-2023).svg?width=240"
+ },
+ {
+  "slug": "liot",
+  "nom": "Libertés, Indépendants, Outre-mer et Territoires",
+  "sigle": "LIOT",
+  "fichier": "illus/partis/liot.png",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/4/49/LIOT_Group.png?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled"
+ },
+ {
+  "slug": "lutte-ouvriere",
+  "nom": "Lutte Ouvrière",
+  "sigle": "LO",
+  "fichier": "illus/partis/lutte-ouvriere.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Logo%20Lutte%20Ouvri%C3%A8re.svg?width=240"
+ },
+ {
+  "slug": "non-inscrits",
+  "nom": "Non-inscrits",
+  "sigle": "NI",
+  "fichier": "illus/partis/non-inscrits.png",
+  "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/34/XVIIe_l%C3%A9gislature.svg/langfr-500px-XVIIe_l%C3%A9gislature.svg.png?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+ },
+ {
+  "slug": "nouveau-parti-anticapitaliste",
+  "nom": "Nouveau Parti Anticapitaliste",
+  "sigle": "NPA",
+  "fichier": "illus/partis/nouveau-parti-anticapitaliste.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Logo%20du%20NPA%20-%20l'Anticapitaliste.jpg?width=240"
+ },
+ {
+  "slug": "nouvelle-energie",
+  "nom": "Nouvelle Énergie",
+  "sigle": "NE",
+  "fichier": "illus/partis/nouvelle-energie.png",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Logo-blanc-bleu.png?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled"
+ },
+ {
+  "slug": "parti-communiste-francais",
+  "nom": "Parti Communiste Français",
+  "sigle": "PCF",
+  "fichier": "illus/partis/parti-communiste-francais.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/PCF%20LOGO.svg?width=240"
+ },
+ {
+  "slug": "parti-socialiste",
+  "nom": "Parti Socialiste",
+  "sigle": "PS",
+  "fichier": "illus/partis/parti-socialiste.png",
+  "source": "https://upload.wikimedia.org/wikipedia/fr/thumb/a/af/Logo_Parti_Socialiste_-_2024.svg/langfr-960px-Logo_Parti_Socialiste_-_2024.svg.png?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+ },
+ {
+  "slug": "rassemblement-national",
+  "nom": "Rassemblement National",
+  "sigle": "RN",
+  "fichier": "illus/partis/rassemblement-national.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Logo%20Rassemblement%20National.svg?width=240"
+ },
+ {
+  "slug": "rdse",
+  "nom": "Rassemblement Démocratique et Social Européen",
+  "sigle": "RDSE",
+  "fichier": "illus/partis/rdse.png",
+  "source": "https://upload.wikimedia.org/wikipedia/fr/c/c4/RDSE.png?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled"
+ },
+ {
+  "slug": "renaissance",
+  "nom": "Renaissance",
+  "sigle": "RE",
+  "fichier": "illus/partis/renaissance.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Renaissance-logotype-officiel.svg?width=800",
+  "maj": "2026-12-09 (logo actuel « RE », l ancien fichier montrait « En Marche ! »)"
+ },
+ {
+  "slug": "union-centriste",
+  "nom": "Union Centriste",
+  "sigle": "UC",
+  "fichier": "illus/partis/union-centriste.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Logo%20UDI%202019.png?width=240"
+ },
+ {
+  "slug": "union-democratique-bretonne",
+  "nom": "Union Démocratique Bretonne",
+  "sigle": "UDB",
+  "fichier": "illus/partis/union-democratique-bretonne.png",
+  "source": "https://thumb.wikimedia.org/wikipedia/fr/thumb/c/c5/Logo-udb-vertical.svg/langfr-960px-Logo-udb-vertical.svg.png?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail"
+ },
+ {
+  "slug": "union-des-droites",
+  "nom": "Union des Droites pour la République",
+  "sigle": "UDR",
+  "fichier": "illus/partis/union-des-droites.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/UDR%20logo.png?width=240"
+ },
+ {
+  "slug": "union-populaire-republicaine",
+  "nom": "Union Populaire Républicaine",
+  "sigle": "UPR",
+  "fichier": "illus/partis/union-populaire-republicaine.png",
+  "source": "https://commons.wikimedia.org/wiki/Special:FilePath/Logo%20Union%20Populaire%20R%C3%A9publicaine.svg?width=240"
+ }
+]
