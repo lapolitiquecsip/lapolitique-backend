@@ -8,7 +8,7 @@ import { informer, passage } from "../../lib/qg.js";
  * Appelé par ~/lpcs/lpcs-studio/lpcs-lancer.sh sur le serveur, après 9 h :
  *   --livrer <aujourdhui.json>   { date, titre, nom, slug, video, whatsapp, legende, duree } → Storage + WhatsApp
  *   --echec "<cause>"            prévient qu'il n'y aura pas de vidéo aujourd'hui (et pourquoi)
- * Depuis le 24/12 : vidéo faite par Claude Sonnet 5.6 (~/lpcs/videos-sonnet), style selon le sujet ; aucun chiffre absent
+ * Depuis le 28/12 : montage unique « Teddy Riner / 40 % » (~/lpcs/videos-choc) ; secours : Sonnet (~/lpcs/videos-sonnet), style selon le sujet ; aucun chiffre absent
  * des faits officiels (contrôle sans IA). Secours : ancienne chaîne Remotion. Hippolyte valide et poste à la main. Rien n'est publié automatiquement.
  */
 const AGENT = "serveur:lpcs-video-livraison";
@@ -58,6 +58,9 @@ async function livrer(fichier: string) {
        : `🎬 Vidéo LPCS du jour : ${a.titre || a.nom}${a.duree ? ` (${Math.round(Number(a.duree))} s)` : ""}`,
     RN ? `Ta demande (studio DAEDALUS) : « ${DEMANDE} ». Chiffres revérifiés sur les sources officielles. Si ça te va, poste celle-ci.`
        : `${a.auteur ? `Faite par ${a.auteur}, style « ${a.style} ».` : "Faite par l'ancienne chaîne (la nouvelle a échoué cette nuit)."} Chiffres contrôlés sur les sources officielles. À valider, puis à poster à la main (TikTok + Instagram).`,
+    // 28/12 : montage « Teddy Riner / 40 % » pour toutes les vidéos (~/lpcs/videos-choc/quotidienne.py).
+    ...(a.prudence ? [`⚠️ À savoir avant de poster : ${String(a.prudence).slice(0, 500)}`] : []),
+    ...(Array.isArray(a.paroles) && a.paroles.length ? [`🎤 Vraies paroles :\n${a.paroles.slice(0, 4).map((p: string) => `• ${p}`).join("\n")}`] : a.note ? [`🎤 Pas de vraie parole cette fois : ${a.note}.`] : []),
     ...(a.voix_secours ? ["⚠️ Voix gratuite de secours : ElevenLabs a refusé (crédits du mois épuisés ?)."] : []),
     "💬 Ton avis ? Réponds « avis » + ce que tu en penses (ex. « avis trop lent au début, super la carte ») : il sera rattaché aux scènes pour les prochaines vidéos.",
     // Critique avant rendu (16/12) : ce qu'elle voyait encore de bloquant après la correction des scènes.
