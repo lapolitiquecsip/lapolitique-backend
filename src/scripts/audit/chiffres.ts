@@ -262,7 +262,7 @@ const securityLabels = new Map([
   ["Trafic de stupéfiants", "secu_stupefiants"],
 ]);
 
-// Même périmètre que le site : les sommes régionales et régionales peuvent différer.
+// Même périmètre que le site : la somme régionale et le total national peuvent différer.
 async function securityObservations() {
   const signal = AbortSignal.timeout(20000);
   const meta = await fetch("https://www.data.gouv.fr/api/1/datasets/621df2954fa5a3b5a023e23c/", { signal });
@@ -293,7 +293,27 @@ async function securityObservations() {
   return result;
 }
 
-async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>, eurostat: Map<string, Observation>, education: Map<string, Observation>, electricity: Map<string, Observation>, security: Map<string, Observation>) {
+const migrationCodes = ["immi_immigres", "immi_naturalises", "immi_origine_afrique", "immi_entrees"];
+async function migrationObservations() {
+  const response = await fetch("https://www.insee.fr/fr/statistiques/3633212", { signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const text = (await response.text()).replace(/<[^>]+>/g, " ").replace(/&nbsp;|\s/g, " ").replace(/ +/g, " ");
+  const share = text.match(/En (20\d\d), [^.!?]{1,80}immigrés vivent en France, soit (\d+,\d+) % de la population totale/i);
+  const africa = text.match(/en (20\d\d), (\d+,\d+) % d[’']immigrés vivant en France sont nés en Afrique/i);
+  const arrival = text.match(/En (20\d\d), (\d{1,3} \d{3}) immigrés sont entrés en France/i);
+  const acquired = text.match(/Immigrés ayant acquis la nationalité française (\d+ \d{3}) [\d,]+ Immigrés de nationalité étrangère \d+ \d{3} [\d,]+ Ensemble immigrés (\d+ \d{3}) (\d+,\d+)/i);
+  const result = new Map<string, Observation>();
+  const number = (v: string) => Number(v.replace(" ", "").replace(",", "."));
+  if (share) result.set("immi_immigres", { period: share[1], value: number(share[2]) });
+  if (africa) result.set("immi_origine_afrique", { period: africa[1], value: number(africa[2]) });
+  if (arrival) result.set("immi_entrees", { period: arrival[1], value: number(arrival[2]) });
+  if (share && acquired && acquired[3] === share[2] && number(acquired[2]) > 0) {
+    result.set("immi_naturalises", { period: share[1], value: Number((100 * number(acquired[1]) / number(acquired[2])).toFixed(1)) });
+  }
+  return result;
+}
+
+async function auditIndicators(db: SupabaseClient, official: Map<string, Observation>, eurostat: Map<string, Observation>, education: Map<string, Observation>, electricity: Map<string, Observation>, security: Map<string, Observation>, migration: Map<string, Observation>) {
   const { data: rows, error } = await db.from("indicators")
     .select("code,label,value,unit,period,source,updated_at")
     .order("code");
@@ -303,7 +323,7 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
   }
   const present = new Set(rows.map(row => row.code));
   const eurostatCodes = new Set([...Object.keys(eurostatSeries), foreignBornCode]);
-  const expectedCodes = new Set([...Object.keys(series), ...eurostatCodes, ...educationCodes, ...electricityCodes, ...securityLabels.values()]);
+  const expectedCodes = new Set([...Object.keys(series), ...eurostatCodes, ...educationCodes, ...electricityCodes, ...securityLabels.values(), ...migrationCodes]);
   const pending = rows.filter(row => !expectedCodes.has(row.code)).length;
   console.log(`indicators — ${rows.length} lignes visibles, ${pending} sans comparaison automatique`);
   for (const code of expectedCodes) {
@@ -311,8 +331,8 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
   }
   for (const row of rows) {
     const id = Object.hasOwn(series, row.code) ? series[row.code as keyof typeof series] : undefined;
-    const provider = id ? "INSEE" : eurostatCodes.has(row.code) ? "Eurostat" : educationCodes.has(row.code) ? "DEPP" : electricityCodes.includes(row.code) ? "RTE (ODRE)" : [...securityLabels.values()].includes(row.code) ? "SSMSI" : null;
-    const source = id ? official.get(id) : eurostat.get(row.code) ?? education.get(row.code) ?? electricity.get(row.code) ?? security.get(row.code);
+    const provider = id || migrationCodes.includes(row.code) ? "INSEE" : eurostatCodes.has(row.code) ? "Eurostat" : educationCodes.has(row.code) ? "DEPP" : electricityCodes.includes(row.code) ? "RTE (ODRE)" : [...securityLabels.values()].includes(row.code) ? "SSMSI" : null;
+    const source = id ? official.get(id) : eurostat.get(row.code) ?? education.get(row.code) ?? electricity.get(row.code) ?? security.get(row.code) ?? migration.get(row.code);
     const label = `indicators.${row.code} (${indicatorsWorkflow})`;
     const detail = `${label} — ${row.label} : ${row.value} ${row.unit} (${row.period}), ${row.source}`;
     if (provider === "SSMSI") {
@@ -371,7 +391,7 @@ async function auditSocialHousing(db: SupabaseClient) {
   } else {
     console.log(`${detail}, conforme au SDES`);
   }
-  checkFreshness(label, row.collected_at, [{ day: 1, hour: 3, minute: 47 }]);
+  checkFreshness(label, row.collected_at, [{ weekday: 1, hour: 2, minute: 31 }, { day: 1, hour: 3, minute: 47 }]);
 }
 
 async function main() {
@@ -388,7 +408,8 @@ async function main() {
     warn(`SSMSI — lecture indisponible (${error.message})`);
     return new Map<string, Observation>();
   });
-  const [official, eurostat, education, electricity, security] = await Promise.all([insee, eurostatObservations(), depp, rte, ssmsi]);
+  const population = migrationObservations().catch(() => new Map<string, Observation>());
+  const [official, eurostat, education, electricity, security, migration] = await Promise.all([insee, eurostatObservations(), depp, rte, ssmsi, population]);
   for (const [code, observation] of education) {
     console.log(`indicators.${code} — DEPP : ${observation.value} (${observation.period})`);
   }
@@ -406,7 +427,7 @@ async function main() {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(15_000) }) },
   });
-  await Promise.all([auditIndicators(db, official, eurostat, education, electricity, security), auditSocialHousing(db), ...checks.map(check => auditTable(db, check))]);
+  await Promise.all([auditIndicators(db, official, eurostat, education, electricity, security, migration), auditSocialHousing(db), ...checks.map(check => auditTable(db, check))]);
 }
 
 main().then(() => { if (alert) process.exitCode = 1; }).catch(() => {
