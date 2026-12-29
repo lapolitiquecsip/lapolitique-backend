@@ -1,10 +1,10 @@
-import { supabase } from '../../config/supabase.js';
 import * as dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { downloadAndUnzip } from './utils.js';
+import { enregistrer, lireReunionAN, type Rdv } from './agenda-commun.js';
 import { logStart, logError } from '../../lib/monitoring.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -31,72 +31,27 @@ export async function main() {
 
     const entriesDir = path.join(DATA_DIR, 'json/reunion');
   if (!fs.existsSync(entriesDir)) {
-    console.error('Error: json/reunion directory not found in zip.');
-    return;
+    throw new Error('Dossier json/reunion absent de l\'archive.');
   }
 
   const files = fs.readdirSync(entriesDir);
   console.log(`> Processing ${files.length} agenda items...`);
 
-  const events: any[] = [];
-
+  const events: Rdv[] = [], supprimees: string[] = [];
+  let illisibles = 0;
   for (const file of files) {
     if (!file.endsWith('.json')) continue;
-
     try {
-      const raw = fs.readFileSync(path.join(entriesDir, file), 'utf8');
-      const reunion = JSON.parse(raw).reunion;
-
-      const externalId = reunion.uid;
-      const eventId = generateDeterministicUUID(`an-${externalId}`);
-
-      // Handle the case where some fields might be missing
-      const dateRaw = reunion.timeStampDebut || reunion.timestampDebut;
-      if (!dateRaw) continue;
-
-      const date = dateRaw.split('T')[0];
-      const timeMatch = dateRaw.match(/T(\d{2}:\d{2})/);
-      const time = timeMatch ? timeMatch[1] : '';
-      
-      const rawTitle = reunion.ODJ?.convocationODJ?.item || reunion.libelle || reunion.typeReunion || 'Réunion';
-      const title = time ? `[${time}] ${rawTitle}` : rawTitle;
-      
-      const description = reunion.ODJ?.resumeODJ?.item || rawTitle;
-
-      events.push({
-        id: eventId,
-        date: date,
-        title: title,
-        description: description,
-        institution: 'AN',
-        category: reunion.organeReuniRef || 'Réunion',
-        source_url: `https://www.assemblee-nationale.fr/dyn/17/agenda/${externalId}`
-      });
-    } catch (e) {
-      console.error(`Error parsing file ${file}:`, e);
-    }
+      const reunion = JSON.parse(fs.readFileSync(path.join(entriesDir, file), 'utf8')).reunion;
+      const id = generateDeterministicUUID(`an-${reunion.uid}`);
+      const rdv = lireReunionAN(reunion);
+      if (rdv) events.push({ id, ...rdv });
+      else if (reunion.cycleDeVie?.etat === 'Supprimé') supprimees.push(id);
+    } catch (e) { illisibles++; console.error(`Error parsing file ${file}:`, e); }
   }
-
-  console.log(`> Upserting ${events.length} events...`);
-
-  // Batch upsert (Supabase handles up to ~1000 items well in one request)
-  const BATCH_SIZE = 500;
-  let successCount = 0;
-
-  for (let i = 0; i < events.length; i += BATCH_SIZE) {
-    const batch = events.slice(i, i + BATCH_SIZE);
-    const { error } = await supabase
-      .from('events')
-      .upsert(batch, { onConflict: 'id' });
-
-    if (error) {
-      throw new Error(`Supabase upsert error: ${error.message}`);
-    } else {
-      successCount += batch.length;
-    }
-  }
-
-  console.log(`\nTERMINE : ${successCount} événements d'agenda de l'AN synchronisés.`);
+  if (events.length < 1000) throw new Error(`Agenda de l'Assemblée anormalement court (${events.length} réunions, ${illisibles} illisibles) : rien n'est modifié.`);
+  await enregistrer(events, supprimees);
+  console.log(`\nTERMINE : agenda de l'AN synchronisé.`);
   } catch (err: any) {
     await logError('fetchAnAgenda', err, hcId);
     throw err;
@@ -106,5 +61,5 @@ export async function main() {
 const nodePath = fs.realpathSync(process.argv[1]);
 const currentPath = fileURLToPath(import.meta.url);
 if (nodePath === currentPath || nodePath.endsWith('fetch-an-agenda.ts') || nodePath.endsWith('fetch-an-agenda.js')) {
-  main().catch(console.error);
+  main().catch(e => { console.error(e); process.exitCode = 1; });
 }

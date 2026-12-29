@@ -5,6 +5,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { parseFrenchDate } from './utils.js';
+import { enregistrer, lirePage } from './agenda-commun.js';
 import { logError } from '../../lib/monitoring.js';
 import fs from 'fs';
 
@@ -25,10 +26,7 @@ export async function main() {
 
   const hcId = process.env.HEALTHCHECK_ID_AGENDA;
   try {
-    const response = await fetch(SENAT_AGENDA_URL);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-    const html = await response.text();
+    const html = await lirePage(SENAT_AGENDA_URL);
     const $ = cheerio.load(html);
     const events: any[] = [];
 
@@ -73,16 +71,21 @@ export async function main() {
 
     console.log(`> Found ${events.length} items for Senat agenda.`);
 
-    let updatedCount = 0;
-    for (const event of events) {
-      const { error } = await supabase
-        .from('events')
-        .upsert(event, { onConflict: 'id' });
-      if (!error) updatedCount++;
-      else console.error(`Error for ${event.id}:`, error.message);
-    }
+    // Une séance déplacée ou retirée de la page ne doit plus être annoncée : on retire les points à venir
+    // qui n'y figurent plus, dans la seule période couverte par la page, et seulement si elle est bien lue.
+    const dates = events.map(e => e.date).filter(Boolean).sort();
+    const retirer: string[] = [];
+    if (events.length >= 5) {
+      const jour = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
+      const { data, error } = await supabase.from('events').select('id').eq('institution', 'Sénat').eq('category', 'Séance Publique')
+        .gt('date', jour).lte('date', dates[dates.length - 1]);
+      if (error) throw new Error(error.message);
+      const presents = new Set(events.map(e => e.id));
+      for (const d of data || []) if (!presents.has(d.id)) retirer.push(d.id);
+    } else if (!/ordre du jour/i.test(html)) throw new Error("Page du Sénat illisible : rien n'est modifié.");
+    await enregistrer(events, retirer);
 
-    console.log(`\nTERMINE : ${updatedCount} événements du Sénat synchronisés.`);
+    console.log(`\nTERMINE : agenda du Sénat synchronisé.`);
 
   } catch (error: any) {
     await logError('fetchSenatAgenda', error, hcId);
@@ -93,5 +96,5 @@ export async function main() {
 const nodePath = fs.realpathSync(process.argv[1]);
 const currentPath = fileURLToPath(import.meta.url);
 if (nodePath === currentPath || nodePath.endsWith('fetch-senat-agenda.ts') || nodePath.endsWith('fetch-senat-agenda.js')) {
-  main().catch(console.error);
+  main().catch(e => { console.error(e); process.exitCode = 1; });
 }

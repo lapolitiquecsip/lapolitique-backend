@@ -275,14 +275,15 @@ async function commun(debut: Date, recul: Date) {
 
   // Agenda : aujourd'hui pour le quotidien, les sept jours à venir pour l'hebdomadaire. Réunions sans objet écartées.
   const du = parisJour(), au = parisJour(new Date(Date.now() + (RYTHME === "quotidien" ? 1 : 8) * JOUR));
-  const rdv = await fetchAll("events", "id, date, title, short_title, institution, source_url", q => q.gte("date", RYTHME === "quotidien" ? du : parisJour(new Date(Date.now() + JOUR))).lt("date", au).in("institution", ["AN", "Assemblée nationale", "Sénat"]));
+  const rdv = await fetchAll("events", "id, date, title, short_title, institution, source_url, lieu, ouverte_presse", q => q.gte("date", RYTHME === "quotidien" ? du : parisJour(new Date(Date.now() + JOUR))).lt("date", au).in("institution", ["AN", "Assemblée nationale", "Sénat"]));
   const heure = (t: string) => { const m = /^\[[^\]]*?(\d{1,2})\s*(?::|h(?:eures?)?)\s*(\d{2})?/.exec(t.replace(/\u00a0/g, " ")); return m ? `${Number(m[1])} h${m[2] && m[2] !== "00" ? ` ${m[2]}` : ""}` : ""; };
   const agenda: (Info & { complet: string })[] = rdv.filter((e: any) => !/^(\[[^\]]*\]\s*)?R[ée]union\s*$/i.test(String(e.title || "").trim()))
     .map((e: any) => ({ e, h: heure(e.title || ""), complet: String(e.title || "").replace(/^\[[^\]]*\]\s*/, "") }))
     .sort((a: any, b: any) => String(a.e.date).localeCompare(String(b.e.date)) || (parseInt(a.h) || 99) - (parseInt(b.h) || 99))
     .map(({ e, h, complet }: any) => ({
       cle: `agenda:${e.id}`, titre: e.short_title || complet, complet, url: e.source_url || `${SITE_URL}/calendrier/`,
-      etiquette: [e.institution === "Sénat" ? "Sénat" : "Assemblée", RYTHME === "hebdo" ? new Date(`${e.date}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }) : null, h].filter(Boolean).join(" · "),
+      etiquette: [e.institution === "Sénat" ? "Sénat" : "Assemblée", RYTHME === "hebdo" ? new Date(`${e.date}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }) : null, h, e.ouverte_presse ? "ouverte à la presse" : null].filter(Boolean).join(" · "),
+      meta: e.lieu || null,
     }));
 
   return { agenda, commissions, textes, jo, europe, positionsUE, actus, fil };

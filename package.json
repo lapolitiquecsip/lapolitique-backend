@@ -28,7 +28,7 @@
     "automation:deputy-stats": "tsx src/scripts/automation/fetch-deputy-stats.ts",
     "data:sync-deputy-roster": "tsx src/scripts/data/sync-deputy-roster.ts",
     "automation:senat-summary": "tsx src/scripts/automation/summarize-daily-senat.ts",
-    "automation:agenda": "tsx src/scripts/automation/fetch-an-agenda.ts && tsx src/scripts/automation/fetch-senat-agenda.ts && tsx src/scripts/automation/fetch-elysee-agenda.ts && npm run automation:senat-summary",
+    "automation:agenda": "tsx src/scripts/automation/fetch-an-agenda.ts && (tsx src/scripts/automation/fetch-senat-agenda.ts || echo 'Sénat injoignable depuis GitHub : relevé par le serveur (lpcs-agenda)') && tsx src/scripts/automation/fetch-elysee-agenda.ts && npm run automation:senat-summary",
     "automation:laws": "tsx src/scripts/legislative/sync-assemblee.ts",
     "automation:jorf": "tsx src/scripts/legislative/sync-jorf.ts",
     "automation:legislative:deep": "tsx src/scripts/legislative/analyse-approfondie.ts",
