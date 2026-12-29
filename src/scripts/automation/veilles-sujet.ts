@@ -165,7 +165,12 @@ async function main() {
       }
     }
 
-    for (const t of trouvailles.slice(0, MAX_PAR_VEILLE)) {
+    // Au plafond, chaque source garde sa place : un jour de budget, les amendements ne chassent plus l'agenda.
+    const files = new Map<string, Trouvaille[]>();
+    for (const t of trouvailles) files.set(t.source, [...(files.get(t.source) || []), t]);
+    const gardees: Trouvaille[] = [];
+    while (gardees.length < Math.min(MAX_PAR_VEILLE, trouvailles.length)) for (const f of files.values()) { const t = f.shift(); if (t && gardees.length < MAX_PAR_VEILLE) gardees.push(t); }
+    for (const t of gardees) {
       lignes.push({
         user_id: v.user_id, type: `veille_${t.source}`, categorie: "veille", importance: 4,
         title: t.titre.slice(0, 300), detail: t.detail.slice(0, 600), url: t.url, event_at: t.date,
