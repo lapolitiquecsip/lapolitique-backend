@@ -10,6 +10,9 @@ on:
   # lanceur: '15 8 * * *'
   workflow_dispatch:
     inputs:
+      horaire:
+        description: "Horaire rempli par le lanceur du serveur (vide = lancement à la main)"
+        default: ""
       perimetre:
         description: "prioritaire ou complet"
         default: prioritaire
@@ -31,7 +34,7 @@ jobs:
       LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       TREG_TOKEN: ${{ secrets.TREG_TOKEN }}
       LLM_SECOURS_PAYANT: "1"
-      VEILLE_PERIMETRE: ${{ github.event.schedule == '15 7 * * *' && 'complet' || inputs.perimetre || 'prioritaire' }}
+      VEILLE_PERIMETRE: ${{ inputs.horaire == '15 8 * * *' && 'complet' || inputs.perimetre || 'prioritaire' }}
       VEILLE_PERSONNE: ${{ inputs.personne }}
     steps:
       - uses: actions/checkout@v4

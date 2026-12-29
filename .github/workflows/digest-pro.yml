@@ -3,14 +3,18 @@ on:
   # Horaires tenus par le LANCEUR du serveur (lpcs-serveur/lanceur.py, 14/12/2026) : GitHub ne lançait
   # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
   # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
-  # Quotidien : 19 h à Paris (17 h UTC l'été, 18 h UTC l'hiver) — le script ne part qu'à 19 h locales.
-  # lanceur: '0 17,18 * * *'
+  # Quotidien : 7 h à Paris (5 h UTC l'été, 6 h UTC l'hiver) — le script ne part qu'à partir de 7 h locales.
+  # lanceur: '0 5,6 * * *'
   # Hebdomadaire : dimanche 18 h à Paris (16 h UTC l'été, 17 h UTC l'hiver).
   # lanceur: '0 16,17 * * 0'
-  # Préparation : l'agent IA enrichit en lot (moitié prix) ce qui partira, une heure avant.
-  # lanceur: '0 15,16 * * *'
+  # Préparation : l'agent IA enrichit en lot (moitié prix) ce qui partira, avant l'envoi.
+  # lanceur: '0 4 * * *'
+  # lanceur: '0 15 * * 0'
   workflow_dispatch:
     inputs:
+      horaire:
+        description: "Horaire rempli par le lanceur du serveur (vide = lancement à la main)"
+        default: ""
       rythme:
         description: "quotidien | hebdo"
         default: quotidien
@@ -38,15 +42,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
-      # Préparation en lot (cron de 15 h / 16 h UTC) : rien n'est envoyé.
+      # Préparation en lot : rien n'est envoyé.
       - run: |
           npm run automation:digest-pro -- --rythme=quotidien --preparer
           npm run automation:digest-pro -- --rythme=hebdo --preparer
-        if: github.event.schedule == '0 15,16 * * *'
+        if: inputs.horaire == '0 4 * * *' || inputs.horaire == '0 15 * * 0'
         continue-on-error: true
-      # Le dimanche, les deux crons tournent : chaque script vérifie lui-même son heure.
-      - run: npm run automation:digest-pro -- --rythme=quotidien ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
-        if: github.event.schedule != '0 15,16 * * *' && (github.event_name != 'workflow_dispatch' || inputs.rythme == 'quotidien')
+      - run: npm run automation:digest-pro -- --rythme=quotidien ${{ inputs.horaire == '' && '--force' || '' }}
+        if: inputs.horaire == '0 5,6 * * *' || (inputs.horaire == '' && inputs.rythme == 'quotidien')
         continue-on-error: true
-      - run: npm run automation:digest-pro -- --rythme=hebdo ${{ github.event_name == 'workflow_dispatch' && '--force' || '' }}
-        if: github.event.schedule != '0 15,16 * * *' && (github.event_name != 'workflow_dispatch' || inputs.rythme == 'hebdo')
+      - run: npm run automation:digest-pro -- --rythme=hebdo ${{ inputs.horaire == '' && '--force' || '' }}
+        if: inputs.horaire == '0 16,17 * * 0' || (inputs.horaire == '' && inputs.rythme == 'hebdo')

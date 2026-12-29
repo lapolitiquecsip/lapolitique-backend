@@ -358,7 +358,7 @@ function motsCommuns(a: string, b: string): number {
 
 async function main() {
   const heureParis = Number(new Date().toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Paris" }));
-  if (!TEST && !APERCU && !FORCE && !RELECTURE && heureParis !== 8) { console.log(`[Récap] Il est ${heureParis} h à Paris : envoi à 8 h seulement.`); return; }
+  if (!TEST && !APERCU && !FORCE && !RELECTURE && (heureParis < 8 || heureParis > 12)) { console.log(`[Récap] Il est ${heureParis} h à Paris : envoi entre 8 h et 12 h seulement.`); return; }
 
   const fin = new Date(); const debut = new Date(fin.getTime() - 7 * JOUR);
   // Le samedi d'envoi : aujourd'hui, ou le lendemain pour la relecture du vendredi.

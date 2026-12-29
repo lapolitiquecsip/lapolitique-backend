@@ -26,7 +26,7 @@ import { enrichir, lireEnrichissements, type Enrichissement } from "../../lib/en
  * Une information ne part qu'une fois par rythme (table digest_items), même arrivée en
  * base avec retard. S'ajoute à l'alerte « Un texte vous concerne » et au récap du samedi.
  *
- * Envoi : quotidien à 19 h (heure de Paris), hebdomadaire le dimanche à 18 h.
+ * Envoi : quotidien à 7 h (heure de Paris, avant le travail, avec l'agenda du jour), hebdomadaire le dimanche à 18 h.
  *   --rythme=quotidien|hebdo   (obligatoire)
  *   --preparer                 enrichit en lot (moitié prix) ce qui partira, n'envoie rien
  *   --test=adresse@exemple.fr  un seul envoi à ce membre, à toute heure, sans journal
@@ -284,12 +284,12 @@ async function main() {
   if (RYTHME !== "quotidien" && RYTHME !== "hebdo") throw new Error("--rythme=quotidien|hebdo");
   const maintenant = new Date();
   const h = parisHeure(maintenant);
-  if (PREPARER && !FORCE && h >= 19) { console.log("[Digest] Préparation : l'envoi est déjà parti ou part maintenant, il rattrapera en direct."); return; }
+  if (PREPARER && !FORCE && RYTHME === "quotidien" && h >= 7) { console.log("[Digest] Préparation : l'envoi est déjà parti ou part maintenant, il rattrapera en direct."); return; }
   if (PREPARER && !FORCE && RYTHME === "hebdo" && parisJourSemaine(maintenant) !== 0) { console.log("[Digest] Préparation hebdomadaire : le dimanche seulement."); return; }
   if (!TEST && !APERCU && !FORCE && !PREPARER) {
     // Fenêtre de quelques heures : les crons GitHub partent souvent en retard. Le journal
     // digests_envoyes empêche tout second envoi sur la même période.
-    if (RYTHME === "quotidien" && (h < 19 || h > 23)) { console.log(`[Digest] ${h} h à Paris : l'envoi quotidien part à partir de 19 h.`); return; }
+    if (RYTHME === "quotidien" && (h < 7 || h > 13)) { console.log(`[Digest] ${h} h à Paris : l'envoi quotidien part entre 7 h et 13 h.`); return; }
     if (RYTHME === "hebdo" && (h < 18 || parisJourSemaine(maintenant) !== 0)) { console.log("[Digest] L'envoi hebdomadaire part le dimanche à partir de 18 h."); return; }
   }
   const duree = RYTHME === "quotidien" ? JOUR : 7 * JOUR;
@@ -459,7 +459,7 @@ async function main() {
       preheader: resume.join(" · ") || "Votre sélection Pro",
       surtitre: quotidien ? `Pro · ${fmtJour(maintenant)}` : `Pro · semaine du ${fmtJour(debut)}`,
       titre: quotidien ? "Votre journée <span style=\"color:#fbbf24\">politique</span>" : "Votre semaine <span style=\"color:#fbbf24\">politique</span>",
-      sousTitre: `${prenom.get(id) ? `Bonjour ${esc(prenom.get(id))} — ` : ""}les rubriques que vous avez choisies${quotidien ? ", depuis hier 19 h" : ", sur les sept derniers jours"}.`,
+      sousTitre: `${prenom.get(id) ? `Bonjour ${esc(prenom.get(id))} — ` : ""}les rubriques que vous avez choisies${quotidien ? ", depuis hier matin" : ", sur les sept derniers jours"}.`,
       corps: blocs.join("") + bouton("Ouvrir mon espace Pro", `${SITE_URL}/premium`, "#b45309"),
       pied: `${enr.size ? "Les analyses sous chaque titre sont rédigées par une IA à partir des textes officiels, des votes et des comptes rendus : vérifiez la source avant de citer.<br><br>" : ""}Vous recevez cet e-mail car vous êtes membre Pro et l'avez demandé ${quotidien ? "chaque jour" : "chaque semaine"}.<br>
         <a href="${SITE_URL}/premium#preferences" style="color:#64748b">Choisir mes rubriques</a> · <a href="${esc(desabo("tout"))}" style="color:#64748b">Ne plus rien recevoir de ces e-mails</a>`,
