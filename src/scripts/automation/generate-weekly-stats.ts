@@ -96,5 +96,5 @@ Réponds UNIQUEMENT par le tableau JSON, sans texte avant/après. Exactement 5 f
 const nodePath = fs.realpathSync(process.argv[1]);
 const currentPath = fileURLToPath(import.meta.url);
 if (nodePath === currentPath || nodePath.endsWith('generate-weekly-stats.ts') || nodePath.endsWith('generate-weekly-stats.js')) {
-  generateWeeklyStats().catch(console.error);
+  generateWeeklyStats().catch(e => { console.error(e); process.exitCode = 1; });
 }

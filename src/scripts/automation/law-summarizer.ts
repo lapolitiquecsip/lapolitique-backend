@@ -128,5 +128,5 @@ export async function summarizeLaws() {
 }
 
 if (process.argv[1] && (process.argv[1].endsWith('law-summarizer.ts') || process.argv[1].endsWith('law-summarizer.js'))) {
-  summarizeLaws().catch(console.error);
+  summarizeLaws().catch(e => { console.error(e); process.exitCode = 1; });
 }

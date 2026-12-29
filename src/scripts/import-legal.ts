@@ -227,4 +227,4 @@ function normalize(str: string): string {
     return str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, '');
 }
 
-main().catch(console.error);
+main().catch(e => { console.error(e); process.exitCode = 1; });

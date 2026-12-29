@@ -101,5 +101,5 @@ export async function main() {
 const nodePath = fs.realpathSync(process.argv[1]);
 const currentPath = fileURLToPath(import.meta.url);
 if (nodePath === currentPath || nodePath.endsWith('summarize-daily-senat.ts') || nodePath.endsWith('summarize-daily-senat.js')) {
-  main().catch(console.error);
+  main().catch(e => { console.error(e); process.exitCode = 1; });
 }

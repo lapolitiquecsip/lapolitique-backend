@@ -189,5 +189,5 @@ import fs from 'fs';
 const nodePath = fs.realpathSync(process.argv[1]);
 const currentPath = fileURLToPath(import.meta.url);
 if (nodePath === currentPath || nodePath.endsWith('fetch-petitions.ts') || nodePath.endsWith('fetch-petitions.js')) {
-  main().catch(console.error);
+  main().catch(e => { console.error(e); process.exitCode = 1; });
 }

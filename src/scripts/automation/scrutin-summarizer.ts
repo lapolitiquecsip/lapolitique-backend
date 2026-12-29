@@ -130,5 +130,5 @@ export async function summarizeScrutins() {
 const nodePath = fs.realpathSync(process.argv[1]);
 const currentPath = fileURLToPath(import.meta.url);
 if (nodePath === currentPath || nodePath.endsWith('scrutin-summarizer.ts') || nodePath.endsWith('scrutin-summarizer.js')) {
-  summarizeScrutins().catch(console.error);
+  summarizeScrutins().catch(e => { console.error(e); process.exitCode = 1; });
 }
