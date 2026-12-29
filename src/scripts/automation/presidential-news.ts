@@ -1,22 +1,22 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
-import { tregActif } from "../../lib/treg.js";
-import { chercherPresse, mediaReconnu, verifierArticle } from "../../lib/verification-article.js";
+import { chercherPresse, mediaReconnu, norm, verifierArticle } from "../../lib/verification-article.js";
 
 /**
  * Fil d'actualité de chaque candidat (réécrit le 30/10/2026). Rien n'est publié sans contrôle :
- * voir lib/verification-article.ts. La recherche passe par Serper (via Treg), qui donne l'adresse
- * réelle de l'article ; celle de Google Actualités est une redirection illisible.
+ * voir lib/verification-article.ts. Les articles viennent d'abord de la veille gratuite des 33 médias
+ * (table media_articles, toutes les 2 h), complétée par Bing Actualités quand elle ne donne presque rien.
+ * Du 14 au 29/12/2026 le fil était arrêté : il exigeait un jeton Treg, passerelle mise en pause.
  *
  * Les articles refusés sont gardés, masqués, avec leur motif (`rejet_motif`) : on ne les relit pas
- * et on peut contrôler les refus. Sans jeton Treg ou sans modèle, rien n'est publié.
+ * et on peut contrôler les refus. Sans modèle, rien n'est publié.
  *   --rattrapage  reconstruit le fil sur 30 jours (plus d'articles par candidat)
  *   --seul=slug   un seul candidat
  */
 const RATTRAPAGE = process.argv.includes("--rattrapage");
 const SEUL = process.argv.find(a => a.startsWith("--seul="))?.split("=")[1];
-const MAX_PUBLIES = RATTRAPAGE ? 12 : 5;
-const MAX_LUS = RATTRAPAGE ? 20 : 8;
+const MAX_PUBLIES = RATTRAPAGE ? 12 : 4;
+const MAX_LUS = RATTRAPAGE ? 20 : 6;
 
 function titreSansMedia(titre: string): string {
   const i = titre.lastIndexOf(" - ");
@@ -24,7 +24,6 @@ function titreSansMedia(titre: string): string {
 }
 
 export async function syncPresidentialNews() {
-  if (!tregActif()) { console.log("[Presidential-News] Pas de jeton Treg : aucune publication sans contrôle."); return 0; }
   let q = supabase.from("presidential_candidates").select("id, slug, full_name").eq("status", "declared");
   if (SEUL) q = q.eq("slug", SEUL);
   const { data: candidates, error } = await q;
@@ -38,7 +37,12 @@ export async function syncPresidentialNews() {
     const nom = `"${candidate.full_name}"`;
     const requetes = RATTRAPAGE ? [`${nom} ${mois}`, `${nom} présidentielle ${mois}`, `${nom} interview ${mois}`, nom] : [`${nom} ${mois}`];
     const trouves = new Map<string, any>();
-    for (const q of requetes) {
+    // Veille gratuite des médias : le nom de famille dans le titre (sinon l'article ne fait que le citer).
+    const famille = norm(candidate.full_name.split(" ").slice(1).join(" ") || candidate.full_name);
+    const { data: releves } = await supabase.from("media_articles").select("url, titre, publie_le").contains("candidats", [candidate.slug])
+      .gte("publie_le", new Date(Date.now() - (RATTRAPAGE ? 21 : 4) * 864e5).toISOString()).order("publie_le", { ascending: false }).limit(60);
+    for (const a of releves ?? []) if (mediaReconnu(a.url) && norm(a.titre).includes(famille)) trouves.set(a.url, { link: a.url, title: a.titre, date: a.publie_le });
+    if (trouves.size < 3) for (const q of requetes) {
       const r = await chercherPresse(q);
       // Médias non reconnus écartés dès ici : ni lecture ni dépense.
       for (const n of r ?? []) if (n.link && n.title && mediaReconnu(n.link)) trouves.set(n.link, n);
