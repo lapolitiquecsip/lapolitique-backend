@@ -27,13 +27,12 @@ jobs:
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
       SITE_URL: https://lapolitiquecestsimple.fr
+      NODE_OPTIONS: --max-old-space-size=6000   # au niveau du job : setup-data-job y ajoute la reprise réseau
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
       - run: npx tsx src/scripts/data/sync-scrutins-senat-groupes.ts
         continue-on-error: true
       - run: npx tsx src/scripts/data/sync-amendements-senat.ts
-        env:
-          NODE_OPTIONS: --max-old-space-size=6000
       - run: npx tsx src/scripts/automation/alertes-amendements.ts
       - run: npm run automation:send-notification-emails -- --mode=immediat --categorie=amendements

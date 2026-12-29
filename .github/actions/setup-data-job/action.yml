@@ -11,4 +11,6 @@ runs:
       run: npm ci
     # Coupures réseau passagères : nouveaux essais automatiques (scripts/reseau.mjs).
     - shell: bash
-      run: echo "NODE_OPTIONS=${NODE_OPTIONS:+$NODE_OPTIONS }--import=file://$GITHUB_WORKSPACE/scripts/reseau.mjs" >> "$GITHUB_ENV"
+      # GitHub interdit NODE_OPTIONS dans GITHUB_ENV : le réglage passe par npm (npm run et npx), et garde
+      # les options de mémoire du workflow, à poser au niveau du JOB (celles d'une étape seraient remplacées).
+      run: echo "node-options=${NODE_OPTIONS:+$NODE_OPTIONS }--import=file://$GITHUB_WORKSPACE/scripts/reseau.mjs" >> "$HOME/.npmrc"
