@@ -2,7 +2,8 @@ import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
 import { fetchAll, resolveLocation, importanceOf } from "./generate-interest-notifications.js";
 import { faitsDesAlertes } from "../../lib/faits-suivis.js";
-import { envoyerMail, adressesDesMembres, gabarit, rubrique, ligne, ligneEnrichie, bouton, esc, resumeCourt, SITE_URL, COULEURS, simulation, antiDoublon } from "../../lib/mail.js";
+import { envoyerMail, adressesDesMembres, gabarit, rubrique, ligne, ligneEnrichie, bouton, esc, resumeCourt, sujetCourt, SITE_URL, COULEURS, simulation, antiDoublon } from "../../lib/mail.js";
+import { sujetDe } from "../../lib/pour-vous.js";
 import { enrichir, lireEnrichissements, type Enrichissement } from "../../lib/enrichissement-pro.js";
 
 /**
@@ -11,6 +12,8 @@ import { enrichir, lireEnrichissements, type Enrichissement } from "../../lib/en
  * Le membre coche dans son espace (user_preferences.abonnements_pro) ce qu'il veut
  * recevoir, et à quel rythme : 'quotidien' | 'hebdo' | 'aucun'. Un seul e-mail par
  * rythme réunit les catégories choisies :
+ *   (toujours)   « Pour vous » en tête : alertes de ses veilles, puis ce qui touche ses sujets, avec la raison
+ *   agenda       ce qui se tient aujourd'hui (quotidien) ou dans la semaine (hebdo) au Parlement
  *   commissions  résumés des auditions et réunions de commission (AN + Sénat)
  *   textes       lois promulguées, projets et propositions de loi déposés
  *   jo           Journal officiel (synthèse de chaque numéro + lois, ordonnances, décrets)
@@ -50,6 +53,7 @@ const JOUR = 864e5;
 const norm = (s: string) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export const CATEGORIES = [
+  { code: "agenda", emoji: "🗓️", intitule: "Au Parlement", couleur: "#0f766e" },
   { code: "commissions", emoji: "🎙️", intitule: "Auditions et commissions", couleur: "#7c3aed" },
   { code: "textes", emoji: "📜", intitule: "Lois et textes déposés", couleur: "#e11d48" },
   { code: "jo", emoji: "📰", intitule: "Journal officiel", couleur: "#0284c7" },
@@ -61,11 +65,11 @@ export const CATEGORIES = [
 ] as const;
 type Code = typeof CATEGORIES[number]["code"];
 // ref : clé de l'enrichissement quand l'information en double une autre (loi du JO = loi promulguée).
-type Info = { cle: string; titre: string; resume?: string | null; url?: string | null; etiquette?: string | null; meta?: string | null; importance?: number; ref?: string; fait?: string | null };
+type Info = { cle: string; titre: string; resume?: string | null; url?: string | null; etiquette?: string | null; meta?: string | null; importance?: number; ref?: string; sujet?: string; fait?: string | null };
 const numeroLoi = (t: string) => /\bn°\s*(\d{4}-\d+)/i.exec(t || "")?.[1];
 
 // Actes de routine du Journal officiel : comptés dans la synthèse, pas listés.
-const ROUTINE = /\b(portant|relatif à la|relative à la|relatif aux|relative aux)\s+(nomination|titularisation|d[ée]l[ée]gation de signature|cessation de fonctions|admission|promotion|r[ée]int[ée]gration|d[ée]tachement|mise [àa] disposition|radiation|inscription au tableau)|^(arr[êe]t[ée]|d[ée]cision)\b.*\b(nomination|d[ée]l[ée]gation de signature)/i;
+const ROUTINE = /\b(portant|relatif à la|relative à la|relatif aux|relative aux)\s+(nomination|titularisation|d[ée]l[ée]gation de signature|cessation de fonctions|admission|promotion|r[ée]int[ée]gration|d[ée]tachement|mise [àa] disposition|radiation|inscription au tableau|naturalisation|r[ée]int[ée]gration|francisation|changements? de noms?|acquisition de la nationalit[ée])|\b(naturalisation|francisation|changements? de noms?)\b|^(arr[êe]t[ée]|d[ée]cision)\b.*\b(nomination|d[ée]l[ée]gation de signature)/i;
 
 const parisHeure = (d = new Date()) => Number(d.toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Paris" }));
 const parisJour = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
@@ -225,11 +229,12 @@ async function commun(debut: Date, recul: Date) {
       })),
   ];
 
-  // Journal officiel : la synthèse de chaque numéro, puis lois, ordonnances et décrets expliqués.
-  const editions = await fetchAll("jorf_editions", "date, title, text_count, digest", q => q.gte("date", RYTHME === "quotidien" ? parisJour(debut) : debut.toISOString().slice(0, 10)).not("digest", "is", null));
+  // Journal officiel : la synthèse de chaque numéro, puis lois, ordonnances et décrets expliqués. Synthèse ou
+  // explication pas encore rédigée : l'intitulé officiel part quand même (du 18 au 29/12/2026, rubrique vide).
+  const editions = await fetchAll("jorf_editions", "date, title, text_count, digest", q => q.gte("date", RYTHME === "quotidien" ? parisJour(debut) : debut.toISOString().slice(0, 10)));
   editions.sort((a: any, b: any) => String(b.date).localeCompare(String(a.date)));
   const actes = editions.length ? await fetchAll("jorf_texts", "id, edition_date, titre, nature, explication",
-    q => q.in("edition_date", editions.map((e: any) => e.date)).in("nature", ["loi", "ordonnance", "decret"]).not("explication", "is", null)) : [];
+    q => q.in("edition_date", editions.map((e: any) => e.date)).in("nature", ["loi", "ordonnance", "decret"])) : [];
   const ordreNature = (n: string) => (n === "loi" ? 0 : n === "ordonnance" ? 1 : 2);
   const loiParNumero = new Map(lois.map((l: any) => [numeroLoi(l.title), `loi:${l.id}`]).filter(([n]) => n) as [string, string][]);
   const jo: Info[] = [
@@ -240,7 +245,7 @@ async function commun(debut: Date, recul: Date) {
     ...actes.filter((a: any) => !ROUTINE.test(a.titre || ""))
       .sort((a: any, b: any) => ordreNature(a.nature) - ordreNature(b.nature) || String(b.edition_date).localeCompare(String(a.edition_date)))
       .map((a: any) => ({
-        cle: `jotexte:${a.id}`, titre: a.titre, resume: resumeCourt(a.explication, 200), url: `${SITE_URL}/premium#journal-officiel`,
+        cle: `jotexte:${a.id}`, titre: a.titre, resume: resumeCourt(majuscule(a.explication || ""), 200), url: `${SITE_URL}/premium#journal-officiel`,
         etiquette: a.nature === "loi" ? "Loi" : a.nature === "ordonnance" ? "Ordonnance" : "Décret", meta: `JO du ${fmtJour(a.edition_date)}`,
         ref: a.nature === "loi" ? loiParNumero.get(numeroLoi(a.titre) || "") : undefined,
       })),
@@ -268,7 +273,19 @@ async function commun(debut: Date, recul: Date) {
   const fil = await fetchAll("entity_feed", "id, entity_type, entity_id, title, summary, url, published_at, news_type, place, place_scope, created_at",
     q => q.in("entity_type", ["commune", "department", "region"]).gte("created_at", depuis));
 
-  return { commissions, textes, jo, europe, positionsUE, actus, fil };
+  // Agenda : aujourd'hui pour le quotidien, les sept jours à venir pour l'hebdomadaire. Réunions sans objet écartées.
+  const du = parisJour(), au = parisJour(new Date(Date.now() + (RYTHME === "quotidien" ? 1 : 8) * JOUR));
+  const rdv = await fetchAll("events", "id, date, title, short_title, institution, source_url", q => q.gte("date", RYTHME === "quotidien" ? du : parisJour(new Date(Date.now() + JOUR))).lt("date", au).in("institution", ["AN", "Assemblée nationale", "Sénat"]));
+  const heure = (t: string) => { const m = /^\[[^\]]*?(\d{1,2})\s*(?::|h(?:eures?)?)\s*(\d{2})?/.exec(t.replace(/\u00a0/g, " ")); return m ? `${Number(m[1])} h${m[2] && m[2] !== "00" ? ` ${m[2]}` : ""}` : ""; };
+  const agenda: (Info & { complet: string })[] = rdv.filter((e: any) => !/^(\[[^\]]*\]\s*)?R[ée]union\s*$/i.test(String(e.title || "").trim()))
+    .map((e: any) => ({ e, h: heure(e.title || ""), complet: String(e.title || "").replace(/^\[[^\]]*\]\s*/, "") }))
+    .sort((a: any, b: any) => String(a.e.date).localeCompare(String(b.e.date)) || (parseInt(a.h) || 99) - (parseInt(b.h) || 99))
+    .map(({ e, h, complet }: any) => ({
+      cle: `agenda:${e.id}`, titre: e.short_title || complet, complet, url: e.source_url || `${SITE_URL}/calendrier/`,
+      etiquette: [e.institution === "Sénat" ? "Sénat" : "Assemblée", RYTHME === "hebdo" ? new Date(`${e.date}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }) : null, h].filter(Boolean).join(" · "),
+    }));
+
+  return { agenda, commissions, textes, jo, europe, positionsUE, actus, fil };
 }
 
 /* ───────────────────────── Ligne enrichie par l'agent ───────────────────────── */
@@ -310,11 +327,12 @@ async function main() {
     if (!trouve) throw new Error(`Aucun compte pour ${TEST}`);
     pros = [trouve];
   }
-  const prefs = new Map((await fetchAll("user_preferences", "user_id, abonnements_pro, city, department, perimetre, jeton_desabo", q => q.in("user_id", pros))).map((p: any) => [p.user_id, p]));
+  const prefs = new Map((await fetchAll("user_preferences", "user_id, abonnements_pro, city, department, perimetre, jeton_desabo, interests, secteur", q => q.in("user_id", pros))).map((p: any) => [p.user_id, p]));
   const choisies = (id: string): Code[] => {
     const a = prefs.get(id)?.abonnements_pro || {};
     // Envoi de test : toutes les catégories, pour voir l'e-mail complet.
-    return CATEGORIES.map(c => c.code).filter(c => (TEST && !Object.keys(a).length) || a[c] === RYTHME);
+    // L'agenda accompagne les commissions tant que le membre n'a rien choisi pour lui.
+    return CATEGORIES.map(c => c.code).filter(c => (TEST && !Object.keys(a).length) || (c === "agenda" ? a.agenda ?? a.commissions : a[c]) === RYTHME);
   };
   const deja = TEST || APERCU ? new Set<string>() : new Set((await fetchAll("digests_envoyes", "user_id", q => q.eq("rythme", RYTHME).eq("periode", periode))).map((r: any) => r.user_id));
   const destinataires = pros.filter(id => choisies(id).length && !deja.has(id));
@@ -327,6 +345,8 @@ async function main() {
   console.log(`[Digest ${RYTHME}] ${c.commissions.length} commission(s), ${c.textes.length} texte(s), ${c.jo.length} ligne(s) JO, ${c.europe.length} vote(s) UE, ${c.actus.length} actu(s), ${c.fil.length} info(s) locale(s).`);
 
   const plafond = RYTHME === "quotidien" ? 12 : 20;
+  // Rubriques générales plus courtes quand « Pour vous » a déjà sorti l'important.
+  const plafondCourt = RYTHME === "quotidien" ? 5 : 10;
   // Un même fait n'apparaît qu'une fois dans une rubrique.
   const unique = <T extends Info>(l: T[]) => { const vus = new Set<string>(); return l.filter(i => i.titre && !vus.has(norm(i.titre).slice(0, 70)) && !!vus.add(norm(i.titre).slice(0, 70))); };
 
@@ -337,7 +357,10 @@ async function main() {
   // Entrelacées (1re commission, 1er texte, 1er acte, 1er vote UE, puis les 2es…) : le budget
   // du jour (20 $ par mois pour tout Claude) bénéficie ainsi à chaque rubrique, au lieu d'être
   // épuisé par la première.
-  const listes = partagees.filter(([k]) => voulues.has(k)).map(([, l]) => unique(neuf(l)).slice(0, plafond));
+  // Dans chaque rubrique, ce qui touche les sujets d'au moins un destinataire passe devant : c'est ce qui sera lu.
+  const profilsSujets = destinataires.map(id => prefs.get(id) || {});
+  const attendu = (i: Info) => profilsSujets.some(p => sujetDe(i.titre, p));
+  const listes = partagees.filter(([k]) => voulues.has(k)).map(([, l]) => { const u = unique(neuf(l)); return [...u.filter(attendu), ...u.filter(i => !attendu(i))].slice(0, plafond); });
   const aEnrichir = Array.from({ length: Math.max(0, ...listes.map(l => l.length)) }, (_, n) => listes.map(l => l[n]).filter(Boolean)).flat()
     .map(i => (i.ref ? { ...i, cle: i.ref } : i)).slice(0, MAX_IA);
   const enr = await lireEnrichissements(aEnrichir.map(i => i.cle));
@@ -359,10 +382,45 @@ async function main() {
     // Un même fait ne paraît qu'une fois dans l'e-mail, d'une rubrique à l'autre (un article
     // sur un élu suivi qui est aussi dans « Lois et textes », un candidat et son parti…).
     const nouveau = antiDoublon();
+    // ── « Pour vous » : les alertes de ses veilles, puis ce qui touche ses sujets, lois et décrets d'abord.
+    const { data: alertesVeille } = await supabase.from("user_notifications").select("id, title, detail, url, domain, event_at")
+      .eq("user_id", id).eq("categorie", "veille").is("emailed_at", null).gte("created_at", recul.toISOString())
+      .or(`donnees->>rythme.eq.${RYTHME}`).order("created_at", { ascending: false }).limit(40);
+    const veillesServies: string[] = [];
+    const pourVous: { i: Info; raison: string }[] = [];
+    for (const n of alertesVeille || []) {
+      veillesServies.push(n.id);
+      if (pourVous.length < 10 && nouveau(n.title, n.url)) pourVous.push({ i: { cle: `notif:${n.id}`, titre: n.title, resume: n.detail, url: n.url }, raison: `Votre veille « ${n.domain} »` });
+    }
+    const poids = (i: Info) => i.cle.startsWith("loi:") ? 5 : i.cle.startsWith("jotexte:") ? (i.etiquette === "Décret" ? 3.5 : 5) : i.cle.startsWith("depot:") ? (i.importance === 4 ? 4 : 2) : i.cle.startsWith("commission:") ? 3 : 2.5;
+    const parSujet = [...(cats.includes("textes") ? c.textes : []), ...(cats.includes("jo") ? c.jo.filter(i => i.cle.startsWith("jotexte:") && !(i.ref && cats.includes("textes"))) : []),
+      ...(cats.includes("commissions") ? c.commissions : []), ...(cats.includes("europe") ? c.europe : [])];
+    for (const i of neuf(parSujet as Info[]).map(i => ({ i, sujet: sujetDe(i.titre, p) })).filter(x => x.sujet).sort((a, b) => poids(b.i) - poids(a.i))) {
+      if (pourVous.length >= (RYTHME === "quotidien" ? 8 : 12)) break;
+      if (nouveau(i.i.titre, i.i.url)) pourVous.push({ i: i.i, raison: `Votre sujet : ${i.sujet}` });
+    }
     const desabo = (code: string) => p.jeton_desabo ? `${SITE_URL}/desabonnement/?t=${p.jeton_desabo}&c=${code}` : `${SITE_URL}/premium#preferences`;
+
+    if (pourVous.length) {
+      total += pourVous.length; resume.push(`${pourVous.length} info${pourVous.length > 1 ? "s" : ""} sur vos sujets`);
+      pourVous.forEach(x => aServir.add(x.i.cle));
+      blocs.push(rubrique("🎯", "Pour vous", "#c026d3", pourVous.map(({ i, raison }, n) => {
+        const e = enr.get(i.ref || i.cle);
+        const etiquette = [raison, i.etiquette].filter(Boolean).join(" · ");
+        return e ? ligneEnrichie({ ...i, etiquette }, e, "#c026d3", n >= COMPLETES)
+          : ligne({ titre: majuscule(i.titre), url: i.url, resume: i.resume, etiquette, couleur: "#c026d3", meta: i.meta });
+      }).join(""), "Ce qui touche vos sujets et vos veilles, dans tout ce qui est paru."));
+    }
 
     for (const cat of CATEGORIES.filter(x => cats.includes(x.code))) {
       let items: Info[] = []; let note: string | undefined; let vide = "Rien de nouveau sur cette période.";
+      if (cat.code === "agenda") {
+        // Ce qui touche ses sujets remonte ; le reste suit dans l'ordre de la journée.
+        items = c.agenda.map(i => ({ ...i, sujet: sujetDe(i.complet, p) || undefined }));
+        items = [...items.filter(i => i.sujet), ...items.filter(i => !i.sujet)].map(i => (i.sujet ? { ...i, etiquette: `${i.etiquette} · Votre sujet : ${i.sujet}` } : i));
+        note = RYTHME === "quotidien" ? "Ce qui se tient aujourd'hui à l'Assemblée et au Sénat." : "Ce qui vient dans les sept prochains jours.";
+        vide = RYTHME === "quotidien" ? "Aucune séance ni réunion annoncée aujourd'hui." : "Aucune séance ni réunion annoncée cette semaine.";
+      }
       if (cat.code === "commissions") items = neuf(c.commissions);
       if (cat.code === "textes") items = neuf(c.textes);
       // La loi du JO est déjà dans « Lois et textes » quand le membre a choisi les deux.
@@ -432,18 +490,20 @@ async function main() {
       }
 
       items = unique(items);
-      if (cat.code !== "amendements_elus" && cat.code !== "votes_amendements") {
+      if (cat.code !== "amendements_elus" && cat.code !== "votes_amendements" && cat.code !== "agenda") {
         items = items.filter(i => {
           if (/^Vote : /.test(String(i.etiquette || "")) || nouveau(i.titre, i.url, i.fait)) return true;
           aServir.add(i.cle);   // déjà montré sous une autre clé : servi aussi
           return false;
         });
       }
-      const limite = cat.code === "votes_amendements" ? plafondVotes : plafond;
+      const limite = cat.code === "votes_amendements" ? plafondVotes : cat.code === "agenda" ? 8 : pourVous.length && cat.code !== "elus" ? plafondCourt : plafond;
       const montres = items.slice(0, limite);
-      montres.forEach(i => aServir.add(`${i.cle}`));
+      if (cat.code !== "agenda") montres.forEach(i => aServir.add(`${i.cle}`));
       total += montres.length;
-      if (montres.length) resume.push(`${montres.length} ${cat.intitule.toLowerCase()}`);
+      // Rubrique vide : une ligne de moins à lire, sauf si le membre a un réglage à faire.
+      if (!montres.length && !/^(Vous ne suivez|Indiquez)/.test(vide)) continue;
+      if (montres.length && cat.code !== "agenda") resume.push(`${montres.length} ${cat.intitule.toLowerCase()}`);
       const corps = montres.length
         ? montres.map((i, n) => enr.has(i.ref || i.cle) ? ligneEnrichie(i, enr.get(i.ref || i.cle)!, cat.couleur, n >= COMPLETES)
           : ligne({ titre: majuscule(resumeCourt(i.titre, 140)), url: i.url, resume: i.resume, etiquette: i.etiquette, couleur: cat.couleur, meta: i.meta })).join("")
@@ -459,17 +519,21 @@ async function main() {
       preheader: resume.join(" · ") || "Votre sélection Pro",
       surtitre: quotidien ? `Pro · ${fmtJour(maintenant)}` : `Pro · semaine du ${fmtJour(debut)}`,
       titre: quotidien ? "Votre journée <span style=\"color:#fbbf24\">politique</span>" : "Votre semaine <span style=\"color:#fbbf24\">politique</span>",
-      sousTitre: `${prenom.get(id) ? `Bonjour ${esc(prenom.get(id))} — ` : ""}les rubriques que vous avez choisies${quotidien ? ", depuis hier matin" : ", sur les sept derniers jours"}.`,
+      sousTitre: `${prenom.get(id) ? `Bonjour ${esc(prenom.get(id))}. ` : ""}${pourVous.length ? "D'abord ce qui touche vos sujets, puis vos rubriques" : "Les rubriques que vous avez choisies"}${quotidien ? ", depuis hier matin" : ", sur les sept derniers jours"}.`,
       corps: blocs.join("") + bouton("Ouvrir mon espace Pro", `${SITE_URL}/premium`, "#b45309"),
       pied: `${enr.size ? "Les analyses sous chaque titre sont rédigées par une IA à partir des textes officiels, des votes et des comptes rendus : vérifiez la source avant de citer.<br><br>" : ""}Vous recevez cet e-mail car vous êtes membre Pro et l'avez demandé ${quotidien ? "chaque jour" : "chaque semaine"}.<br>
         <a href="${SITE_URL}/premium#preferences" style="color:#64748b">Choisir mes rubriques</a> · <a href="${esc(desabo("tout"))}" style="color:#64748b">Ne plus rien recevoir de ces e-mails</a>`,
     });
-    if (APERCU) { const fs = await import("node:fs"); fs.writeFileSync(APERCU, html); console.log(`[Digest] Aperçu écrit : ${APERCU} (${total} ligne(s)).`); return; }
+    if (APERCU) { const fs = await import("node:fs"); fs.writeFileSync(APERCU, html); console.log(`[Digest] Aperçu écrit : ${APERCU} (${total} ligne(s)), pour vous : ${pourVous.map(x => `${x.raison} → ${x.i.titre.slice(0, 70)}`).join(" | ")}`); return; }
     const adresse = adresses.get(id);
     if (!adresse) continue;
-    const sujet = `${quotidien ? "Votre journée" : "Votre semaine"} politique — ${resume.slice(0, 3).join(", ") || "votre sélection Pro"}`;
+    // L'objet dit le fait le plus important pour CE membre, pas un nombre de rubriques.
+    const premier = pourVous[0]?.i.titre;
+    const sujet = premier ? `${majuscule(sujetCourt(premier, 85))}${pourVous.length > 1 ? ` (et ${pourVous.length - 1} autre${pourVous.length > 2 ? "s" : ""} info${pourVous.length > 2 ? "s" : ""} sur vos sujets)` : ""}`
+      : `${quotidien ? "Votre journée" : "Votre semaine"} politique — ${resume.slice(0, 3).join(", ") || "votre sélection Pro"}`;
     if (await envoyerMail(adresse, sujet.slice(0, 140), html, { desabo: desabo("tout") })) {
       envoyes++;
+      if (!TEST && !simulation && veillesServies.length) await supabase.from("user_notifications").update({ emailed_at: new Date().toISOString() }).in("id", veillesServies);
       if (!TEST && !simulation) await supabase.from("digests_envoyes").upsert({ user_id: id, rythme: RYTHME, periode, nb_items: total }, { onConflict: "user_id,rythme,periode" });
     }
     await new Promise(r => setTimeout(r, 600));

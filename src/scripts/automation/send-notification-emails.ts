@@ -287,7 +287,7 @@ async function main() {
 
   const { data: profils } = await supabase.from("profiles").select("id, display_name, subscription_tier, niveau_offert").in("id", ids);
   const profil = new Map((profils || []).map((p: any) => [p.id, p]));
-  const { data: prefs } = await supabase.from("user_preferences").select("user_id, notify_email, email_min_importance, rythmes").in("user_id", ids);
+  const { data: prefs } = await supabase.from("user_preferences").select("user_id, notify_email, email_min_importance, rythmes, abonnements_pro").in("user_id", ids);
   // Votes déjà servis par une alerte de texte (qui donne le vote des élus et des partis suivis) :
   // la ligne « votre élu a voté » du même scrutin ferait doublon dans un e-mail suivant.
   const couverts = new Set<string>();
@@ -334,10 +334,13 @@ async function main() {
       if (pro) return c === "suivis" && (n.importance ?? 0) >= 5 ? "immediat" : "hebdo";
       return "quotidien";
     };
+    // Membre Pro qui reçoit déjà un e-mail à la carte au même rythme : ses veilles y sont en tête (digest-pro.ts),
+    // pas dans un second e-mail.
+    const dansDigest = (a: any) => pro && categorieDe(a) === "veille" && Object.values(p?.abonnements_pro || {}).includes(rythme(a));
     const aucun = alertes.filter(a => rythme(a) === "aucun");
     // Veilles « chaque semaine » : avec l'envoi du soir, le dimanche (heure de Paris).
     const dimanche = new Date().toLocaleDateString("en-GB", { weekday: "long", timeZone: "Europe/Paris" }) === "Sunday";
-    const duMode = alertes.filter(a => rythme(a) === MODE || (MODE === "quotidien" && dimanche && categorieDe(a) === "veille" && rythme(a) === "hebdo"));
+    const duMode = alertes.filter(a => !dansDigest(a)).filter(a => rythme(a) === MODE || (MODE === "quotidien" && dimanche && categorieDe(a) === "veille" && rythme(a) === "hebdo"));
     traites.push(...aucun.map(a => a.id));
     if (!duMode.length) continue;
     traites.push(...duMode.map(a => a.id));   // traitées même sous le seuil : jamais renvoyées
