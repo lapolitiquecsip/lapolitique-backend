@@ -13,7 +13,97 @@ const series = {
   eco_dette: "010777608",
   fin_dette_md: "010777616",
 };
-const eurostatSeries: Record<string, [dataset: string, filters: string, factor?: number]> = {
+const eurostatSeries: Record<string, [dataset: string, filters: string, factor?: number, decimals?: number, geo?: string, denominator?: string]> = {
+  // Enjeux du site (4021568a), lecture indépendante par territoire.
+  cli_ges: ["env_air_gge", "unit=MIO_T&airpol=GHG&src_crf=TOTX4_MEMO"],
+  cli_ges_hab: ["sdg_13_10", "unit=T_HAB&src_crf=TOTX4_MEMO"],
+  cli_transport: ["env_air_gge", "unit=MIO_T&airpol=GHG&src_crf=CRF1A3"],
+  cli_agri: ["env_air_gge", "unit=MIO_T&airpol=GHG&src_crf=CRF3"],
+  cli_industrie: ["env_air_gge", "unit=MIO_T&airpol=GHG&src_crf=CRF1A2"],
+  cli_batiments: ["env_air_gge", "unit=MIO_T&airpol=GHG&src_crf=CRF1A4B"],
+  env_recyclage: ["sdg_11_60", ""],
+  ene_renouv_finale: ["nrg_ind_ren", "unit=PC&nrg_bal=REN"],
+  ene_dependance: ["nrg_ind_id", "unit=PC&siec=TOTAL"],
+  ene_conso: ["nrg_ind_eff", "unit=MTOE&nrg_bal=FEC_EED"],
+  ene_prix_elec: ["nrg_pc_204", "currency=EUR&tax=I_TAX&nrg_cons=KWH2500-4999", 1, 3],
+  tra_ve_neuves: ["road_eqr_zev", "unit=PC&mot_nrg=ELC&vehicle=CAR"],
+  tra_train: ["tran_hv_psmod", "unit=PC&vehicle=TRN"],
+  tra_tues: ["sdg_11_40", "unit=RT&tra_infr=TOTAL"],
+  san_depense: ["hlth_sha11_hf", "unit=PC_GDP&icha11_hf=TOT_HF"],
+  san_reste: ["hlth_sha11_hf", "unit=PC_CHE&icha11_hf=HF3"],
+  san_lits: ["hlth_rs_bds1", "unit=P_HTHAB&facility=HBEDT&hlthcare=TOTAL", 1, 0],
+  san_vie: ["demo_mlexpec", "unit=YR&sex=T&age=Y_LT1"],
+  san_mort_infantile: ["demo_minfind", "indic_de=INFMORRT"],
+  san_renoncement: ["sdg_03_60", "sex=T"],
+  san_depense_pub: ["gov_10a_exp", "unit=PC_GDP&sector=S13&cofog99=GF07&na_item=TE"],
+  edu_decrochage: ["edat_lfse_14", "unit=PC&sex=T&wstatus=POP&age=Y18-24"],
+  edu_superieur: ["edat_lfse_03", "unit=PC&sex=T&age=Y25-34&isced11=ED5-8"],
+  edu_neet: ["edat_lfse_20", "unit=PC&sex=T&age=Y15-29&wstatus=NEMP&training=NO_FE_NO_NFE"],
+  edu_depense: ["gov_10a_exp", "unit=PC_GDP&sector=S13&cofog99=GF09&na_item=TE"],
+  emp_taux: ["lfsi_emp_a", "unit=PC_POP&indic_em=EMP_LFS&sex=T&age=Y20-64"],
+  emp_jeunes: ["une_rt_a", "unit=PC_ACT&sex=T&age=Y15-24"],
+  emp_longue: ["une_ltu_a", "unit=PC_ACT&sex=T&age=Y15-74&indic_em=LTU"],
+  emp_heures: ["lfsa_ewhun2", "unit=HR&sex=T&worktime=TOTAL&age=Y20-64&wstatus=EMP&nace_r2=TOTAL"],
+  emp_carriere: ["lfsi_dwl_a", "sex=T"],
+  pa_smic: ["earn_mw_cur", "currency=EUR", 1, 0],
+  pa_smic_moyen: ["earn_mw_avgr2", "nace_r2=B-S&indic_se=MMW_MEAN_ME_PP"],
+  pa_pauvrete: ["ilc_li02", "unit=PC&sex=T&age=TOTAL&statinfo=MED_EI&rskpovth=B_60"],
+  pa_privation: ["ilc_mdsd11", "unit=PC&sex=T&age=TOTAL"],
+  pa_inegalites: ["ilc_di12", "statinfo=GINI_HND&age=TOTAL"],
+  pa_niveau: ["sdg_08_10", "unit=CLV20_EUR_HAB&na_item=B1GQ", 1, 0],
+  pa_alimentation: ["prc_hicp_aind", "unit=RCH_A_AVG&coicop=CP01"],
+  fin_deficit: ["gov_10dd_edpt1", "unit=PC_GDP&sector=S13&na_item=B9"],
+  fin_interets: ["gov_10dd_edpt1", "unit=PC_GDP&sector=S13&na_item=D41PAY"],
+  fin_prelevements: ["gov_10a_taxag", "unit=PC_GDP&sector=S13_S212&na_item=D2_D5_D91_D61_M_D995"],
+  fin_cotisations: ["gov_10a_taxag", "unit=PC_GDP&sector=S13_S212&na_item=D61"],
+  fin_production: ["gov_10a_taxag", "unit=PC_GDP&sector=S13_S212&na_item=D29"],
+  fin_protection: ["gov_10a_exp", "unit=PC_GDP&sector=S13&cofog99=GF10&na_item=TE"],
+  log_proprietaires: ["ilc_lvho02", "tenure=OWN&rskpovth=TOTAL&hhcomp=TOTAL&unit=PC"],
+  log_surcharge: ["ilc_lvho07a", "sex=T&age=TOTAL&rskpovth=TOTAL&unit=PC"],
+  log_surpeuplement: ["ilc_lvho05a", "sex=T&age=TOTAL&rskpovth=TOTAL&unit=PC"],
+  log_prix: ["tipsho60", "unit=RCH_A_AVG"],
+  log_depense: ["gov_10a_exp", "unit=PC_GDP&sector=S13&cofog99=GF06&na_item=TE"],
+  agr_bio: ["org_cropar", "unit=PC_UAA&agprdmet=TOTAL&crops=UAAXK0000"],
+  agr_pesticides: ["aei_fm_salpest09", "unit=KG&pesticid=TOTAL", 0.001, 0],
+  agr_revenu: ["sdg_02_20", "unit=CLV_I20", 1, 0],
+  agr_fermes: ["ef_m_farmleg", "statinfo=TOTAL&leg_form=TOTAL&farmtype=TOTAL&so_eur=TOTAL&uaarea=TOTAL&unit=HLD", 1, 0],
+  jus_detenus: ["crim_pris_cap", "indic_cr=PRIS_ACT_CAP&unit=NR", 1, 0],
+  jus_places: ["crim_pris_cap", "indic_cr=PRIS_OFF_CAP&unit=NR", 1, 0],
+  jus_occupation: ["crim_pris_cap", "indic_cr=PRIS_ACT_CAP&unit=NR", 100, 0, "FR", "indic_cr=PRIS_OFF_CAP&unit=NR"],
+  jus_juges: ["crim_just_job", "isco08=OC2612A&sex=T&unit=P_HTHAB"],
+  secu_policiers: ["crim_just_job", "isco08=OC5412&sex=T&unit=P_HTHAB", 1, 0],
+  secu_homicides_hab: ["crim_off_cat", "iccs=ICCS0101&unit=P_HTHAB", 1, 2],
+  secu_depense: ["gov_10a_exp", "unit=PC_GDP&sector=S13&cofog99=GF03&na_item=TE"],
+  immi_etrangers: ["migr_pop1ctz", "age=TOTAL&sex=T&unit=NR&citizen=FOR_STLS", 1, 0],
+  immi_oqtf: ["migr_eiord", "age=TOTAL&citizen=TOTAL&unit=PER&sex=T", 1, 0],
+  immi_retours: ["migr_eirtn", "age=TOTAL&citizen=TOTAL&c_dest=THRD&unit=PER&sex=T", 1, 0],
+  def_depense: ["gov_10a_exp", "unit=PC_GDP&sector=S13&cofog99=GF02&na_item=TE"],
+  def_montant: ["gov_10a_exp", "unit=MIO_EUR&sector=S13&cofog99=GF02&na_item=TE", 0.001],
+  eur_contribution: ["gov_10a_main", "unit=MIO_EUR&sector=S13&na_item=D76PAY", 0.001],
+  eur_aide: ["sdg_17_10", "unit=PC_GNI&partner=ODA", 1, 2],
+  ind_industrie: ["nama_10_a10", "unit=PC_TOT&na_item=B1G&nace_r2=C"],
+  ind_commerce: ["bop_gdp6_q", "freq=A&bop_item=G&stk_flow=BAL&partner=WRL_REST&s_adj=NSA&unit=PC_GDP"],
+  ind_recherche: ["rd_e_gerdtot", "unit=PC_GDP&sectperf=TOTAL", 1, 2],
+  ind_numerique: ["isoc_sk_dskl_i21", "ind_type=IND_TOTAL&indic_is=I_DSK2_BAB&unit=PC_IND"],
+  ind_internet: ["isoc_ci_in_h", "unit=PC_HH&hhtyp=TOTAL"],
+  soc_salaires: ["earn_gr_gpgr2", "unit=PC&nace_r2=B-S_X_O"],
+  soc_naissances: ["demo_gind", "indic_de=LBIRTH", 1, 0],
+  soc_fecondite: ["demo_find", "indic_de=TOTFERRT", 1, 2],
+  soc_ages: ["demo_pjanind", "indic_de=PC_Y65_MAX"],
+  ins_femmes: ["sdg_05_50", "org_inst=PARL_NAT"],
+  ins_corruption: ["sdg_16_50", "", 1, 0],
+  cul_depense: ["gov_10a_exp", "unit=PC_GDP&sector=S13&cofog99=GF08&na_item=TE"],
+  cul_emploi: ["cult_emp_sex", "unit=PC_EMP&sex=T"],
+  om_chomage_guadeloupe: ["lfst_r_lfu3rt", "unit=PC&sex=T&age=Y15-74&isced11=TOTAL", 1, 1, "FRY1"],
+  om_pib_guadeloupe: ["nama_10r_2gdp", "unit=PPS_HAB_EU27_2020", 1, 0, "FRY1"],
+  om_chomage_martinique: ["lfst_r_lfu3rt", "unit=PC&sex=T&age=Y15-74&isced11=TOTAL", 1, 1, "FRY2"],
+  om_pib_martinique: ["nama_10r_2gdp", "unit=PPS_HAB_EU27_2020", 1, 0, "FRY2"],
+  om_chomage_guyane: ["lfst_r_lfu3rt", "unit=PC&sex=T&age=Y15-74&isced11=TOTAL", 1, 1, "FRY3"],
+  om_pib_guyane: ["nama_10r_2gdp", "unit=PPS_HAB_EU27_2020", 1, 0, "FRY3"],
+  om_chomage_reunion: ["lfst_r_lfu3rt", "unit=PC&sex=T&age=Y15-74&isced11=TOTAL", 1, 1, "FRY4"],
+  om_pib_reunion: ["nama_10r_2gdp", "unit=PPS_HAB_EU27_2020", 1, 0, "FRY4"],
+  om_chomage_mayotte: ["lfst_r_lfu3rt", "unit=PC&sex=T&age=Y15-74&isced11=TOTAL", 1, 1, "FRY5"],
+  om_pib_mayotte: ["nama_10r_2gdp", "unit=PPS_HAB_EU27_2020", 1, 0, "FRY5"],
   eu_dette: ["gov_10dd_edpt1", "na_item=GD&sector=S13&unit=PC_GDP"],
   eu_depense: ["gov_10a_main", "na_item=TE&sector=S13&unit=PC_GDP"],
   eu_prelevements: ["gov_10a_main", "na_item=TR&sector=S13&unit=PC_GDP"],
@@ -102,8 +192,8 @@ async function officialObservations() {
   return result;
 }
 
-async function eurostatHistory(dataset: string, filters: string): Promise<Observation[]> {
-  const url = `https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/${dataset}?format=JSON&geo=FR&lastTimePeriod=10&${filters}`;
+async function eurostatHistory(dataset: string, filters: string, geo = "FR"): Promise<Observation[]> {
+  const url = `https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/${dataset}?format=JSON&geo=${geo}&lastTimePeriod=10&${filters}`;
   const response = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const data = await response.json();
@@ -140,11 +230,14 @@ async function foreignBornShare(): Promise<Observation> {
 
 async function eurostatObservations() {
   const results = new Map<string, Observation>();
-  await Promise.all(Object.entries(eurostatSeries).map(async ([code, [dataset, filters, factor = 1]]) => {
+  const queue = Object.entries(eurostatSeries);
+  async function check([code, [dataset, filters, factor = 1, decimals = 1, geo = "FR", denominator]]: typeof queue[number]) {
     try {
-      const [latest] = await eurostatHistory(dataset, filters);
+      const history = await eurostatHistory(dataset, filters, geo);
+      const divisors = denominator ? new Map((await eurostatHistory(dataset, denominator, geo)).map(p => [p.period, p.value])) : null;
+      const latest = history.find(p => !divisors || divisors.get(p.period));
       if (latest) {
-        const rounded = Number((latest.value * factor).toFixed(1));
+        const rounded = Number((latest.value / (divisors?.get(latest.period) ?? 1) * factor).toFixed(decimals));
         results.set(code, { period: latest.period, value: rounded });
         console.log(`indicators.${code} — Eurostat ${dataset} : ${rounded} (${latest.period})`);
         return;
@@ -153,12 +246,17 @@ async function eurostatObservations() {
     } catch (error) {
       warn(`indicators.${code} — Eurostat ${dataset} indisponible (${(error as Error).message})`);
     }
-  }).concat(foreignBornShare().then(observation => {
+  }
+  // Limiter les appels simultanés, y compris pour les ratios.
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let item; (item = queue.shift()); ) await check(item);
+  }));
+  await foreignBornShare().then(observation => {
     results.set(foreignBornCode, observation);
     console.log(`indicators.${foreignBornCode} — Eurostat migr_pop3ctb : ${observation.value} % (${observation.period})`);
   }).catch((error: Error) => {
     warn(`indicators.${foreignBornCode} — Eurostat migr_pop3ctb indisponible (${error.message})`);
-  })));
+  });
   return results;
 }
 
@@ -256,6 +354,10 @@ async function electricityObservations(): Promise<Map<string, Observation>> {
 }
 
 const securityLabels = new Map([
+  ["Violences sexuelles", "secu_sexuelles"],
+  ["Violences physiques hors cadre familial", "secu_coups"],
+  ["Vols violents sans arme", "secu_vols_violents"],
+  ["Escroqueries et fraudes aux moyens de paiement", "secu_escroqueries"],
   ["Homicides", "secu_homicides"],
   ["Violences physiques intrafamiliales", "secu_intrafamiliales"],
   ["Cambriolages de logement", "secu_cambriolages"],
@@ -337,7 +439,7 @@ async function auditIndicators(db: SupabaseClient, official: Map<string, Observa
     const detail = `${label} — ${row.label} : ${row.value} ${row.unit} (${row.period}), ${row.source}`;
     if (provider === "SSMSI") {
       const expected = row.code === "secu_stupefiants" ? "personnes mises en cause"
-        : row.code === "secu_cambriolages" ? "infractions" : "victimes";
+        : ["secu_cambriolages", "secu_vols_violents"].includes(row.code) ? "infractions" : "victimes";
       if (row.unit !== expected) warn(`${label} — unité attendue : ${expected}, affichée : ${row.unit}`);
     }
     if (!provider) {
@@ -408,7 +510,13 @@ async function main() {
     warn(`SSMSI — lecture indisponible (${error.message})`);
     return new Map<string, Observation>();
   });
-  const population = migrationObservations().catch(() => new Map<string, Observation>());
+  const population = migrationObservations().catch(async () => {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    return migrationObservations().catch((error: Error) => {
+      warn(`INSEE migrations — lecture indisponible (${error.message})`);
+      return new Map<string, Observation>();
+    });
+  });
   const [official, eurostat, education, electricity, security, migration] = await Promise.all([insee, eurostatObservations(), depp, rte, ssmsi, population]);
   for (const [code, observation] of education) {
     console.log(`indicators.${code} — DEPP : ${observation.value} (${observation.period})`);
