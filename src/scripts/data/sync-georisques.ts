@@ -10,7 +10,12 @@ await runIngestion({ domain: "territories", jobName: "sync-georisques", source }
   const dataset = await getDataGouvDataset("536995eea3a729239d20486b");
   const resource = dataset.resources.find(item => /GASPAR/i.test(item.title) && /zip|csv/i.test(item.format));
   if (!resource) throw new Error("GASPAR archive was not found");
-  const response = await fetch(resource.url.replace(/^http:/, "https:"), { signal: AbortSignal.timeout(120_000) });
+  // Trois essais : le serveur de Géorisques est régulièrement injoignable quelques minutes.
+  let response: Response | undefined;
+  for (let essai = 1; !response; essai++) {
+    try { response = await fetch(resource.url.replace(/^http:/, "https:"), { signal: AbortSignal.timeout(120_000) }); }
+    catch (erreur) { if (essai === 3) throw erreur; await new Promise(r => setTimeout(r, essai * 60_000)); }
+  }
   if (!response.ok) throw new Error(`GASPAR archive failed: HTTP ${response.status}`);
   const zip = new AdmZip(Buffer.from(await response.arrayBuffer()));
   const entry = zip.getEntries().find(item => /^ddrm_risq_.*\.csv$/i.test(item.entryName));

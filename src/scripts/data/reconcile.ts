@@ -11,6 +11,7 @@ await runIngestion({ domain: "platform", jobName: "data-reconcile", mode: "recon
     if (issueError) throw issueError;
   }
   console.log(JSON.stringify({ sources: freshness?.length ?? 0, stale: stale.length }, null, 2));
-  if (stale.some((item: any) => item.quality_status === "warning")) throw new Error("At least one source has two consecutive failures");
+  // Une source tierce injoignable n'est une erreur que si nos données sont vraiment périmées (29/12/2026, panne de Géorisques).
+  if (stale.some((item: any) => item.quality_status === "warning" && item.data_freshness !== "fresh")) throw new Error("At least one source keeps failing and its data is out of date");
   return { result: undefined, rowsRead: freshness?.length ?? 0, rowsWritten: dryRun ? 0 : stale.length };
 });

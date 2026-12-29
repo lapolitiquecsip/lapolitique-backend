@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
-import { informer, passage } from "../../lib/qg.js";
+import { passage } from "../../lib/qg.js";
 import { ecartMax, passagesPrevus, planningClair } from "../../lib/planning-cron.js";
 
 /**
@@ -180,8 +180,12 @@ async function main() {
     .select("id, prenom, source, plateforme, dernier_passage, dernier_etat, dernier_message, silence_max_h, en_pause, probleme_depuis, planning_maj, planning");
   const nouveaux: string[] = [], regles: string[] = [];
   let enCours = 0;
+  // Si le relevé du serveur est lui-même en retard (> 1 h), ses lignes sont figées : un seul problème (le relevé), pas quinze « muettes ».
+  const releve = ((tout ?? []) as Ligne[]).find(l => l.id === "serveur:lpcs-sante");
+  const serveurFige = !!releve?.dernier_passage && maintenant - Date.parse(releve.dernier_passage) > H;
   for (const l of (tout ?? []) as Ligne[]) {
-    const p = probleme(l, maintenant);
+    let p = probleme(l, maintenant);
+    if (serveurFige && l.plateforme === "serveur" && l.id !== "serveur:lpcs-sante" && p?.genre === "muette") p = null;
     if (p) enCours++;
     if (p && !l.probleme_depuis) {
       await supabase.from("qg_agents").update({ probleme_depuis: new Date().toISOString() }).eq("id", l.id);
@@ -192,16 +196,9 @@ async function main() {
     }
   }
 
-  if (nouveaux.length || regles.length) {
-    const lignesMsg = [
-      `🩺 Santé · ${nouveaux.length ? `${nouveaux.length} nouveau${nouveaux.length > 1 ? "x" : ""} problème${nouveaux.length > 1 ? "s" : ""}` : "c'est réparé"}`,
-      ...nouveaux.slice(0, 8),
-      ...(nouveaux.length > 8 ? [`… et ${nouveaux.length - 8} autres`] : []),
-      ...(regles.length ? [`✅ Revenu${regles.length > 1 ? "s" : ""} : ${regles.slice(0, 6).join(", ")}${regles.length > 6 ? "…" : ""}`] : []),
-      `En tout : ${enCours} problème${enCours > 1 ? "s" : ""} en cours. Détail : DAEDALUS › Santé.`,
-    ];
-    await informer({ agent: "sante", equipe: "direction", texte: lignesMsg.join("\n"), cle: `sante-${new Date().toISOString().slice(0, 16)}` });
-  }
+  // Plus aucun WhatsApp de santé (29/12/2026, Hippolyte) : les problèmes restent dans DAEDALUS › Santé et Léon les répare.
+  for (const x of nouveaux) console.log(`[santé] nouveau : ${x}`);
+  if (regles.length) console.log(`[santé] réglés : ${regles.join(", ")}`);
   console.log(`[santé] ${n} tâches GitHub, ${nPg} pg_cron ; ${enCours} problèmes en cours (${nouveaux.length} nouveaux, ${regles.length} réglés).`);
   // Son propre passage (14/12/2026) : le garde du garde (pg_cron sante_garde) surveille « releve:sante ».
   await passage("releve:sante", "ok", `${n} tâches GitHub, ${nPg} pg_cron ; ${enCours} problème${enCours > 1 ? "s" : ""} en cours`);

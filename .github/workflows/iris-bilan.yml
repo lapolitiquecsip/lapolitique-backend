@@ -1,7 +1,7 @@
 name: Iris — bilan du compte du matin
 # 15/12/2026 : le bilan du compte partait avec la chasse du matin (iris-chasse.yml), en pause avec Treg depuis le 14/12.
 # Il tourne désormais seul : chiffres sans IA (iris_nos_posts tenus par l'Analyste, abonnés, visites du site),
-# WhatsApp « 📊 Ton compte » (chiffres seuls). Explication : analyse hebdomadaire du lundi (analyste.ts). Aucun appel Treg.
+# enregistrés dans iris_bilans, sans WhatsApp depuis le 29/12/2026 (Hippolyte). Explication : analyse hebdomadaire du lundi (analyste.ts). Aucun appel Treg.
 # Horaire tenu par le lanceur du serveur (UTC) :
 # lanceur: '40 6 * * *'
 on:
@@ -23,4 +23,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-data-job
-      - run: npx tsx src/scripts/marketing/iris-chasse.ts --bilan
+      - run: npx tsx src/scripts/marketing/iris-chasse.ts --bilan --muet
