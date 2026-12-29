@@ -26,7 +26,7 @@ const LOOKBACK_DAYS = Number(process.env.EMAIL_LOOKBACK_DAYS || 7);
 // amendements) ; --sauf=amendements : toutes les autres (cron horaire des alertes). Deux
 // passages ne se disputent ainsi jamais la même alerte.
 const SEULE_CAT = process.argv.find(a => a.startsWith("--categorie="))?.split("=")[1];
-const SAUF_CAT = process.argv.find(a => a.startsWith("--sauf="))?.split("=")[1];
+const SAUF_CAT = process.argv.find(a => a.startsWith("--sauf="))?.split("=")[1]?.split(",");
 // Essai : --seul=adresse → ce seul membre, traité comme Pro, alertes laissées en attente.
 const SEUL = process.argv.find(a => a.startsWith("--seul="))?.split("=")[1]?.toLowerCase();
 const RYTHMES_DEFAUT: Record<string, string> = { votes: "immediat", local: "quotidien", suivis: "quotidien", lois: "hebdo" };
@@ -264,7 +264,7 @@ async function main() {
     if (bloques.length) await supabase.from("user_notifications").update({ emailed_at: new Date().toISOString() }).in("id", bloques);
     notifs?.splice(0, notifs.length, ...notifs.filter(n => n.type !== "sondage"));
   }
-  if (notifs && (SEULE_CAT || SAUF_CAT)) notifs.splice(0, notifs.length, ...notifs.filter(n => (SEULE_CAT ? categorieDe(n) === SEULE_CAT : true) && (SAUF_CAT ? categorieDe(n) !== SAUF_CAT : true)));
+  if (notifs && (SEULE_CAT || SAUF_CAT)) notifs.splice(0, notifs.length, ...notifs.filter(n => (SEULE_CAT ? categorieDe(n) === SEULE_CAT : true) && !SAUF_CAT?.includes(categorieDe(n))));
   if (!notifs?.length) { console.log("Aucune alerte en attente."); return; }
 
   const faits = await faitsDesAlertes(notifs);

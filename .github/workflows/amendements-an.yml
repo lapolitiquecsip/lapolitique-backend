@@ -31,3 +31,9 @@ jobs:
       # Alertes des membres Pro qui suivent un texte ou un groupe, envoyées dans la foulée.
       - run: npx tsx src/scripts/automation/alertes-amendements.ts
       - run: npm run automation:send-notification-emails -- --mode=immediat --categorie=amendements
+      # Veilles par sujet des membres Pro : promises « chaque heure », elles passent donc ici (sans IA).
+      # Avant le 29/12/2026 elles suivaient alertes-pro.yml, réduit à 4 passages par jour.
+      - run: npx tsx src/scripts/automation/veilles-sujet.ts
+        if: always()
+      - run: npm run automation:send-notification-emails -- --mode=immediat --categorie=veille
+        if: always()
