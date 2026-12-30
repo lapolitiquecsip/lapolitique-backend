@@ -404,12 +404,14 @@ async function main() {
     // ── « Pour vous » : les alertes de ses veilles, puis ce qui touche ses sujets, lois et décrets d'abord.
     const { data: alertesVeille } = await supabase.from("user_notifications").select("id, title, detail, url, domain, event_at")
       .eq("user_id", id).eq("categorie", "veille").is("emailed_at", null).gte("created_at", recul.toISOString())
-      .or(`donnees->>rythme.eq.${RYTHME}`).order("created_at", { ascending: false }).limit(40);
+      .or(`donnees->>rythme.eq.${RYTHME}`).order("created_at", { ascending: true }).order("id").limit(40);
     const veillesServies: string[] = [];
     const pourVous: { i: Info; raison: string }[] = [];
     for (const n of alertesVeille || []) {
+      // Les doublons sont représentés dans ce mail. Le surplus attend le prochain envoi.
+      if (pourVous.length >= 10) break;
       veillesServies.push(n.id);
-      if (pourVous.length < 10 && nouveau(n.title, n.url)) pourVous.push({ i: { cle: `notif:${n.id}`, titre: n.title, resume: n.detail, url: n.url }, raison: `Votre veille « ${n.domain} »` });
+      if (nouveau(n.title, n.url)) pourVous.push({ i: { cle: `notif:${n.id}`, titre: n.title, resume: n.detail, url: n.url }, raison: `Votre veille « ${n.domain} »` });
     }
     const poids = (i: Info) => i.cle.startsWith("loi:") ? 5 : i.cle.startsWith("jotexte:") ? (i.etiquette === "Décret" ? 3.5 : 5) : i.cle.startsWith("depot:") ? (i.importance === 4 ? 4 : 2) : i.cle.startsWith("commission:") ? 3 : 2.5;
     const parSujet = [...(cats.includes("textes") ? c.textes : []), ...(cats.includes("jo") ? c.jo.filter(i => i.cle.startsWith("jotexte:") && !(i.ref && cats.includes("textes"))) : []),
