@@ -1,3 +1,4 @@
+import { explications } from "../../lib/decrets-expliques.js";
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
 
@@ -52,12 +53,13 @@ async function main() {
   // Décrets récents avec résumé.
   const { data: decrees, error: e2 } = await supabase
     .from("decrees")
-    .select("nor, title, display_title, summary, source_url, date_publi")
+    .select("jorf_id, nor, title, display_title, summary, source_url, date_publi")
     .not("summary", "is", null)
     .order("date_publi", { ascending: false })
     .limit(600);
   if (e2) throw e2;
 
+  const textes = await explications((decrees || []).map(d => d.jorf_id));
   const rows: any[] = [];
   let mapped = 0, unmapped = 0;
   for (const d of decrees || []) {
@@ -65,12 +67,12 @@ async function main() {
     const dest = findSlug(code3);
     if (!dest) { unmapped++; continue; }
     mapped++;
-    if (!d.source_url) continue;
+    if (!d.source_url || !textes.has(d.jorf_id)) continue;
     rows.push({
       entity_type: "ministry", entity_id: dest.slug,
       source_name: "Journal officiel", source_kind: "jorf",
       url: d.source_url, title: d.display_title || d.title,
-      summary: d.summary, news_type: "decret", topic: null,
+      summary: textes.get(d.jorf_id), news_type: "decret", topic: null,
       published_at: d.date_publi ? new Date(d.date_publi).toISOString() : null,
     });
   }

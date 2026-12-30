@@ -1,3 +1,4 @@
+import { explicable, sourceLocale } from "../../lib/actes-pro.js";
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
 import { fetchAll, resolveLocation, importanceOf } from "./generate-interest-notifications.js";
@@ -229,12 +230,21 @@ async function commun(debut: Date, recul: Date) {
       })),
   ];
 
-  // Journal officiel : la synthèse de chaque numéro, puis lois, ordonnances et décrets expliqués. Synthèse ou
-  // explication pas encore rédigée : l'intitulé officiel part quand même (du 18 au 29/12/2026, rubrique vide).
-  const editions = await fetchAll("jorf_editions", "date, title, text_count, digest", q => q.gte("date", RYTHME === "quotidien" ? parisJour(debut) : debut.toISOString().slice(0, 10)));
-  editions.sort((a: any, b: any) => String(b.date).localeCompare(String(a.date)));
-  const actes = editions.length ? await fetchAll("jorf_texts", "id, edition_date, titre, nature, explication",
-    q => q.in("edition_date", editions.map((e: any) => e.date)).in("nature", ["loi", "ordonnance", "decret"])) : [];
+  // Reprendre les numéros manqués depuis le premier envoi de ce rythme.
+  const { data: premier, error } = await supabase.from("digests_envoyes").select("periode")
+    .eq("rythme", RYTHME).order("periode").limit(1).maybeSingle();
+  if (error) throw error;
+  const dejaJO = new Set((await fetchAll("digest_items", "cle", q => q.eq("rythme", RYTHME).like("cle", "jo:%"))).map(r => r.cle));
+  const recentes = parisJour(recul);
+  const editions = (await fetchAll("jorf_editions", "date, title, text_count, digest",
+    q => q.gte("date", premier?.periode && premier.periode < recentes ? premier.periode : recentes)
+      .lte("date", parisJour()).order("date", { ascending: false })))
+    .filter(e => TEST || APERCU ? e.date >= recentes : !dejaJO.has(`jo:${e.date}`));
+  const dates = [...new Set([...editions.slice(0, 20).map(e => e.date),
+    ...Array.from({ length: Math.ceil((Date.now() - recul.getTime()) / JOUR) + 1 }, (_, n) => parisJour(new Date(Date.now() - n * JOUR)))])];
+  const actes = await fetchAll("jorf_texts", "id, edition_date, titre, nature, explication, source_explication",
+    q => q.in("edition_date", dates).in("nature", ["loi", "ordonnance", "decret"]));
+  if (editions.some(e => !e.digest?.trim())) console.warn("[Digest] JO sans synthèse, numéro signalé et actes expliqués repris.");
   const ordreNature = (n: string) => (n === "loi" ? 0 : n === "ordonnance" ? 1 : 2);
   const loiParNumero = new Map(lois.map((l: any) => [numeroLoi(l.title), `loi:${l.id}`]).filter(([n]) => n) as [string, string][]);
   const jo: Info[] = [
@@ -242,7 +252,7 @@ async function commun(debut: Date, recul: Date) {
       cle: `jo:${e.date}`, titre: e.title || `Journal officiel du ${fmtJour(e.date)}`, resume: e.digest, url: `${SITE_URL}/premium#journal-officiel`,
       etiquette: `${e.text_count || "?"} textes publiés`, importance: 5,
     })),
-    ...actes.filter((a: any) => !ROUTINE.test(a.titre || ""))
+    ...actes.filter((a: any) => explicable(a) && !ROUTINE.test(a.titre || ""))
       .sort((a: any, b: any) => ordreNature(a.nature) - ordreNature(b.nature) || String(b.edition_date).localeCompare(String(a.edition_date)))
       .map((a: any) => ({
         cle: `jotexte:${a.id}`, titre: a.titre, resume: resumeCourt(majuscule(a.explication || ""), 200), url: `${SITE_URL}/premium#journal-officiel`,
@@ -342,6 +352,14 @@ async function main() {
 
   const c = await commun(debut, recul);
   const servis = new Set((await fetchAll("digest_items", "cle", q => q.eq("rythme", RYTHME).gte("envoye_le", new Date(recul.getTime() - 14 * JOUR).toISOString()))).map((r: any) => r.cle));
+  // Reconstituer les sources des envois antérieurs au stockage de leur empreinte.
+  const anciens = [...servis].filter(k => k.startsWith("feed:")).map(k => k.slice(5));
+  for (let i = 0; i < anciens.length; i += 100) {
+    for (const f of await fetchAll("entity_feed", "url", q => q.in("id", anciens.slice(i, i + 100)))) {
+      const source = sourceLocale(f.url);
+      if (source) servis.add(source);
+    }
+  }
   const neuf = <T extends Info>(l: T[]) => TEST || APERCU ? l : l.filter(i => !servis.has(i.cle));
   console.log(`[Digest ${RYTHME}] ${c.commissions.length} commission(s), ${c.textes.length} texte(s), ${c.jo.length} ligne(s) JO, ${c.europe.length} vote(s) UE, ${c.actus.length} actu(s), ${c.fil.length} info(s) locale(s).`);
 
@@ -379,7 +397,7 @@ async function main() {
   for (const id of destinataires) {
     const p = prefs.get(id) || {};
     const cats = choisies(id);
-    const blocs: string[] = []; const resume: string[] = []; let total = 0;
+    const vides: string[] = []; const blocs: string[] = []; const resume: string[] = []; let total = 0;
     // Un même fait ne paraît qu'une fois dans l'e-mail, d'une rubrique à l'autre (un article
     // sur un élu suivi qui est aussi dans « Lois et textes », un candidat et son parti…).
     const nouveau = antiDoublon();
@@ -487,6 +505,10 @@ async function main() {
           || (perimetre === "region" && f.entity_type === "region" && String(f.entity_id) === loc.regionCode))
           .sort((a: any, b: any) => Number(b.entity_type === "commune") - Number(a.entity_type === "commune") || importanceOf(b.news_type) - importanceOf(a.news_type))
           .map((f: any) => ({ cle: `feed:${f.id}`, titre: f.title, resume: resumeCourt(f.summary, 200), url: f.url, etiquette: f.place || null, meta: fmtCourt(f.published_at) })));
+        items = items.filter(i => {
+          const source = sourceLocale(i.url);
+          return !source || TEST || APERCU || !servis.has(source);
+        });
         if (p.city) note = `${p.city} · périmètre : ${perimetre === "commune" ? "commune" : perimetre === "region" ? "région" : "département"}`;
       }
 
@@ -501,9 +523,13 @@ async function main() {
       const limite = cat.code === "votes_amendements" ? plafondVotes : cat.code === "agenda" ? 8 : pourVous.length && cat.code !== "elus" ? plafondCourt : plafond;
       const montres = items.slice(0, limite);
       if (cat.code !== "agenda") montres.forEach(i => aServir.add(`${i.cle}`));
+      if (cat.code === "territoire") for (const i of montres) {
+        const source = sourceLocale(i.url);
+        if (source) aServir.add(source);
+      }
       total += montres.length;
       // Rubrique vide : une ligne de moins à lire, sauf si le membre a un réglage à faire.
-      if (!montres.length && !/^(Vous ne suivez|Indiquez)/.test(vide)) continue;
+      if (!montres.length && !/^(Vous ne suivez|Indiquez)/.test(vide)) { vides.push(cat.intitule); continue; }
       if (montres.length && cat.code !== "agenda") resume.push(`${montres.length} ${cat.intitule.toLowerCase()}`);
       const corps = montres.length
         ? montres.map((i, n) => enr.has(i.ref || i.cle) ? ligneEnrichie(i, enr.get(i.ref || i.cle)!, cat.couleur, n >= COMPLETES)
@@ -516,11 +542,12 @@ async function main() {
     // Rien de neuf dans aucune des rubriques choisies : pas d'e-mail vide.
     if (!total && !TEST && !APERCU) { console.log(`[Digest ${RYTHME}] ${id.slice(0, 8)} : rien de neuf, pas d'envoi.`); continue; }
     const quotidien = RYTHME === "quotidien";
+    if (vides.length) blocs.push(`<p style="font-size:12px;color:${COULEURS.doux}">Sans nouvel élément à afficher · ${esc(vides.join(" · "))}</p>`);
     const html = gabarit({
       preheader: resume.join(" · ") || "Votre sélection Pro",
       surtitre: quotidien ? `Pro · ${fmtJour(maintenant)}` : `Pro · semaine du ${fmtJour(debut)}`,
       titre: quotidien ? "Votre journée <span style=\"color:#fbbf24\">politique</span>" : "Votre semaine <span style=\"color:#fbbf24\">politique</span>",
-      sousTitre: `${prenom.get(id) ? `Bonjour ${esc(prenom.get(id))}. ` : ""}${pourVous.length ? "D'abord ce qui touche vos sujets, puis vos rubriques" : "Les rubriques que vous avez choisies"}${quotidien ? ", depuis hier matin" : ", sur les sept derniers jours"}.`,
+      sousTitre: `${prenom.get(id) ? `Bonjour ${esc(prenom.get(id))}. ` : ""}${pourVous.length ? "D'abord ce qui touche vos sujets, puis vos rubriques" : "Les rubriques que vous avez choisies"}${quotidien ? ", sur les dernières 24 heures et les parutions rattrapées" : ", sur les sept derniers jours et les parutions rattrapées"}.`,
       corps: blocs.join("") + bouton("Ouvrir mon espace Pro", `${SITE_URL}/premium`, "#b45309"),
       pied: `${enr.size ? "Les analyses sous chaque titre sont rédigées par une IA à partir des textes officiels, des votes et des comptes rendus : vérifiez la source avant de citer.<br><br>" : ""}Vous recevez cet e-mail car vous êtes membre Pro et l'avez demandé ${quotidien ? "chaque jour" : "chaque semaine"}.<br>
         <a href="${SITE_URL}/premium#preferences" style="color:#64748b">Choisir mes rubriques</a> · <a href="${esc(desabo("tout"))}" style="color:#64748b">Ne plus rien recevoir de ces e-mails</a>`,

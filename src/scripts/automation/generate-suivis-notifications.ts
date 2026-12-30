@@ -1,3 +1,4 @@
+import { explications } from "../../lib/decrets-expliques.js";
 import "dotenv/config";
 import crypto from "crypto";
 import { supabase } from "../../config/supabase.js";
@@ -164,8 +165,22 @@ export async function generateSuivisNotifications() {
   const depuis = new Date(Date.now() - JOURS * 86400000).toISOString();
 
   // Contenus récents, chargés une fois pour tous les membres.
-  const feed = await fetchAll("entity_feed", "entity_type, entity_id, title, summary, url, published_at, news_type",
+  const brut = await fetchAll("entity_feed", "entity_type, entity_id, title, summary, url, published_at, news_type",
     q => q.in("entity_type", ["party", "ministry"]).gte("published_at", depuis));
+  // Les anciens résumés du fil ont parfois été déduits du seul titre.
+  const decrets = brut.filter(f => f.entity_type === "ministry" && f.news_type === "decret");
+  const refs = new Map<string, string>();
+  for (let i = 0; i < decrets.length; i += 30) {
+    const urls = decrets.slice(i, i + 30).map(f => f.url).filter(Boolean);
+    if (urls.length) for (const d of await fetchAll("decrees", "source_url,jorf_id", q => q.in("source_url", urls)))
+      refs.set(d.source_url, d.jorf_id);
+  }
+  const textes = await explications([...refs.values()]);
+  const feed = brut.filter(f => {
+    if (f.entity_type !== "ministry" || f.news_type !== "decret") return true;
+    f.summary = textes.get(refs.get(f.url) || "");
+    return !!f.summary;
+  });
   const accueil = await fetchAll("content", "titre_simplifie, titre_original, resume_flash, source_url, date_publication",
     q => q.gte("created_at", depuis));
   const candidats = await fetchAll("candidate_news", "candidate_id, title, summary, source_url, date, news_type",
