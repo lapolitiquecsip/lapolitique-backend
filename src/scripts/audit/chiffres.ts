@@ -469,31 +469,30 @@ async function auditTable(db: SupabaseClient, check: FreshnessCheck) {
 }
 
 async function auditSocialHousing(db: SupabaseClient) {
-  const { data: row, error } = await db.from("territory_indicators")
-    .select("reference_year,value,collected_at")
-    .eq("territory_code", "01").eq("indicator_code", "housing_social_share")
-    .order("reference_year", { ascending: false }).order("collected_at", { ascending: false })
-    .limit(1).maybeSingle();
-  const label = "territory_indicators.housing_social_share (Ain, territorial-sync.yml)";
-  if (error || !row) {
-    warn(`${label} — lecture indisponible (${error?.code ?? "aucune ligne visible"})`);
+  const label = "territory_indicators.housing_social_share";
+  const { readRpls } = await import("../data/sync-rpls.js");
+  const { rows } = await readRpls();
+  const references = new Map(rows.filter(r => /^(?:R\d{2}|\d{2,3}|2[AB])$/.test(r.code)).map(r => [r.code, r.density]));
+  if (references.size < 100 || references.get("01") !== 17.27) {
+    warn("SDES — vérifier le périmètre et la densité de référence de l’Ain dans le classeur RPLS 2025");
     return;
   }
-  // SDES, classeur RPLS 2025, onglet DEPARTEMENT, DEP=01, colonne densite.
-  // https://www.statistiques.developpement-durable.gouv.fr/media/8938/download?inline=
-  const officialYear = 2025;
-  const officialValue = 17.27;
-  const detail = `${label} — ${row.value} % (${row.reference_year})`;
-  if (row.reference_year < officialYear) {
-    warn(`${detail}, le SDES a publié ${officialYear} (${officialValue} %)`);
-  } else if (row.reference_year > officialYear) {
-    warn(`${detail}, référence de l’audit à actualiser`);
-  } else if (row.value == null || Math.abs(Number(row.value) - officialValue) > 1e-8) {
-    warn(`${detail}, valeur officielle : ${officialValue} %`);
-  } else {
-    console.log(`${detail}, conforme au SDES`);
+  const { data, error } = await db.from("territory_indicators")
+    .select("territory_code,reference_year,value,collected_at")
+    .eq("indicator_code", "housing_social_share").in("territory_code", [...references.keys()])
+    .gte("reference_year", 2025).order("reference_year", { ascending: false }).order("collected_at", { ascending: false });
+  if (error) { warn(`${label} — lecture indisponible (${error.code})`); return; }
+  for (const [code, density] of references) {
+    const row = data.find(r => r.territory_code === code);
+    const nom = `${label} (${code}, territorial-sync.yml)`;
+    if (!row) { warn(`${nom} — aucune donnée visible depuis 2025`); continue; }
+    const detail = `${nom} — ${row.value} % (${row.reference_year})`;
+    if (Number(row.reference_year) !== 2025) warn(`${detail}, référence SDES à actualiser`);
+    else if (row.value == null || !Number.isFinite(Number(row.value)) || Math.abs(Number(row.value) - density) > 1e-8)
+      warn(`${detail}, valeur officielle SDES : ${density} %`);
+    else console.log(`${detail}, conforme au SDES`);
+    checkFreshness(nom, row.collected_at, [{ weekday: 1, hour: 2, minute: 31 }, { day: 1, hour: 3, minute: 47 }]);
   }
-  checkFreshness(label, row.collected_at, [{ weekday: 1, hour: 2, minute: 31 }, { day: 1, hour: 3, minute: 47 }]);
 }
 
 async function main() {
