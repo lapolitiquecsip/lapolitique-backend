@@ -61,7 +61,7 @@ const eurostatSeries: Record<string, [dataset: string, filters: string, factor?:
   log_proprietaires: ["ilc_lvho02", "tenure=OWN&rskpovth=TOTAL&hhcomp=TOTAL&unit=PC"],
   log_surcharge: ["ilc_lvho07a", "sex=T&age=TOTAL&rskpovth=TOTAL&unit=PC"],
   log_surpeuplement: ["ilc_lvho05a", "sex=T&age=TOTAL&rskpovth=TOTAL&unit=PC"],
-  log_prix: ["tipsho60", "unit=RCH_A_AVG"],
+  log_prix: ["prc_hpi_a", "purchase=TOTAL&unit=RCH_A_AVG"],
   log_depense: ["gov_10a_exp", "unit=PC_GDP&sector=S13&cofog99=GF06&na_item=TE"],
   agr_bio: ["org_cropar", "unit=PC_UAA&agprdmet=TOTAL&crops=UAAXK0000"],
   agr_pesticides: ["aei_fm_salpest09", "unit=KG&pesticid=TOTAL", 0.001, 0],
