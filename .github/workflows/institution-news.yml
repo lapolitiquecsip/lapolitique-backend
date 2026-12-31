@@ -13,7 +13,7 @@ permissions:
 jobs:
   institution-news:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -28,4 +28,5 @@ jobs:
       # Ministères + départements (les communes ont leur propre cron dédié, plus lourd).
       - run: npm run automation:institution-news
         env:
+          INSTITUTION_NEWS_MINUTES: "40"   # arrêt propre avant la limite du job
           INSTITUTION_NEWS_ONLY_TYPE: "ministry,department,region"   # partis : fil-partis.yml

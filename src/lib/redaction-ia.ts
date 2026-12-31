@@ -42,11 +42,31 @@ export function conformer(schema: any, v: any): any {
 
 const lireJSON = (t: string) => { try { return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1)); } catch { return null; } };
 
+let soldeVide = false;
+
+/**
+ * Secours (31/12/2026) : réserve DeepSeek vide = Claude Haiku rédige, sinon les annonces de l'exécutif et
+ * les e-mails Pro s'arrêtaient jusqu'à la recharge. Moins cher que V4-Pro, inscrit au même budget.
+ */
+async function redigerSecours(poste: Poste, { system, user, schema, detail }: { system: string; user: string; schema: any; detail: string }) {
+  const r = await new Anthropic().messages.create({
+    model: VERIFICATEUR, max_tokens: 16000, system,
+    output_config: { effort: "medium", format: { type: "json_schema", schema } },
+    messages: [{ role: "user", content: user }],
+  } as any);
+  const usd = coutUsage(VERIFICATEUR, r.usage);
+  await noter(poste, VERIFICATEUR, usd, `secours ${detail}`);
+  const texte = (r.content as any[]).filter(b => b.type === "text").map(b => b.text).join("");
+  const j = lireJSON(texte);
+  return { json: j && !ETRANGER.test(texte) ? conformer(schema, j) : null, usd, modele: VERIFICATEUR };
+}
+
 /** Rédige un objet JSON conforme au schéma, avec DeepSeek V4-Pro. Coût inscrit au budget du poste. */
 export async function redigerJSON(poste: Poste, { system, user, schema, detail = "", modele = REDACTEUR, reflexion = true }: { system: string; user: string; schema: any; detail?: string; modele?: string; reflexion?: boolean }):
   Promise<{ json: any | null; usd: number; modele: string }> {
   if (!process.env.DEEPSEEK_API_KEY) throw new Error("DEEPSEEK_API_KEY absente");
   verrouDeepSeek();
+  if (soldeVide) return redigerSecours(poste, { system, user, schema, detail });
   const consigne = `${system}\n\nFORMAT DE RÉPONSE : uniquement un objet JSON valide, sans texte autour, avec exactement ces clés (les « … » sont des textes, les listes peuvent être vides) :\n${JSON.stringify(gabarit(schema), null, 1)}`;
   let usd = 0;
   for (let essai = 1; essai <= 3; essai++) {
@@ -67,7 +87,13 @@ export async function redigerJSON(poste: Poste, { system, user, schema, detail =
       console.log(`[Rédaction] essai ${essai} : réponse ${!texte ? "vide" : !j ? "illisible" : "contaminée"}, nouvel essai.`);
     } catch (e: any) {
       const s = e?.status;
-      if (s && s >= 400 && s < 500 && s !== 429) throw e;   // erreur définitive (solde, requête)
+      if (s === 402 && process.env.ANTHROPIC_API_KEY) {
+        console.log("::warning::[Rédaction] solde DeepSeek épuisé : Claude Haiku prend le relais.");
+        soldeVide = true;
+        const r = await redigerSecours(poste, { system, user, schema, detail });
+        return { ...r, usd: usd + r.usd };
+      }
+      if (s && s >= 400 && s < 500 && s !== 429) throw e;   // erreur définitive (requête, ou solde sans secours)
       console.log(`[Rédaction] essai ${essai} échoué : ${e?.message || e}`);
       await new Promise(r => setTimeout(r, 4000 * essai));
     }

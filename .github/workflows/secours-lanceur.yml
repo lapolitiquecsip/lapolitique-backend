@@ -1,0 +1,20 @@
+name: Secours du lanceur (si le serveur tombe)
+# SEULE tâche planifiée chez GitHub (31/12/2026) : elle ne lance quelque chose que si le serveur est muet depuis 100 min.
+on:
+  schedule:
+    - cron: '23,53 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: secours-lanceur
+permissions:
+  contents: read
+  actions: write
+jobs:
+  secours:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/secours-lanceur.py
+        env:
+          GH_TOKEN: ${{ github.token }}

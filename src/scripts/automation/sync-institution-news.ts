@@ -190,7 +190,11 @@ export async function syncInstitutionNews() {
   let inserted = 0, scanned = 0, echecs = 0, quotaVide = 0, arret = false;
   // Partis : articles refusés mémorisés, pour ne pas les relire à chaque passage.
   let lus = 0, refuses = 0;
-  for (const src of sources || []) {
+  // Ordre tiré au sort, et arrêt propre avant la limite de GitHub : quand le quota gratuit ralentit tout,
+  // ce ne sont pas toujours les mêmes institutions qui passent à la trappe (coupé à 30 min les 30 et 31/12).
+  const fin = Date.now() + Number(process.env.INSTITUTION_NEWS_MINUTES ?? 600) * 60000;
+  for (const src of [...sources].sort(() => Math.random() - 0.5)) {
+    if (!arret && Date.now() > fin) { arret = true; console.warn("[Institution-News] Temps écoulé : la suite au prochain passage."); }
     if (arret) continue;
     const items = (await lireFlux(src)).slice(0, 20);
     if (!items.length) continue;
