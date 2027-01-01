@@ -55,6 +55,13 @@ export async function syncDepartmentPresidents() {
   // Prénom est la colonne juste après « Nom de l'élu ».
   const iPrenom = iNom + 1;
 
+  // Fiches en base : un changement de président ne doit pas garder la bio, la photo, le parti
+  // ni la situation juridique de l'ancien (vu le 01/01/2027 : le Rhône affichait Guilloteau
+  // sous le nom de Patrice Verchère). Même règle que sync-mayors.ts.
+  const { data: enBase, error: errBase } = await supabase.from("department_presidents").select("dep_code, full_name");
+  if (errBase) throw errBase;
+  const existants = new Map((enBase ?? []).map((p: any) => [p.dep_code as string, p.full_name as string]));
+
   const seen = new Set<string>();
   const out: any[] = [];
   for (const r of rows.slice(1)) {
@@ -68,7 +75,10 @@ export async function syncDepartmentPresidents() {
     let slug = slugify(`${prenom} ${nom}`);
     if (seen.has(slug)) slug = `${slug}-${dep}`;
     seen.add(slug);
+    const avant = existants.get(dep);
+    const memePersonne = avant !== undefined && slugify(avant) === slugify(`${prenom} ${nom}`);
     out.push({
+      ...(avant !== undefined && !memePersonne ? { bio: null, biography: null, photo_url: null, party: null, legal_issues: null } : {}),
       dep_code: dep,
       dep_name: (r[iDepName] || "").trim() || null,
       first_name: prenom || null,
@@ -85,9 +95,15 @@ export async function syncDepartmentPresidents() {
   console.log(`> ${out.length} présidents de département.`);
   if (out.length === 0) throw new Error("Aucun président extrait — on n'écrit rien.");
 
-  for (let i = 0; i < out.length; i += 200) {
-    const { error } = await supabase.from("department_presidents").upsert(out.slice(i, i + 200), { onConflict: "dep_code" });
-    if (error) throw error;
+  const changes = out.filter(r => "bio" in r);
+  if (changes.length) console.log(`> ${changes.length} changement(s) de président : ${changes.map(r => `${r.dep_code} ${r.full_name}`).join(", ")}`);
+  // Deux formes de lignes (avec ou sans remise à zéro) : PostgREST exige des clés identiques
+  // dans un même envoi, d'où deux passes.
+  for (const lot of [out.filter(r => !("bio" in r)), changes]) {
+    for (let i = 0; i < lot.length; i += 200) {
+      const { error } = await supabase.from("department_presidents").upsert(lot.slice(i, i + 200), { onConflict: "dep_code" });
+      if (error) throw error;
+    }
   }
   console.log(`--- TERMINE. ${out.length} présidents. ---`);
   return out.length;
