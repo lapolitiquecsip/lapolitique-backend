@@ -6,7 +6,7 @@ import { informer, passage } from "../../lib/qg.js";
 import { lireCompte, urlCompte, type CompteLu, type Plateforme } from "../../lib/social/lecteurs.js";
 import { chercherTikTok } from "../../lib/social/chasse.js";
 import { ouvrirCreneaux, parisVersIso } from "../../lib/agenda.js";
-import { construireVivier, familleDe, lireVivier, noterHistorique, noterSujet, personnesDans, pronostics, releverInstagram, releverTikTok, visuels } from "../../lib/iris-sujets.js";
+import { chercherComptes, construireVivier, familleDe, lireVivier, noterHistorique, noterSujet, personnesDans, pronostics, releverInstagram, releverTikTok, visuels } from "../../lib/iris-sujets.js";
 import { RECETTES } from "../../lib/iris-recettes.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -531,6 +531,7 @@ async function releverSources(): Promise<string> {
   if (h.getHours() < 6) return "";
   const maj = { ...e };
   if (e.instagram !== jour) { dit.push(await releverInstagram(jour, enregistrerConcurrent)); maj.instagram = jour; }
+  if (e.decouverte !== jour) { dit.push(await chercherComptes(jour)); maj.decouverte = jour; }
   if (e.tiktok !== jour && h.getHours() >= 9 && await jourAnalyse("lpcs")) {
     const r = await releverTikTok(jour, (await gensLpcs()).filter(g => g.declare), enregistrerConcurrent);
     dit.push(`${r.texte} (${r.usd.toFixed(4)} $)`); maj.tiktok = jour;

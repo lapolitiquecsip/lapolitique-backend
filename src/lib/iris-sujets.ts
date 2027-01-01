@@ -94,6 +94,28 @@ export async function releverInstagram(jour: string, ranger: Ranger): Promise<st
   return `${lus} comptes Instagram lus${rates.length ? `, illisibles : ${rates.join(", ")}` : ""}`;
 }
 
+/** 01/01/2027 : chaque matin, trois recherches tournées vers les vidéos fabriquées (« si … est élu », programmes, lois) pour
+ *  découvrir des comptes de motion design politique. Le serveur regarde ensuite leurs couvertures (videos-choc/concurrents.py). */
+const DECOUVERTE = ["si élu président 2027 ce qui change", "programme candidat 2027 mesures", "nouvelle loi ce qui change pour toi", "comparatif programmes présidentielle 2027", "présidentielle 2027 carte de France",
+  "qui est candidat présidentielle 2027", "politique française expliquée en 60 secondes", "budget 2027 expliqué", "sondage présidentielle 2027"];
+export async function chercherComptes(jour: string): Promise<string> {
+  const avant = await etat("iris_recherche_lpcs"), rang = Number(avant.rang_decouverte ?? 0); let usd = 0, n = 0, erreur = "";
+  const garde = new Map<string, any>(((avant.videos ?? []) as any[]).filter(v => Date.now() - Date.parse(v.publie_le) < FENETRE * JOUR).map(v => [v.id, v]));
+  for (const q of [0, 1, 2].map(i => DECOUVERTE[(rang + i) % DECOUVERTE.length])) {
+    const r = await chercherTikTok(q, "analyste", 7);
+    usd += r.usd;
+    if (r.erreur) { erreur = r.erreur; if (pause.test(r.erreur)) break; }
+    for (const v of r.videos) if (v.auteur && v.publie_le && enFrancais(v)) { n++; garde.set(v.post_id, videoDe(v)); }
+  }
+  const videos = [...garde.values()].sort((a, b) => (b.vues ?? 0) - (a.vues ?? 0)).slice(0, 350);
+  await poser("iris_recherche_lpcs", { ...avant, videos, rang_decouverte: rang + 3, decouverte_le: jour });
+  return `3 recherches de nouveaux comptes (${n} vidéos, ${usd.toFixed(4)} $)${erreur ? ` — ${erreur}` : ""}`;
+}
+const videoDe = (v: any) => ({
+  id: v.post_id, url: v.url, auteur: v.auteur, abonnes: v.auteur_abonnes, publie_le: v.publie_le, duree_s: v.duree_s, legende: v.legende.slice(0, 260), miniature: v.miniature,
+  vues: v.vues, partages: v.partages, enregistrements: v.enregistrements,
+});
+
 /** Le jour de l'analyse : ce que TikTok fait percer dans la niche (recherche), puis les grands comptes. S'arrête au budget. */
 export async function releverTikTok(jour: string, gens: Personne[], ranger: Ranger): Promise<{ texte: string; usd: number }> {
   const avant = await etat("iris_recherche_lpcs");
@@ -107,18 +129,19 @@ export async function releverTikTok(jour: string, gens: Personne[], ranger: Rang
     const r = await chercherTikTok(q, "analyste", 7);
     usd += r.usd;
     if (r.erreur) { erreurs.push(r.erreur); if (pause.test(r.erreur)) break; }
-    for (const v of r.videos) if (v.auteur && v.publie_le && enFrancais(v)) trouvees.push({
-      id: v.post_id, url: v.url, auteur: v.auteur, abonnes: v.auteur_abonnes, publie_le: v.publie_le, duree_s: v.duree_s, legende: v.legende.slice(0, 260), miniature: v.miniature,
-      vues: v.vues, partages: v.partages, enregistrements: v.enregistrements,
-    });
+    for (const v of r.videos) if (v.auteur && v.publie_le && enFrancais(v)) trouvees.push(videoDe(v));
   }
   const garde = new Map<string, any>(((avant.videos ?? []) as any[]).filter(v => Date.now() - Date.parse(v.publie_le) < FENETRE * JOUR).map(v => [v.id, v]));
   for (const v of trouvees) garde.set(v.id, v);
   const videos = [...garde.values()].sort((a, b) => (b.vues ?? 0) - (a.vues ?? 0)).slice(0, 350);
   await poser("iris_recherche_lpcs", { ...avant, jour, rang: rang + 2, requetes, videos, usd, erreurs });
   const { data } = await supabase.from("iris_comptes").select("id, plateforme, pseudo, nom, abonnes").eq("projet", "lpcs").eq("plateforme", "tiktok").eq("statut", "suivi");
+  // Déjà lus gratuitement ce matin par le serveur (source « tiktok_page ») : on ne paie pas une seconde lecture.
+  const { data: faits } = await supabase.from("iris_releves_comptes").select("compte").eq("jour", jour).is("erreur", null);
+  const deja = new Set((faits ?? []).map((f: any) => f.compte));
   let lus = 0;
   for (const c of data ?? []) {
+    if (deja.has(c.id)) { lus++; continue; }
     const lu = await lireCompte("tiktok", c.pseudo, "analyste");
     usd += lu.usd;
     if (lu.ok === false) { erreurs.push(`@${c.pseudo} : ${lu.raison}`); if (pause.test(lu.raison)) break; continue; }
