@@ -1,3 +1,4 @@
+import { bilan, compatible, retard } from "../../lib/fiabilite-textes.js";
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
 import { silenceSondages } from "../../lib/sondage-notice.js";
@@ -43,8 +44,7 @@ const aVote = (p: string) => (POSITION[p] ? `a voté <strong style="color:${POSI
 /* ─────────── Analyse détaillée du site, dans l'e-mail des membres Pro (24/11/2026) ─────────── */
 
 type AnalyseDetaillee = { analyse_loi: any; cadre: any; sources: { titre: string; url: string }[] | null; generated_at: string | null };
-/** Analyses par dossier, et dossiers dont l'analyse a échoué (texte illisible) : on ne promet rien pour ceux-là. */
-type Analyses = { parDossier: Map<string, AnalyseDetaillee>; impossibles: Set<string>; niveau?: "Pro" | "Premium" };
+type Analyses = { parDossier: Map<string, AnalyseDetaillee>; niveau?: "Pro" | "Premium" };
 
 const plein = (s: any) => typeof s === "string" && s.trim().length > 1;
 const titreBloc = (t: string, couleur = "#b45309") =>
@@ -102,13 +102,11 @@ function blocAnalyse(a: AnalyseDetaillee, niveau: "Pro" | "Premium" = "Pro"): st
 
 function carteTexte(n: any, analyses?: Analyses | null): string {
   const d = n.donnees || {}; const r = d.resultat;
-  // Membre Pro : l'analyse détaillée du site, entière ; à défaut, elle est annoncée pour plus tard.
-  const dossier = d.dossier_id ? String(d.dossier_id) : null;
-  const analyse = analyses && dossier ? analyses.parDossier.get(dossier) : undefined;
-  const suite = analyse ? blocAnalyse(analyse, analyses?.niveau)
-    : analyses && dossier && !analyses.impossibles.has(dossier)
-    ? `<div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;font-size:13px;line-height:1.5;color:#92400e"><strong>Analyse détaillée en cours de rédaction.</strong> Elle est écrite à partir du texte officiel, mesure par mesure : vous la recevrez par e-mail dès qu'elle sera prête.</div>`
-    : "";
+  const analyse = analyses?.parDossier.get(String(d.dossier_id));
+  const valide = compatible(d, analyse);
+  const suite = analyse && valide ? blocAnalyse(analyse, analyses?.niveau) : "";
+  const detail = d.source === "scrutin_final" ? null : n.detail;
+  const raisons = (d.pourquoi || []).filter((x: string) => !/^il concerne (les salariés|tout le monde)$/i.test(x));
   if (d.source === "analyse") {
     return `<div style="padding:18px 0;border-bottom:1px solid #e7e2d6">
     <div style="font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#b45309">Analyse détaillée · ${d.chambre === "SENAT" ? "texte voté au Sénat" : "texte voté à l'Assemblée nationale"}</div>
@@ -142,11 +140,11 @@ function carteTexte(n: any, analyses?: Analyses | null): string {
     : p.position === "absent" ? `${esc(p.groupe)} n'a <strong>pas pris part au vote</strong>`
     : `${esc(p.groupe)} ${p.position === "partage" ? "s'est <strong>divisé</strong>" : aVote(p.position)} (${p.pour} pour, ${p.contre} contre, ${p.abstention} abst.)`).join(" · ")}</div>` : "";
   return `<div style="padding:18px 0;border-bottom:1px solid #e7e2d6">
-    <div style="font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#7c3aed">${esc(sur)}</div>
+    <div style="font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#7c3aed">${retard(d) ? "En retard · " : ""}${esc(sur)}</div>
     <div style="font-size:17px;line-height:1.35;font-weight:800;color:#0f172a;margin-top:5px"><a href="${esc(n.url || SITE_URL)}" style="color:#0f172a;text-decoration:none">${esc(n.title)}</a></div>
-    ${(d.pourquoi || []).length ? `<div style="margin-top:8px;font-size:12px;color:#7c3aed;font-weight:700">Pour vous : ${esc(d.pourquoi.join(" ; "))}</div>` : ""}
-    ${n.detail ? `<div style="font-size:14px;line-height:1.55;color:#334155;margin-top:8px">${esc(n.detail)}</div>` : ""}
-    ${d.extrait && /[.!?»)]$/.test(String(d.extrait).trim()) ? `<div style="margin-top:8px;padding-left:10px;border-left:3px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;font-style:italic">Extrait du résumé officiel : « ${esc(d.extrait)} »</div>` : ""}
+    ${raisons.length ? `<div style="margin-top:8px;font-size:12px;color:#7c3aed;font-weight:700">Pour vous : ${esc(raisons.join(" ; "))}</div>` : ""}
+    ${detail && !suite ? `<div style="font-size:14px;line-height:1.55;color:#334155;margin-top:8px">${esc(detail)}</div>` : ""}
+    ${d.source !== "scrutin_final" && d.extrait && /[.!?»)]$/.test(String(d.extrait).trim()) ? `<div style="margin-top:8px;padding-left:10px;border-left:3px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;font-style:italic">Extrait de la synthèse : « ${esc(d.extrait)} »</div>` : ""}
     ${partis}${vote}${elus}${suite}
   </div>`;
 }
@@ -271,12 +269,10 @@ async function main() {
   const enrichis = await enrichissementsJo(notifs);
   // Analyses détaillées des textes votés (jointes aux e-mails des membres Pro).
   const dossiersVotes = [...new Set(notifs.filter(n => categorieDe(n) === "textes" && n.donnees?.dossier_id).map(n => String(n.donnees.dossier_id)))];
-  const analyses: Analyses = { parDossier: new Map(), impossibles: new Set() };
+  const analyses: Analyses = { parDossier: new Map() };
   if (dossiersVotes.length) {
     const { data: lues } = await supabase.from("dossier_analyses_approfondies").select("dossier_id, analyse_loi, cadre, sources, generated_at").in("dossier_id", dossiersVotes);
     for (const a of lues || []) analyses.parDossier.set(String(a.dossier_id), a as AnalyseDetaillee);
-    const { data: ratees } = await supabase.from("dossier_analyses_tentatives").select("dossier_id").in("dossier_id", dossiersVotes);
-    for (const t of ratees || []) if (!analyses.parDossier.has(String(t.dossier_id))) analyses.impossibles.add(String(t.dossier_id));
     console.log(`[Alertes] Analyses détaillées : ${analyses.parDossier.size}/${dossiersVotes.length} texte(s) voté(s) prêt(s).`);
   }
   /** Alertes de vote parties AVEC leur analyse : marquées, pour qu'elle ne reparte pas seule (alertes-textes). */
@@ -326,8 +322,7 @@ async function main() {
     const rythme = (n: any): string => {
       const c = categorieDe(n);
       // Amendements des textes et groupes suivis (Pro) : dès le relevé horaire, c'est leur raison d'être.
-      // Textes votés (10/12/2026, Hippolyte) : UN e-mail par jour, le soir, avec tous les textes de la journée.
-      if (c === "textes") return "quotidien";
+      if (c === "textes") return n.donnees?.source === "scrutin_final" && p?.rythmes?.textes_votes === "immediat" ? "immediat" : "quotidien";
       if (c === "amendements" || c === "decrets") return "immediat";
       // Veilles par sujet : le rythme choisi pour chacune.
       if (c === "veille") return n.donnees?.rythme || "quotidien";
@@ -351,23 +346,23 @@ async function main() {
     const seuil = p?.email_min_importance ?? 3;
     // Une veille est une demande explicite : servie même si les autres alertes e-mail sont coupées.
     // Parti suivi, thématique cochée ou case « chaque texte voté » : demande explicite (donnees.demande).
-    const retenues = duMode.filter(a => (optIn || categorieDe(a) === "veille" || (categorieDe(a) === "textes" && (chaqueVote || a.donnees?.demande)))
+    const retenues = duMode.filter(a => a.donnees?.source !== "analyse" || compatible(a.donnees, analyses.parDossier.get(String(a.donnees.dossier_id)))).filter(a => (optIn || categorieDe(a) === "veille" || (categorieDe(a) === "textes" && (chaqueVote || a.donnees?.demande)))
       && ((a.importance ?? 3) >= seuil || ["votes", "amendements", "decrets", "textes", "veille"].includes(categorieDe(a))));
     const { gardees: aEnvoyer, doublons } = sansDoublons(retenues, faits);
     if (doublons.length) console.log(`  ${id.slice(0, 8)} : ${doublons.length} doublon(s) retiré(s) de l'e-mail.`);
     const adresse = abonne.get(id)?.email || adresses.get(id);
     if (!adresse || !aEnvoyer.length) { ignores++; continue; }
+    aEnvoyer.sort((a, b) => Number(retard(a.donnees)) - Number(retard(b.donnees)));
     const t0 = aEnvoyer.find(a => categorieDe(a) === "textes");
     const t0Vote = t0?.donnees?.source === "scrutin_final" ? `${t0.donnees?.resultat?.adopte ? "Adopté" : "Rejeté"} ${t0.donnees?.chambre === "AN" ? "à l'Assemblée" : "au Sénat"}`
       : t0?.donnees?.source === "analyse" ? "Analyse détaillée" : "Journal officiel";
     // Premium et Pro : l'analyse détaillée du site leur est ouverte, elle part donc aussi dans leurs e-mails.
     const lecteurAnalyse = pro || profil.get(id)?.subscription_tier === "elite";
     const rendu = await html(profil.get(id)?.display_name || "", aEnvoyer, enrichis, lecteurAnalyse ? { ...analyses, niveau: pro ? "Pro" : "Premium" } : null);
-    if (lecteurAnalyse) jointes.push(...aEnvoyer.filter(a => a.donnees?.source === "scrutin_final" && a.donnees?.dossier_id && analyses.parDossier.has(String(a.donnees.dossier_id))));
+    if (lecteurAnalyse) jointes.push(...aEnvoyer.filter(a => a.donnees?.source === "scrutin_final" && a.donnees?.dossier_id && compatible(a.donnees, analyses.parDossier.get(String(a.donnees.dossier_id)))));
     const rv = rendu.votes;
-    const nbTextes = aEnvoyer.filter(a => categorieDe(a) === "textes" && a.donnees?.source !== "analyse").length;
-    const sujet = t0 && nbTextes > 1 ? sujetCourt(`🗳️ ${nbTextes} textes votés : ${t0.title}`, 110)
-      : t0 ? sujetCourt(`${t0Vote} : ${t0.title}`, 110)
+    const textes = aEnvoyer.filter(a => categorieDe(a) === "textes");
+    const sujet = t0 ? sujetCourt(`${retard(t0.donnees) ? "En retard : " : ""}${textes.length > 1 ? bilan(textes) : t0Vote} : ${t0.title}`, 110)
       // Que des votes d'élus suivis : le texte, pas le nombre de scrutins (« 30 alertes pour vous »).
       : rv && rendu.unites === rv.nbTextes
       ? sujetCourt(`Vos élus ont voté${rv.texte && rv.texte !== "Autres votes" ? ` : ${rv.texte}` : ""}${rv.nbTextes > 1 ? ` (et ${rv.nbTextes - 1} autre${rv.nbTextes > 2 ? "s" : ""} texte${rv.nbTextes > 2 ? "s" : ""})` : ""}`, 110)

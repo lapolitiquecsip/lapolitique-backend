@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { bilan, compatible, etapeVote, mesureJO, ratification, retard } from "../../lib/fiabilite-textes.js";
+
+const vote = { source: "scrutin_final", date_vote: "2026-12-10", chambre: "AN", navette_verifiee: true, resultat: { adopte: true } };
+const analyse = { generated_at: "2026-12-11", sources: [{ titre: "texte adopte seance (l17t0338)" }] };
+assert(compatible(vote, analyse));
+assert(!compatible({ ...vote, chambre: "SENAT" }, analyse));
+assert(!compatible({ ...vote, navette_verifiee: false }, analyse));
+assert(!compatible(vote, { ...analyse, generated_at: "2026-12-09" }));
+assert(!compatible(vote, { ...analyse, sources: [{ titre: "texte adopte commission (l17b1234)" }] }));
+const etapes = [{ chamber: "AN", occurred_at: vote.date_vote, step_label: "Première lecture" }];
+assert(etapeVote(etapes, "AN", vote.date_vote));
+assert(!etapeVote(etapes, "SENAT", vote.date_vote));
+assert(!etapeVote(etapes, "AN", "2026-12-11"));
+assert(retard(vote, Date.parse("2026-12-30")));
+assert(!retard(vote, Date.parse("2026-12-11")));
+const decret = { donnees: { source: "decret" } };
+assert.equal(bilan([decret, decret]), "2 décrets");
+assert.equal(bilan([{ donnees: vote }, decret, decret]), "1 vote, 2 décrets");
+assert(ratification("Loi autorisant la ratification de l’accord entre les deux États"));
+assert(!ratification("Décret relatif au seuil de déclaration"));
+assert.equal(mesureJO("Ce décret est publié au Journal officiel. Le seuil passe de 25 à 10. Entrée en vigueur le 1er mai."), "Le seuil passe de 25 à 10. Entrée en vigueur le 1er mai.");

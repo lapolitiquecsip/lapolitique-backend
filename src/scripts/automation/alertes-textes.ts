@@ -1,3 +1,4 @@
+import { compatible, etapeVote, ratification } from "../../lib/fiabilite-textes.js";
 import { normaliserGroupeSenat } from "../../lib/groupes-senat.js";
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
@@ -93,7 +94,7 @@ async function textesRecents(): Promise<Texte[]> {
   // (legislative_scrutins) n'avait qu'un vote final de l'Assemblée sur dix : le PLF, le PLFSS et
   // les lois organiques n'y figuraient pas, et ne déclenchaient aucune alerte.
   const depuisVote = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-  const an = (await fetchAll("scrutins", "id, numero, date_scrutin, title, objet, resultat, type, group_results, pour, contre, abstention, summary, why_it_matters",
+  const an = (await fetchAll("scrutins", "id, numero, date_scrutin, title, objet, resultat, type, group_results, pour, contre, abstention",
     q => q.eq("institution", "AN").in("type", ["LOI", "AUTRE", "MOTION"]).gte("created_at", depuis).gte("date_scrutin", depuisVote)))
     .filter((s: any) => voteDeTexteAN(s));
   const navette = new Map<string, string>();
@@ -105,8 +106,8 @@ async function textesRecents(): Promise<Texte[]> {
     const adopte = /adopt/i.test(s.resultat || "") && !/pas adopt/i.test(s.resultat || "");
     out.push({
       source: "scrutin_final", source_id: String(s.id), chambre: "AN", scrutinId: String(s.id), intitule: voteDeTexteAN(s)!, dossierId: navette.get(s.id) ?? null,
-      titre: sujetAN(s), resume: [s.summary, s.why_it_matters].filter(Boolean).join("\n\n").slice(0, 6000),
-      url: navette.get(s.id) ? `${SITE_URL}/lois/?dossier=${navette.get(s.id)}` : `https://www.assemblee-nationale.fr/dyn/17/scrutins/${s.numero}`, date: s.date_scrutin,
+      titre: sujetAN(s), resume: "",
+      url: `https://www.assemblee-nationale.fr/dyn/17/scrutins/${s.numero}`, date: s.date_scrutin,
       resultat: { adopte, libelle: s.resultat, pour: s.pour, contre: s.contre, abstention: s.abstention,
         groupes: (s.group_results || []).filter((g: any) => (g.pour || 0) + (g.contre || 0) + (g.abstention || 0) > 0)
           .map((g: any) => ({ code: g.group_id, nom: g.group_label || "Autre", pour: g.pour || 0, contre: g.contre || 0, abstention: g.abstention || 0 }))
@@ -116,16 +117,10 @@ async function textesRecents(): Promise<Texte[]> {
 
   // Sénat : votes sur l'ensemble (legislative_scrutins).
   const depuisSenat = new Date(Date.now() - JOURS_SENAT * 86400000).toISOString();
-  const scrutins = await fetchAll("legislative_scrutins", "id, official_id, dossier_id, chamber, title, result_label, for_count, against_count, abstain_count, voted_at, source_url, explanation",
+  const scrutins = await fetchAll("legislative_scrutins", "id, official_id, dossier_id, chamber, title, result_label, for_count, against_count, abstain_count, voted_at, source_url",
     q => q.eq("chamber", "SENAT").gte("voted_at", depuisSenat).ilike("title", "%ensemble%"));
   const groupeDuSenateur = new Map((await fetchAll("senators", "senate_matricule, senate_group", q => q.not("senate_matricule", "is", null)))
     .map((x: any) => [String(x.senate_matricule).toUpperCase(), normaliserGroupeSenat(x.senate_group || "Autre")]));
-  const dossiers = [...new Set(scrutins.map((s: any) => s.dossier_id).filter(Boolean))];
-  const resumes = new Map<string, string>();
-  if (dossiers.length) {
-    const { data } = await supabase.from("legislative_analyses").select("dossier_id, summary, audience").in("dossier_id", dossiers);
-    for (const a of data || []) if (!resumes.has(a.dossier_id) || a.audience === "citizen") resumes.set(a.dossier_id, typeof a.summary === "string" ? a.summary : JSON.stringify(a.summary));
-  }
   for (const s of scrutins) {
     // Le décompte par groupe du Sénat en base est incomplet (une seule ligne par scrutin) :
     // on le refait à partir des votes nominatifs, qui sont complets.
@@ -142,11 +137,24 @@ async function textesRecents(): Promise<Texte[]> {
     out.push({
       source: "scrutin_final", source_id: String(s.id), chambre: "SENAT", scrutinId: String(s.official_id || s.id), intitule: "Vote sur l'ensemble", dossierId: s.dossier_id ?? null,
       titre: s.title.replace(/^(sur )?l'ensemble (du |de la |des |de l')?/i, "").replace(/^./, (c: string) => c.toUpperCase()),
-      resume: [s.explanation, resumes.get(s.dossier_id)].filter(Boolean).join("\n\n").slice(0, 6000),
-      url: s.dossier_id ? `${SITE_URL}/lois/?dossier=${s.dossier_id}` : s.source_url, date: s.voted_at,
+      resume: "",
+      url: s.source_url, date: s.voted_at,
       resultat: { adopte, libelle: s.result_label || (adopte ? "Le Sénat a adopté" : "Le Sénat n'a pas adopté"), pour: s.for_count, contre: s.against_count, abstention: s.abstain_count,
         groupes: [...parGroupe].map(([nom, c]) => ({ code: nom, nom, ...c })).sort((a, b) => (b.pour + b.contre + b.abstention) - (a.pour + a.contre + a.abstention)) },
     });
+  }
+
+  const ids = [...new Set(out.flatMap(t => t.dossierId ? [t.dossierId] : []))];
+  for (let i = 0; i < ids.length; i += 100) {
+    const lot = ids.slice(i, i + 100);
+    const etapes = await fetchAll("legislative_steps", "dossier_id,chamber,occurred_at,step_label",
+      q => q.in("dossier_id", lot).gte("occurred_at", depuisVote));
+    for (const t of out) {
+      if (!t.dossierId || !lot.includes(t.dossierId)) continue;
+      const e = etapeVote(etapes.filter(x => x.dossier_id === t.dossierId), t.chambre, t.date);
+      if (!e) t.dossierId = null;
+      else if (/lecture/i.test(e.step_label)) t.intitule += " · " + e.step_label;
+    }
   }
 
   // Journal officiel : lois et décrets qui ne sont pas des actes de routine.
@@ -158,7 +166,7 @@ async function textesRecents(): Promise<Texte[]> {
   // mot » l'était alors contre une invention. Il manquait en outre à deux décrets sur trois
   // (quota du modèle épuisé la nuit), et un décret sans résumé n'était jamais signalé.
   const depuisDecrets = new Date(Date.now() - Math.max(JOURS, 5) * 86400000).toISOString().slice(0, 10);
-  const decrets = await fetchAll("decrees", "jorf_id, title, display_title, summary, source_url, date_publi, nature",
+  const decrets = await fetchAll("decrees", "jorf_id, title, display_title, source_url, date_publi, nature",
     q => q.gte("date_publi", depuisDecrets));
   const officiel = new Map<string, { explication: string; source: string }>();
   for (let i = 0; i < decrets.length; i += 150) {
@@ -174,9 +182,8 @@ async function textesRecents(): Promise<Texte[]> {
     // Sans explication tirée du texte, on attend : elle arrive avec le Journal officiel du jour.
     if (!jo) continue;
     out.push({ source: /loi/i.test(d.nature || "") ? "loi" : "decret", source_id: d.jorf_id, chambre: "JO",
-      // Un titre raccourci trop court ne dit plus de quoi il s'agit (« Application de l'article
-      // L. 121-6 » — de quel code ?) : on revient alors à l'intitulé officiel complet.
-      titre: (d.display_title || "").length >= 45 ? d.display_title : d.title,
+      // Garder le numéro du texte et sa nature.
+      titre: d.title || d.display_title,
       resume: `${d.title}
 
 ${jo.explication}`, url: d.source_url, date: d.date_publi });
@@ -196,7 +203,7 @@ Réponds en JSON :
  "secteurs": sous-ensemble de ${JSON.stringify(SECTEURS)},
  "domaines": sous-ensemble de ${JSON.stringify(DOMAINES)},
  "territoire": "national", ou le code du département (ex. "974") ou "outre-mer" si le texte ne vise qu'un territoire,
- "explication": UNE phrase de 25 mots max, au présent, qui dit concrètement ce que le texte change, sans jugement ; n'y écris PAS qui est concerné (« toute la population », « tous les Français »…) si le texte ne le dit pas,
+ "explication": Une ou deux phrases de 55 mots max. Indique les montants, seuils avant/après, périodicité, public directement visé et date d’effet uniquement si explicites. Ne répète pas la date de publication. Rédige, au présent, qui dit concrètement ce que le texte change, sans jugement ; n'y écris PAS qui est concerné (« toute la population », « tous les Français »…) si le texte ne le dit pas,
  "extrait": la phrase (ou le passage, 200 caractères max) du texte fourni qui justifie l'explication, COPIÉE MOT POUR MOT}`,
     messages: [{ role: "user" as const, content: `${t.titre}\n\n${t.resume}` }],
   };
@@ -252,9 +259,8 @@ export function raisons(t: any, p: any, loc: { deptCode: string | null; regionCo
   const out: string[] = [];
   // « tous » n'est pas un public précis : il a sa propre règle (importance 4), et le compter ici
   // faisait partir des alertes « Pour vous : il concerne » — sans dire qui.
-  const communs = t.publics.filter((x: string) => publicsDuMembre(p).includes(x) && x !== "contribuables" && x !== "tous");
-  if (t.publics.includes("tous") && t.importance >= 4) out.push("il concerne tout le monde");
-  else if (communs.length && t.importance >= 3) out.push(`il concerne ${communs.filter((x: string) => x !== "tous").map((x: string) => LIBELLE_PUBLIC[x]).join(", ")}`);
+  const communs = t.publics.filter((x: string) => x !== "salaries" && publicsDuMembre(p).includes(x) && x !== "contribuables" && x !== "tous");
+  if (communs.length && t.importance >= 3) out.push(`il concerne ${communs.filter((x: string) => x !== "tous").map((x: string) => LIBELLE_PUBLIC[x]).join(", ")}`);
   if (p.secteur && t.secteurs.includes(p.secteur) && t.importance >= 3) out.push("il touche votre secteur d'activité");
   if (t.importance >= 4 && (p.interests || []).some((d: string) => t.domaines.includes(d))) out.push("il porte sur un sujet que vous suivez");
   if (t.territoire !== "national") out.push("il vise votre territoire");
@@ -287,7 +293,15 @@ async function main() {
       } else continue;
     }
     // Le résultat et les groupes viennent toujours du relevé du jour (corrigé depuis l'analyse, au Sénat).
-    if (t.source === "scrutin_final") { a.resultat = t.resultat; a.titre = t.titre; a.url = t.url; }
+    a.titre = t.titre;
+    a.date_texte = t.date;
+    if (t.source === "scrutin_final") {
+      if (!t.dossierId) { a.publics = []; a.secteurs = []; a.domaines = []; a.importance = null; }
+      a.resultat = t.resultat;
+      a.url = t.url;
+      // Aucun résumé de dossier ne prouve le contenu du texte mis aux voix.
+      a.explication = a.extrait = null;
+    }
     a.scrutinId = t.scrutinId; a.intitule = t.intitule; a.dossierId = t.dossierId ?? null;
     analyses.push(a);
   }
@@ -344,6 +358,7 @@ async function main() {
     const candidats = [...new Set([...votes, ...(profilPro ? utiles : []), ...loisThemes])]
       .sort((a, b) => (b.importance ?? 0) - (a.importance ?? 0));
     for (const t of candidats) {
+      if (ratification(t.titre) && !(p.secteur && t.secteurs?.includes(p.secteur)) && t.source !== "scrutin_final") continue;
       const demande = chaqueVote && t.source === "scrutin_final" && (!depuisCoche || String(t.analyse_le || maintenant) >= depuisCoche);
       // Ce que le texte change pour CE membre (profil), pour tous les abonnés : sert à personnaliser l'e-mail.
       let pourquoi = t.importance != null ? raisons(t, p, { ...loc, regionCode: loc.regionCode ?? regionOfDept(loc.deptCode) }) : [];
@@ -383,7 +398,7 @@ async function main() {
         title: t.titre.slice(0, 300), detail: t.explication, url: t.url, event_at: t.date_texte,
         domain: t.chambre === "AN" ? "Assemblée nationale" : t.chambre === "SENAT" ? "Sénat" : "Journal officiel",
         scrutin_id: t.source === "scrutin_final" ? t.scrutinId : null,
-        donnees: { source: t.source, chambre: t.chambre, intitule: t.intitule, date_vote: t.date_texte, resultat: t.resultat, pourquoi, elus, partis, extrait: t.extrait, dossier_id: t.dossierId ?? null,
+        donnees: { source: t.source, chambre: t.chambre, intitule: t.intitule, date_vote: t.date_texte, navette_verifiee: !!t.dossierId, resultat: t.resultat, pourquoi, elus, partis, extrait: t.extrait, dossier_id: t.dossierId ?? null,
           motifs: { chaque_texte: !!demande, parti: partiVote, themes }, demande: explicite },
         created_at: maintenant, read: false, dedup_key: `texte|${t.source}|${t.source_id}`,
       });
@@ -418,15 +433,15 @@ export async function analysesArrivees() {
   const aPro = alertes.filter((a: any) => pros.has(a.user_id) && !dejaJointes.has(`${a.user_id}|${a.donnees.dossier_id}`));
   const dossiers = [...new Set(aPro.map((a: any) => String(a.donnees.dossier_id)))];
   if (!dossiers.length) return;
-  const prets = new Set((await fetchAll("dossier_analyses_approfondies", "dossier_id", q => q.in("dossier_id", dossiers))).map((d: any) => d.dossier_id));
+  const prets = new Map((await fetchAll("dossier_analyses_approfondies", "dossier_id,generated_at,sources", q => q.in("dossier_id", dossiers))).map((d: any) => [String(d.dossier_id), d] as const));
   const maintenant = new Date().toISOString();
-  const lignes = [...new Map(aPro.filter((a: any) => prets.has(String(a.donnees.dossier_id))).map((a: any) => {
+  const lignes = [...new Map(aPro.filter((a: any) => compatible(a.donnees, prets.get(String(a.donnees.dossier_id)))).map((a: any) => {
     const dossier = String(a.donnees.dossier_id);
     return [`${a.user_id}|${dossier}`, {
       user_id: a.user_id, type: "analyse_texte", categorie: "textes", importance: 4,
       title: a.title, detail: null, url: a.url, event_at: maintenant,
       domain: a.donnees.chambre === "SENAT" ? "Sénat" : "Assemblée nationale",
-      donnees: { source: "analyse", chambre: a.donnees.chambre, dossier_id: dossier, intitule: "Analyse détaillée", date_vote: a.donnees.date_vote, resultat: a.donnees.resultat },
+      donnees: { source: "analyse", navette_verifiee: true, chambre: a.donnees.chambre, dossier_id: dossier, intitule: "Analyse détaillée", date_vote: a.donnees.date_vote, resultat: a.donnees.resultat },
       created_at: maintenant, read: false, dedup_key: `analyse|${dossier}`,
     }];
   })).values()];

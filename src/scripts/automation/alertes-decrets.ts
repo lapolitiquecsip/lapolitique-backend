@@ -1,3 +1,4 @@
+import { mesureJO } from "../../lib/fiabilite-textes.js";
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
 import { fetchAll } from "./generate-interest-notifications.js";
@@ -43,6 +44,18 @@ async function main() {
 
   const aujourdhui = new Date().toISOString().slice(0, 10);
   const ilYa7Jours = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  // Limiter la lecture du JO aux mesures nouvelles pour au moins un abonné.
+  const seuils = new Map<string, number>();
+  for (const s of suivis as any[]) {
+    const seuil = derniere.get(`${s.user_id}|${s.ref}`) || Date.parse(s.cree_le);
+    if (Number.isFinite(seuil)) seuils.set(s.ref, Math.min(seuils.get(s.ref) ?? Infinity, seuil));
+  }
+  const ids = [...new Set(mesures.filter(m => Date.parse(m.applique_vu_le) > (seuils.get(m.loi_jorf_id) ?? Infinity) && /^JORFTEXT[0-9]+$/.test(m.decret_id)).map(m => m.decret_id))];
+  const explications = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data } = await supabase.from("jorf_texts").select("id,explication,source_explication").in("id", ids.slice(i, i + 100));
+    for (const t of data || []) if (t.source_explication !== "renvoi" && t.explication) explications.set(t.id, mesureJO(t.explication));
+  }
   const lignes: any[] = [];
   for (const s of suivis as any[]) {
     const titre = court(lois.get(s.ref)?.titre || s.label, 110);
@@ -59,7 +72,7 @@ async function main() {
         user_id: s.user_id, type: "decrets", categorie: "decrets", importance: 4, event_at: dernier, url,
         dedup_key: `app|paru|${s.ref}|${dernier}`,
         title: court(`${parus.length > 1 ? `${parus.length} textes d'application parus` : "Texte d'application paru"} : ${titre}`, 180),
-        detail: fin(`${parus.slice(0, 3).map(objet).join(" · ")}${parus.length > 3 ? ` · et ${parus.length - 3} autre(s)` : ""}`),
+        detail: fin(`${parus.slice(0, 3).map(m => [objet(m), explications.get(m.decret_id)].filter(Boolean).join(" — ")).join(" · ")}${parus.length > 3 ? ` · et ${parus.length - 3} autre(s)` : ""}`),
       });
     }
     const dateSuivi = String(s.cree_le).slice(0, 10);

@@ -1,3 +1,4 @@
+import { mesureJO, ratification } from "../../lib/fiabilite-textes.js";
 import { explicable, sourceLocale } from "../../lib/actes-pro.js";
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
@@ -108,7 +109,7 @@ async function recapAmendementsElus(dIds: string[], sIds: string[], depuis: Date
     const deputes = (await supabase.from("deputies").select("id, an_id, slug, first_name, last_name, party").in("id", dIds)).data || [];
     const anIds = deputes.map((d: any) => d.an_id).filter(Boolean);
     const votes = anIds.length ? await fetchAll("deputy_votes", "deputy_an_id, scrutin_id, position, scrutins!inner(objet, resultat, type)",
-      q => q.in("deputy_an_id", anIds).eq("scrutins.type", "AMENDEMENT").gte("created_at", depuis.toISOString())) : [];
+      q => q.in("deputy_an_id", anIds).eq("scrutins.type", "AMENDEMENT").gte("scrutins.date_scrutin", depuis.toISOString().slice(0, 10)).gte("created_at", depuis.toISOString())) : [];
     for (const d of deputes) ajouter(`${d.first_name} ${d.last_name}`, `Député·e${d.party ? ` · ${d.party}` : ""}`, `${SITE_URL}/deputes/${d.slug}/#votes`,
       votes.filter((v: any) => v.deputy_an_id === d.an_id).map((v: any) => ({
         cle: `amdt-vote:${d.an_id}:${v.scrutin_id}`, pos: POSITION[String(v.position).toUpperCase()] || "absent", objet: objetCourt(v.scrutins?.objet),
@@ -138,7 +139,7 @@ async function recapAmendementsElus(dIds: string[], sIds: string[], depuis: Date
  */
 async function resultatsVotesAmendements(recul: Date): Promise<Info[]> {
   const scrutins = await fetchAll("scrutins", "id, numero, objet, resultat, date_scrutin, pour, contre, abstention, group_results, created_at",
-    q => q.eq("type", "AMENDEMENT").gte("created_at", recul.toISOString()));
+    q => q.eq("type", "AMENDEMENT").gte("date_scrutin", recul.toISOString().slice(0, 10)).gte("created_at", recul.toISOString()));
   // Sénat : pas de date d'arrivée en base, on regarde quelques jours en arrière ; digest_items évite les doublons.
   const auSenat = await fetchAll("legislative_scrutins", "id, official_id, title, result_label, voted_at, for_count, against_count, abstain_count, group_results, source_url",
     q => q.eq("chamber", "SENAT").ilike("title", "%amendement%").not("group_results", "is", null).gte("voted_at", new Date(recul.getTime() - 3 * JOUR).toISOString()));
@@ -237,7 +238,7 @@ async function commun(debut: Date, recul: Date) {
   const dejaJO = new Set((await fetchAll("digest_items", "cle", q => q.eq("rythme", RYTHME).like("cle", "jo:%"))).map(r => r.cle));
   const recentes = parisJour(recul);
   const editions = (await fetchAll("jorf_editions", "date, title, text_count, digest",
-    q => q.gte("date", premier?.periode && premier.periode < recentes ? premier.periode : recentes)
+    q => q.gte("date", RYTHME === "quotidien" ? parisJour(new Date(Date.now() - 7 * JOUR)) : premier?.periode && premier.periode < recentes ? premier.periode : recentes)
       .lte("date", parisJour()).order("date", { ascending: false })))
     .filter(e => TEST || APERCU ? e.date >= recentes : !dejaJO.has(`jo:${e.date}`));
   const dates = [...new Set([...editions.slice(0, 20).map(e => e.date),
@@ -255,7 +256,7 @@ async function commun(debut: Date, recul: Date) {
     ...actes.filter((a: any) => explicable(a) && !ROUTINE.test(a.titre || ""))
       .sort((a: any, b: any) => ordreNature(a.nature) - ordreNature(b.nature) || String(b.edition_date).localeCompare(String(a.edition_date)))
       .map((a: any) => ({
-        cle: `jotexte:${a.id}`, titre: a.titre, resume: resumeCourt(majuscule(a.explication || ""), 200), url: `${SITE_URL}/premium#journal-officiel`,
+        cle: `jotexte:${a.id}`, titre: a.titre, resume: majuscule(mesureJO(a.explication || "")), url: `${SITE_URL}/premium#journal-officiel`,
         etiquette: a.nature === "loi" ? "Loi" : a.nature === "ordonnance" ? "Ordonnance" : "Décret", meta: `JO du ${fmtJour(a.edition_date)}`,
         ref: a.nature === "loi" ? loiParNumero.get(numeroLoi(a.titre) || "") : undefined,
       })),
@@ -416,7 +417,7 @@ async function main() {
     const poids = (i: Info) => i.cle.startsWith("loi:") ? 5 : i.cle.startsWith("jotexte:") ? (i.etiquette === "Décret" ? 3.5 : 5) : i.cle.startsWith("depot:") ? (i.importance === 4 ? 4 : 2) : i.cle.startsWith("commission:") ? 3 : 2.5;
     const parSujet = [...(cats.includes("textes") ? c.textes : []), ...(cats.includes("jo") ? c.jo.filter(i => i.cle.startsWith("jotexte:") && !(i.ref && cats.includes("textes"))) : []),
       ...(cats.includes("commissions") ? c.commissions : []), ...(cats.includes("europe") ? c.europe : [])];
-    for (const i of neuf(parSujet as Info[]).map(i => ({ i, sujet: sujetDe(i.titre, p) })).filter(x => x.sujet).sort((a, b) => poids(b.i) - poids(a.i))) {
+    for (const i of neuf(parSujet as Info[]).filter(i => !ratification(i.titre)).map(i => ({ i, sujet: sujetDe(i.titre, p) })).filter(x => x.sujet).sort((a, b) => poids(b.i) - poids(a.i))) {
       if (pourVous.length >= (RYTHME === "quotidien" ? 8 : 12)) break;
       if (nouveau(i.i.titre, i.i.url)) pourVous.push({ i: i.i, raison: `Votre sujet : ${i.sujet}` });
     }
