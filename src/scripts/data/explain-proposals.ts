@@ -113,11 +113,26 @@ Réponds en JSON STRICT : { "explications": [ { "n": 1, "texte": "le paragraphe"
 const chiffresNationaux = (r: Proposition) =>
   [...new Set(matchDomains(`${r.theme || ""} ${r.text}`).flatMap(d => NATIONAL_FIGURES[d] || []))].slice(0, 5);
 
+/**
+ * Les nombres que la proposition porte sans les écrire en chiffres, par simple définition :
+ * « décile » = 10 %, « neuf premiers déciles » = 90 %, « 70K » = 70 000.
+ * 01/01/2027 (Gustave) : trois « ? » de Juan Branco étaient refusés à chaque passage depuis le 28/12
+ * (« nombre absent : 10 », « 90 », « 70 000 ») alors que l'explication disait juste.
+ */
+export function equivalences(proposition: string): string[] {
+  const p = proposition.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const eq: string[] = [];
+  if (/decile/.test(p)) eq.push("10 %");
+  if (/neuf premiers deciles/.test(p)) eq.push("90 %");
+  for (const m of p.matchAll(/(\d+)\s?k(?:€|\s?euros?)?(?![a-z])/g)) eq.push(String(Number(m[1]) * 1000));
+  return eq;
+}
+
 /** Motif de refus d'une explication, ou null si elle est publiable. */
 export function motifRefus(t: string, proposition: string, chiffres: string[]): string | null {
   if (t.length <= 30) return "vide ou trop courte";
   if (aUnDefaut(t)) return "défaut";
-  const appui = [proposition, ...chiffres].join("\n");
+  const appui = [proposition, ...equivalences(proposition), ...chiffres].join("\n");
   const source = t.match(/INSEE|OCDE|RTE|SSMSI|Eurostat|DREES|DARES|Cour des comptes/g)?.find(x => !appui.includes(x));
   if (source) return `source absente de la proposition et des chiffres fournis : ${source}`;
   const absents = chiffresAbsents(t, appui);
