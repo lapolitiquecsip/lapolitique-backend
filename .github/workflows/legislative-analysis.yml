@@ -13,10 +13,6 @@ on:
       max_items:
         type: number
         default: 50
-      secours:
-        description: Analyses approfondies par DeepSeek (aucun compte Claude disponible sur le serveur)
-        type: boolean
-        default: false
 concurrency:
   group: legislative-analysis
   cancel-in-progress: false
@@ -29,7 +25,6 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
       LLM_FREE_API_KEY: ${{ secrets.LLM_FREE_API_KEY }}
       INGESTION_MODE: ${{ inputs.mode || 'incremental' }}
       LEGISLATIVE_SUMMARY_LIMIT: ${{ inputs.max_items || 50 }}
@@ -40,11 +35,6 @@ jobs:
       - run: npm run automation:legislative:summaries
       # 2) ANALYSES APPROFONDIES (Premium / Pro) : plus ici depuis le 28/12/2026. Le serveur les écrit avec
       #    l'abonnement Claude d'Hippolyte (lpcs-serveur/lois/analyses.sh, minuterie lpcs-analyses-lois) ;
-      #    DeepSeek ne sert plus que de secours : ce script relance ce workflow avec « secours » si aucun compte n'est disponible.
-      - if: ${{ inputs.secours }}
-        run: npm run automation:legislative:deep -- --payant --max=6 --parallele=2 --budget=0.3
-        continue-on-error: true
-        timeout-minutes: 25
       # 3) Comble le RETARD : dossiers sans analyse (anciens, Sénat…), par lots, jusqu'à épuisement.
       - run: npm run automation:legislative:summaries
         env:

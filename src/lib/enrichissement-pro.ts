@@ -1,6 +1,7 @@
 import { dateLoi, referenceSmic } from "./jo-pro.js";
 import { supabase } from "../config/supabase.js";
 import { disponible } from "./budget-claude.js";
+import { ABONNEMENT } from "./claude-abonnement.js";
 import { redigerJSON, verifierJSON } from "./redaction-ia.js";
 
 /**
@@ -226,7 +227,8 @@ export async function lireEnrichissements(cles: string[]): Promise<Map<string, E
 export async function enrichir(infos: Info[], { budget, enregistrer = true, parallele = 4 }:
   { mode?: "direct" | "lot"; budget?: number; attenteMin?: number; enregistrer?: boolean; parallele?: number } = {}): Promise<Map<string, Enrichissement>> {
   const res = new Map<string, Enrichissement>();
-  if (!process.env.DEEPSEEK_API_KEY) { console.log("::warning::[Enrichissement] DEEPSEEK_API_KEY absente : e-mail sans enrichissement."); return res; }
+  if (!ABONNEMENT && !process.env.DEEPSEEK_API_KEY && !process.env.ANTHROPIC_API_KEY) { console.log("::warning::[Enrichissement] aucune IA disponible : e-mail sans enrichissement."); return res; }
+  if (ABONNEMENT) parallele = 2;   // mémoire du serveur
   const uniques = [...new Map(infos.map(i => [i.cle, i])).values()];
   const faits = new Set<string>();
   for (let i = 0; i < uniques.length; i += 200) {
@@ -243,7 +245,7 @@ export async function enrichir(infos: Info[], { budget, enregistrer = true, para
   const retenues = aFaire.slice(0, Math.max(0, Math.floor(permis / 0.025)));
   if (retenues.length < aFaire.length) console.log(`::warning::[Enrichissement] budget du jour ${permis.toFixed(2)} $ : ${aFaire.length - retenues.length} info(s) laissée(s) sans enrichissement.`);
   if (!retenues.length) return res;
-  console.log(`[Enrichissement] ${retenues.length} info(s) à enrichir (DeepSeek V4-Pro, vérifié par Claude Haiku).`);
+  console.log(`[Enrichissement] ${retenues.length} info(s) à enrichir (vérifiées par Claude Haiku).`);
   let total = 0;
 
   const file = [...retenues];

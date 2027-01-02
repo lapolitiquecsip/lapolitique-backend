@@ -5,6 +5,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { supabase } from "../../config/supabase.js";
 import { PANEL_PRESSE } from "../../lib/panel-presse.js";
 import { lirePageTreg } from "../../lib/treg.js";
+import { ABONNEMENT, ComptesIndisponibles } from "../../lib/claude-abonnement.js";
 import { coutUsage, disponible, noter } from "../../lib/budget-claude.js";
 import { redigerJSON, verifierJSON } from "../../lib/redaction-ia.js";
 
@@ -47,7 +48,7 @@ const MAX = Number(arg("max") || 6);
 const MODELES = { tri: "claude-haiku-5-5", majeur: "claude-sonnet-5-5" };
 // Coût estimé d'avance d'une analyse (rédaction + vérification), pour ne lancer que ce que le budget permet.
 const COUT_ANALYSE = 0.03, COUT_MAJEUR = 0.07;
-const client = new Anthropic();
+const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || "absente" });
 const norm = (s: string) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const parser = new Parser({ timeout: 15000, headers: { "User-Agent": "Mozilla/5.0 (compatible; lapolitiquecestsimple-veille)" } });
 const aujourdhui = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
@@ -134,7 +135,8 @@ async function trier(sources: Source[], depense: { usd: number }) {
     const consigne = `Date du jour : ${aujourdhui()}.\n\nANNONCES DÉJÀ CONNUES (identifiant · date · titre) :\n${[...connues.values()].map((a: any) => `${a.id} · ${a.date_annonce} · ${a.titre}`).join("\n") || "(aucune)"}\n\nNOUVELLES ANNONCES DÉJÀ CRÉÉES DANS CE PASSAGE (clé · titre) :\n${[...nouvelles.values()].map(n => `new:${n.cle} · ${n.titre}`).join("\n") || "(aucune)"}\n\nTITRES À TRIER (indice · date · média · titre · chapeau) :\n${lot.map((s, i) => `${i} · ${s.publie_le.slice(0, 10)} · ${s.media || "?"} · ${s.titre}${s.extrait ? ` · ${s.extrait.slice(0, 200)}` : ""}`).join("\n")}\n\nPour chaque titre : pertinent (true/false) et annonce = identifiant d'une annonce connue, « new:<clé> » d'une nouvelle (décrite dans « nouvelles »), ou "" si non pertinent.`;
     // Claude Haiku d'abord (sortie au schéma garantie) ; sans crédit Claude, DeepSeek Flash prend le relais.
     let j: any = null;
-    try {
+    if (ABONNEMENT) j = (await redigerJSON("executif", { system: TRI_SYSTEME, user: consigne, schema: TRI_SCHEMA, detail: "tri", modele: MODELES.tri })).json;
+    else try {
       const msg = await client.messages.create({
         model: MODELES.tri, max_tokens: 16000, system: TRI_SYSTEME,
         output_config: { effort: "low", format: { type: "json_schema", schema: TRI_SCHEMA as any } },
@@ -253,7 +255,7 @@ Rédige l'analyse de cette annonce.` }],
 /* ───────────────────────── Passage ───────────────────────── */
 
 async function main() {
-  if (!process.env.DEEPSEEK_API_KEY) { console.log("::warning::[Exécutif] DEEPSEEK_API_KEY absente."); return; }
+  if (!ABONNEMENT && !process.env.DEEPSEEK_API_KEY && !process.env.ANTHROPIC_API_KEY) { console.log("::warning::[Exécutif] aucune IA disponible."); return; }
   const depense = { usd: 0 };
   const collecte = await collecter();
   // Les sources connues des derniers jours, lues d'un bloc : les adresses Google Actualités
@@ -312,7 +314,7 @@ async function main() {
   // Une par une : DeepSeek V4-Pro (ou Claude Sonnet pour une décision majeure), puis Claude Haiku vérifie.
   let reste = permis;
   for (const { a, sources } of aFaire.slice(0, n)) {
-    const majeur = (a.importance || 3) >= 5 && reste >= COUT_MAJEUR;
+    const majeur = !ABONNEMENT && (a.importance || 3) >= 5 && reste >= COUT_MAJEUR;
     if (reste < COUT_ANALYSE) { console.log(`::warning::[Analyse] budget du jour atteint : reste pour demain.`); break; }
     try {
       const { dossier, corpus } = await preparer(a, sources);
@@ -337,10 +339,10 @@ Rédige l'analyse de cette annonce.`, schema: ANALYSE_SCHEMA, detail: a.titre })
         analyse_le: new Date().toISOString(), maj_le: new Date().toISOString(), publie: true,
       }).eq("id", a.id);
       console.log(`[Analyse] ✓ ${c.titre?.slice(0, 80)} — ${r.modele.replace(/^claude-/, "")}, ${verifie ? "vérifiée" : "non vérifiée"}, ${usd.toFixed(3)} $.`);
-    } catch (e: any) { console.log(`[Analyse] ${a.titre.slice(0, 70)} : échec ${e?.status || ""} ${String(e?.message || e).slice(0, 200)}`); }
+    } catch (e: any) { if (e instanceof ComptesIndisponibles) throw e; console.log(`[Analyse] ${a.titre.slice(0, 70)} : échec ${e?.status || ""} ${String(e?.message || e).slice(0, 200)}`); }
   }
   console.log(`[Exécutif] Dépense de ce passage : ${depense.usd.toFixed(3)} $.`);
 }
 
 // Importable (essais de rédaction) sans lancer de passage.
-if (process.argv[1]?.replace(/\\/g, "/").endsWith("executif-annonces.ts")) main().catch(e => { console.error(e); process.exitCode = 1; });
+if (process.argv[1]?.replace(/\\/g, "/").endsWith("executif-annonces.ts")) main().catch(e => { console.error(e instanceof ComptesIndisponibles ? e.message : e); process.exitCode = e instanceof ComptesIndisponibles ? 3 : 1; });

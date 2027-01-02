@@ -2,8 +2,12 @@ import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { coutUsage, noter, type Poste } from "./budget-claude.js";
 import { verrouDeepSeek } from "./deepseek-verrou.js";
+import { ABONNEMENT, REDACTEUR_ABONNEMENT, appelClaude } from "./claude-abonnement.js";
 
 /**
+ * Depuis le 02/01/2027 : Claude Sonnet rédige et Claude Haiku vérifie, avec l'abonnement, sur le serveur (LLM_CLAUDE=1).
+ * Sur GitHub, sans clé DeepSeek, Claude Haiku rédige en secours. Ce qui suit décrit l'ancien circuit DeepSeek.
+ *
  * Rédaction détaillée à petit prix (29/10/2026, choix de l'éditeur) : DeepSeek V4-Pro rédige,
  * Claude Haiku vérifie. Un vérificateur d'un autre modèle laisse moins passer les erreurs du
  * rédacteur qu'un relecteur de la même famille. Les deux restent dans le plafond de 20 $ par
@@ -61,12 +65,25 @@ async function redigerSecours(poste: Poste, { system, user, schema, detail }: { 
   return { json: j && !ETRANGER.test(texte) ? conformer(schema, j) : null, usd, modele: VERIFICATEUR };
 }
 
+const avecFormat = (system: string, schema: any) => `${system}\n\nFORMAT DE RÉPONSE : uniquement un objet JSON valide, sans texte autour, avec exactement ces clés (les « … » sont des textes, les listes peuvent être vides) :\n${JSON.stringify(gabarit(schema), null, 1)}`;
+
+/** Avec l'abonnement Claude : 0 $, rien n'est inscrit au budget. */
+async function redigerAbonnement({ system, user, schema, modele }: { system: string; user: string; schema: any; modele: string }) {
+  for (let essai = 1; essai <= 2; essai++) {
+    const texte = await appelClaude(avecFormat(system, schema), user, modele);
+    const j = lireJSON(texte);
+    if (j && !ETRANGER.test(texte)) return { json: conformer(schema, j), usd: 0, modele };
+    console.log(`[Rédaction] essai ${essai} : réponse ${j ? "contaminée" : "illisible"}.`);
+  }
+  return { json: null, usd: 0, modele };
+}
+
 /** Rédige un objet JSON conforme au schéma, avec DeepSeek V4-Pro. Coût inscrit au budget du poste. */
 export async function redigerJSON(poste: Poste, { system, user, schema, detail = "", modele = REDACTEUR, reflexion = true }: { system: string; user: string; schema: any; detail?: string; modele?: string; reflexion?: boolean }):
   Promise<{ json: any | null; usd: number; modele: string }> {
-  if (!process.env.DEEPSEEK_API_KEY) throw new Error("DEEPSEEK_API_KEY absente");
+  if (ABONNEMENT) return redigerAbonnement({ system, user, schema, modele: modele.startsWith("claude") ? modele : REDACTEUR_ABONNEMENT });
+  if (!process.env.DEEPSEEK_API_KEY || soldeVide) return redigerSecours(poste, { system, user, schema, detail });
   verrouDeepSeek();
-  if (soldeVide) return redigerSecours(poste, { system, user, schema, detail });
   const consigne = `${system}\n\nFORMAT DE RÉPONSE : uniquement un objet JSON valide, sans texte autour, avec exactement ces clés (les « … » sont des textes, les listes peuvent être vides) :\n${JSON.stringify(gabarit(schema), null, 1)}`;
   let usd = 0;
   for (let essai = 1; essai <= 3; essai++) {
@@ -109,6 +126,15 @@ const VERIF_SYSTEME = `Tu es le vérificateur d'un site d'information politique 
  */
 export async function verifierJSON(poste: Poste, { json, sources, schema, detail = "" }: { json: any; sources: string; schema: any; detail?: string }):
   Promise<{ json: any; verifie: boolean; usd: number }> {
+  if (ABONNEMENT) {
+    try {
+      const r = await redigerAbonnement({ system: VERIF_SYSTEME, user: `<texte>\n${JSON.stringify(json)}\n</texte>\n\n<sources>\n${sources.slice(0, 120000)}\n</sources>`, schema, modele: VERIFICATEUR });
+      return r.json ? { json: r.json, verifie: true, usd: 0 } : { json, verifie: false, usd: 0 };
+    } catch (e: any) {
+      console.log(`[Vérification] indisponible (${String(e?.message || e).slice(0, 120)}) : texte gardé, non vérifié.`);
+      return { json, verifie: false, usd: 0 };
+    }
+  }
   if (!process.env.ANTHROPIC_API_KEY) return { json, verifie: false, usd: 0 };
   try {
     const v = await new Anthropic().messages.create({

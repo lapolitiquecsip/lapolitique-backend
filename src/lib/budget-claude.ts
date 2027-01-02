@@ -64,6 +64,7 @@ const paris = (d = new Date()) => new Date(d.toLocaleString("en-US", { timeZone:
 
 /** Ce que le poste peut encore dépenser aujourd'hui (dollars). 0 si le journal est illisible. */
 export async function disponible(poste: Poste): Promise<number> {
+  if (process.env.LLM_CLAUDE === "1") return 5;   // abonnement : rien n'est facturé, seul le nombre de rédactions par passage est borné
   const p = paris();
   const debutMois = new Date(Date.UTC(p.getFullYear(), p.getMonth(), 1) - 2 * 36e5);   // marge de fuseau : quelques centimes du mois précédent au pire
   const { data, error } = await supabase.from("ia_depenses").select("poste, usd, cree_le").gte("cree_le", debutMois.toISOString()).limit(20000);
