@@ -141,9 +141,9 @@ function carteTexte(n: any, analyses?: Analyses | null): string {
     : `${esc(p.groupe)} ${p.position === "partage" ? "s'est <strong>divisé</strong>" : aVote(p.position)} (${p.pour} pour, ${p.contre} contre, ${p.abstention} abst.)`).join(" · ")}</div>` : "";
   return `<div style="padding:18px 0;border-bottom:1px solid #e7e2d6">
     <div style="font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#7c3aed">${retard(d) ? "En retard · " : ""}${esc(sur)}</div>
-    <div style="font-size:17px;line-height:1.35;font-weight:800;color:#0f172a;margin-top:5px"><a href="${esc(n.url || SITE_URL)}" style="color:#0f172a;text-decoration:none">${esc(n.title)}</a></div>
+    <div style="font-size:17px;line-height:1.35;font-weight:800;color:#0f172a;margin-top:5px"><a href="${esc(n.url || SITE_URL)}" style="color:#0f172a;text-decoration:none">${esc(d.titre_officiel || n.title)}</a></div>
     ${raisons.length ? `<div style="margin-top:8px;font-size:12px;color:#7c3aed;font-weight:700">Pour vous : ${esc(raisons.join(" ; "))}</div>` : ""}
-    ${detail && !suite ? `<div style="font-size:14px;line-height:1.55;color:#334155;margin-top:8px">${esc(detail)}</div>` : ""}
+    ${detail && !suite ? `<div style="font-size:14px;line-height:1.55;color:#334155;margin-top:8px"><strong>Ce que ça change pour vous</strong> · ${esc(detail)}</div>` : ""}
     ${d.source !== "scrutin_final" && d.extrait && /[.!?»)]$/.test(String(d.extrait).trim()) ? `<div style="margin-top:8px;padding-left:10px;border-left:3px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;font-style:italic">Extrait de la synthèse : « ${esc(d.extrait)} »</div>` : ""}
     ${partis}${vote}${elus}${suite}
   </div>`;
@@ -175,14 +175,14 @@ async function html(prenom: string, alertes: any[], enrichis: Map<string, Enrich
   if (autresVotes.length) parCat.set("votes", autresVotes); else parCat.delete("votes");
   const regroupes = votesElus.length ? await votesRegroupes(votesElus) : null;
   const blocVotes = regroupes?.html ? rubrique(...(INTITULES.votes as [string, string, string]), regroupes.html) : "";
-  const blocs = (textes ? rubrique(seulementAnalyses ? "📘" : votes ? "🗳️" : "📜", seulementAnalyses ? "Analyse détaillée d'un texte voté" : votes ? "Textes votés au Parlement" : "Un texte vous concerne", seulementAnalyses ? "#b45309" : "#7c3aed", textes) : "") + ["veille", "decrets", "amendements", "votes", "suivis", "local", "lois"].filter(c => parCat.has(c) || (c === "votes" && blocVotes)).map(c => {
+  const blocs = (textes ? rubrique(seulementAnalyses ? "📘" : votes ? "🗳️" : "📜", seulementAnalyses ? "Analyse détaillée d'un texte voté" : votes ? "Textes votés au Parlement" : "Textes qui vous concernent", seulementAnalyses ? "#b45309" : "#7c3aed", textes) : "") + ["veille", "decrets", "amendements", "votes", "suivis", "local", "lois"].filter(c => parCat.has(c) || (c === "votes" && blocVotes)).map(c => {
     const [emoji, intitule, couleur] = INTITULES[c];
     if (c === "votes" && blocVotes) return blocVotes + (parCat.has("votes") ? parCat.get("votes")!.slice(0, 12).map(n => ligne({ titre: n.title, url: n.url, resume: resumeCourt(n.detail, 160), couleur })).join("") : "");
     const lignes = parCat.get(c)!.slice(0, 12).map(n => n.position
       ? ligne({ titre: n.detail || n.title, url: n.url, resume: n.detail ? n.title : null, etiquette: `Vote : ${n.position}`, couleur: couleurVote(n.position) })
       : enrichis.has(String(n.id))
       ? ligneEnrichie({ titre: n.title, url: n.url, etiquette: n.place || (c === "suivis" || c === "veille" ? n.domain : null) }, enrichis.get(String(n.id))!, couleur)
-      : ligne({ titre: n.title, url: n.url, resume: resumeCourt(n.detail, c === "veille" ? 280 : 160), etiquette: n.place || (c === "suivis" || c === "veille" ? n.domain : null), couleur }));
+      : ligne({ titre: n.title, url: n.url, resume: c === "decrets" ? n.detail : resumeCourt(n.detail, c === "veille" ? 280 : 160), etiquette: n.place || (c === "suivis" || c === "veille" ? n.domain : null), couleur }));
     return rubrique(emoji, intitule, couleur, lignes.join(""));
   }).join("");
   // Compte affiché : un texte voté compte pour une alerte, quel que soit le nombre de votes dessus.
@@ -352,7 +352,7 @@ async function main() {
     if (doublons.length) console.log(`  ${id.slice(0, 8)} : ${doublons.length} doublon(s) retiré(s) de l'e-mail.`);
     const adresse = abonne.get(id)?.email || adresses.get(id);
     if (!adresse || !aEnvoyer.length) { ignores++; continue; }
-    aEnvoyer.sort((a, b) => Number(retard(a.donnees)) - Number(retard(b.donnees)));
+    aEnvoyer.sort((a, b) => Number(retard(a.donnees)) - Number(retard(b.donnees)) || Number(b.donnees?.source === "loi") - Number(a.donnees?.source === "loi"));
     const t0 = aEnvoyer.find(a => categorieDe(a) === "textes");
     const t0Vote = t0?.donnees?.source === "scrutin_final" ? `${t0.donnees?.resultat?.adopte ? "Adopté" : "Rejeté"} ${t0.donnees?.chambre === "AN" ? "à l'Assemblée" : "au Sénat"}`
       : t0?.donnees?.source === "analyse" ? "Analyse détaillée" : "Journal officiel";

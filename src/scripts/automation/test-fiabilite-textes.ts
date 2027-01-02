@@ -20,3 +20,14 @@ assert.equal(bilan([{ donnees: vote }, decret, decret]), "1 vote, 2 décrets");
 assert(ratification("Loi autorisant la ratification de l’accord entre les deux États"));
 assert(!ratification("Décret relatif au seuil de déclaration"));
 assert.equal(mesureJO("Ce décret est publié au Journal officiel. Le seuil passe de 25 à 10. Entrée en vigueur le 1er mai."), "Le seuil passe de 25 à 10. Entrée en vigueur le 1er mai.");
+
+import { dateLoi, tarifInterne, sujetMesures, referenceSmic } from "../../lib/jo-pro.js";
+assert.equal(dateLoi("LOI n° 2026-1330 du 25 décembre 2026 de finances"), "25 décembre 2026");
+assert.equal(dateLoi("LOI du 1er janvier 2027"), "1er janvier 2027");
+assert.equal(dateLoi("Loi de finances pour 2027"), undefined);
+assert(tarifInterne("Décret relatif aux émoluments des greffiers"));
+assert(!tarifInterne("Décret relatif aux tarifs du gaz"));
+assert.equal(sujetMesures("LOI de finances", "btp_logement", ["Aide à la rénovation énergétique"]), "BTP et logement");
+assert.equal(sujetMesures("LOI de finances", "sante", ["Aide au logement"]), null);
+assert.equal(referenceSmic("2026-S2", 1867, "2027"), "");
+assert(referenceSmic("2026-S2", 1867, "2026").includes("2026-S2"));

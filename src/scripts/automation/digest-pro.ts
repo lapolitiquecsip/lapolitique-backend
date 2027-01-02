@@ -1,3 +1,4 @@
+import { dateLoi, tarifInterne, sujetMesures } from "../../lib/jo-pro.js";
 import { mesureJO, ratification } from "../../lib/fiabilite-textes.js";
 import { explicable, sourceLocale } from "../../lib/actes-pro.js";
 import "dotenv/config";
@@ -218,9 +219,9 @@ async function commun(debut: Date, recul: Date) {
   }
   const textes: Info[] = [
     ...lois.map((l: any) => ({
-      cle: `loi:${l.id}`, titre: (l.dossier_id && titres.get(String(l.dossier_id))) || l.title, resume: l.dossier_id ? resumeCourt(l.title, 200) : null,
+      cle: `loi:${l.id}`, titre: l.title, resume: null,
       url: l.dossier_id ? `${SITE_URL}/lois/?dossier=${l.dossier_id}` : l.eli_url, etiquette: "Loi promulguée", importance: 5,
-      meta: l.promulgated_at ? `Promulguée le ${fmtJour(l.promulgated_at)}` : null,
+      meta: dateLoi(l.title) ? `Promulguée le ${dateLoi(l.title)}` : null,
     })),
     // Projets (Gouvernement) avant propositions (parlementaires).
     ...depots.sort((a: any, b: any) => Number(a.text_type !== "bill") - Number(b.text_type !== "bill") || String(b.deposited_at).localeCompare(String(a.deposited_at)))
@@ -253,7 +254,7 @@ async function commun(debut: Date, recul: Date) {
       cle: `jo:${e.date}`, titre: e.title || `Journal officiel du ${fmtJour(e.date)}`, resume: e.digest, url: `${SITE_URL}/premium#journal-officiel`,
       etiquette: `${e.text_count || "?"} textes publiés`, importance: 5,
     })),
-    ...actes.filter((a: any) => explicable(a) && !ROUTINE.test(a.titre || ""))
+    ...actes.filter((a: any) => explicable(a) && !tarifInterne(a.titre) && !ROUTINE.test(a.titre || ""))
       .sort((a: any, b: any) => ordreNature(a.nature) - ordreNature(b.nature) || String(b.edition_date).localeCompare(String(a.edition_date)))
       .map((a: any) => ({
         cle: `jotexte:${a.id}`, titre: a.titre, resume: majuscule(mesureJO(a.explication || "")), url: `${SITE_URL}/premium#journal-officiel`,
@@ -395,7 +396,22 @@ async function main() {
   let votesAmendements: Info[] | undefined;
   const plafondVotes = RYTHME === "quotidien" ? 30 : 50;
 
+  const dejaAlertes = new Map<string, Set<string>>();
+  if (!TEST && !APERCU && c.jo.some(i => i.etiquette === "Décret")) {
+    for (let k = 0; k < destinataires.length; k += 100) {
+      const lignes = await fetchAll("user_notifications", "user_id,dedup_key,jorf_ids:donnees->jorf_ids", q => q.in("user_id", destinataires.slice(k, k + 100))
+        .in("categorie", ["textes", "decrets"]).gte("emailed_at", recul.toISOString()).order("id"));
+      for (const { user_id, dedup_key, jorf_ids } of lignes) {
+        const vus = dejaAlertes.get(user_id) ?? new Set<string>();
+        const ancien = /^texte\|decret\|(JORFTEXT\d+)$/.exec(dedup_key);
+        if (ancien) vus.add("jotexte:" + ancien[1]);
+        for (const ref of Array.isArray(jorf_ids) ? jorf_ids : []) vus.add("jotexte:" + ref);
+        dejaAlertes.set(user_id, vus);
+      }
+    }
+  }
   for (const id of destinataires) {
+    const joMembre = c.jo.filter(i => !dejaAlertes.get(id)?.has(i.cle));
     const p = prefs.get(id) || {};
     const cats = choisies(id);
     const vides: string[] = []; const blocs: string[] = []; const resume: string[] = []; let total = 0;
@@ -415,9 +431,9 @@ async function main() {
       if (nouveau(n.title, n.url)) pourVous.push({ i: { cle: `notif:${n.id}`, titre: n.title, resume: n.detail, url: n.url }, raison: `Votre veille « ${n.domain} »` });
     }
     const poids = (i: Info) => i.cle.startsWith("loi:") ? 5 : i.cle.startsWith("jotexte:") ? (i.etiquette === "Décret" ? 3.5 : 5) : i.cle.startsWith("depot:") ? (i.importance === 4 ? 4 : 2) : i.cle.startsWith("commission:") ? 3 : 2.5;
-    const parSujet = [...(cats.includes("textes") ? c.textes : []), ...(cats.includes("jo") ? c.jo.filter(i => i.cle.startsWith("jotexte:") && !(i.ref && cats.includes("textes"))) : []),
+    const parSujet = [...(cats.includes("textes") ? c.textes : []), ...(cats.includes("jo") ? joMembre.filter(i => i.cle.startsWith("jotexte:") && !(i.ref && cats.includes("textes"))) : []),
       ...(cats.includes("commissions") ? c.commissions : []), ...(cats.includes("europe") ? c.europe : [])];
-    for (const i of neuf(parSujet as Info[]).filter(i => !ratification(i.titre)).map(i => ({ i, sujet: sujetDe(i.titre, p) })).filter(x => x.sujet).sort((a, b) => poids(b.i) - poids(a.i))) {
+    for (const i of neuf(parSujet as Info[]).filter(i => !ratification(i.titre)).map(i => ({ i, sujet: sujetDe(i.titre, p) || sujetMesures(i.titre, p.secteur, enr.get(i.ref || i.cle)?.points || []) })).filter(x => x.sujet).sort((a, b) => poids(b.i) - poids(a.i))) {
       if (pourVous.length >= (RYTHME === "quotidien" ? 8 : 12)) break;
       if (nouveau(i.i.titre, i.i.url)) pourVous.push({ i: i.i, raison: `Votre sujet : ${i.sujet}` });
     }
@@ -446,7 +462,7 @@ async function main() {
       if (cat.code === "commissions") items = neuf(c.commissions);
       if (cat.code === "textes") items = neuf(c.textes);
       // La loi du JO est déjà dans « Lois et textes » quand le membre a choisi les deux.
-      if (cat.code === "jo") items = neuf(c.jo).filter(i => !(i.ref && cats.includes("textes")));
+      if (cat.code === "jo") items = neuf(joMembre).filter(i => !(i.ref && cats.includes("textes")));
       if (cat.code === "europe") {
         // Position des eurodéputés suivis, vote par vote.
         const { data: f } = await supabase.from("user_follows").select("mep_id").eq("user_id", id).not("mep_id", "is", null);

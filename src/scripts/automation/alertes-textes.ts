@@ -1,3 +1,4 @@
+import { tarifInterne } from "../../lib/jo-pro.js";
 import { compatible, etapeVote, ratification } from "../../lib/fiabilite-textes.js";
 import { normaliserGroupeSenat } from "../../lib/groupes-senat.js";
 import "dotenv/config";
@@ -177,7 +178,7 @@ async function textesRecents(): Promise<Texte[]> {
     }
   }
   for (const d of decrets) {
-    if (ROUTINE.test(`${d.title || ""} ${d.display_title || ""}`)) continue;
+    if (tarifInterne(d.title || d.display_title) || ROUTINE.test(`${d.title || ""} ${d.display_title || ""}`)) continue;
     const jo = officiel.get(d.jorf_id);
     // Sans explication tirée du texte, on attend : elle arrive avec le Journal officiel du jour.
     if (!jo) continue;
@@ -398,7 +399,7 @@ async function main() {
         title: t.titre.slice(0, 300), detail: t.explication, url: t.url, event_at: t.date_texte,
         domain: t.chambre === "AN" ? "Assemblée nationale" : t.chambre === "SENAT" ? "Sénat" : "Journal officiel",
         scrutin_id: t.source === "scrutin_final" ? t.scrutinId : null,
-        donnees: { source: t.source, chambre: t.chambre, intitule: t.intitule, date_vote: t.date_texte, navette_verifiee: !!t.dossierId, resultat: t.resultat, pourquoi, elus, partis, extrait: t.extrait, dossier_id: t.dossierId ?? null,
+        donnees: { source: t.source, ...(t.chambre === "JO" ? { jorf_ids: [t.source_id], titre_officiel: t.titre } : {}), chambre: t.chambre, intitule: t.intitule, date_vote: t.date_texte, navette_verifiee: !!t.dossierId, resultat: t.resultat, pourquoi, elus, partis, extrait: t.extrait, dossier_id: t.dossierId ?? null,
           motifs: { chaque_texte: !!demande, parti: partiVote, themes }, demande: explicite },
         created_at: maintenant, read: false, dedup_key: `texte|${t.source}|${t.source_id}`,
       });

@@ -51,9 +51,11 @@ async function main() {
     if (Number.isFinite(seuil)) seuils.set(s.ref, Math.min(seuils.get(s.ref) ?? Infinity, seuil));
   }
   const ids = [...new Set(mesures.filter(m => Date.parse(m.applique_vu_le) > (seuils.get(m.loi_jorf_id) ?? Infinity) && /^JORFTEXT[0-9]+$/.test(m.decret_id)).map(m => m.decret_id))];
+  const titresJO = new Map<string, string>();
   const explications = new Map<string, string>();
   for (let i = 0; i < ids.length; i += 100) {
-    const { data } = await supabase.from("jorf_texts").select("id,explication,source_explication").in("id", ids.slice(i, i + 100));
+    const { data } = await supabase.from("jorf_texts").select("id,titre,explication,source_explication").in("id", ids.slice(i, i + 100));
+    for (const t of data || []) if (t.titre) titresJO.set(t.id, t.titre);
     for (const t of data || []) if (t.source_explication !== "renvoi" && t.explication) explications.set(t.id, mesureJO(t.explication));
   }
   const lignes: any[] = [];
@@ -70,9 +72,10 @@ async function main() {
       const dernier = parus.map(m => m.applique_vu_le).sort().pop();
       lignes.push({
         user_id: s.user_id, type: "decrets", categorie: "decrets", importance: 4, event_at: dernier, url,
+        donnees: { jorf_ids: [...new Set(parus.slice(0, 3).map(m => m.decret_id).filter(Boolean))] },
         dedup_key: `app|paru|${s.ref}|${dernier}`,
         title: court(`${parus.length > 1 ? `${parus.length} textes d'application parus` : "Texte d'application paru"} : ${titre}`, 180),
-        detail: fin(`${parus.slice(0, 3).map(m => [objet(m), explications.get(m.decret_id)].filter(Boolean).join(" — ")).join(" · ")}${parus.length > 3 ? ` · et ${parus.length - 3} autre(s)` : ""}`),
+        detail: fin(`${parus.slice(0, 3).map(m => [titresJO.get(m.decret_id), objet(m), explications.get(m.decret_id)].filter(Boolean).join(" — ")).join(" · ")}${parus.length > 3 ? ` · et ${parus.length - 3} autre(s)` : ""}`),
       });
     }
     const dateSuivi = String(s.cree_le).slice(0, 10);
