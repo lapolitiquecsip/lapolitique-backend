@@ -22,10 +22,11 @@ export async function fetchAndParseVotes() {
   await logStart('fetchAndParseVotes', hcId);
 
   try {
-    console.log(`> Downloading archive to disk using curl...`);
-    const { execSync } = await import('child_process');
-    const curlCmd = process.platform === 'win32' ? 'curl.exe' : 'curl';
-    execSync(`${curlCmd} -L -o "${TEMP_ZIP_PATH}" "${SCRUTINS_ZIP_URL}"`, { stdio: 'inherit' });
+    console.log(`> Downloading archive to disk...`);
+    // fetch et non curl (02/01/2027) : scripts/reseau.mjs reconnaît ainsi la page de maintenance de l'Assemblée.
+    const reponse = await fetch(SCRUTINS_ZIP_URL, { signal: AbortSignal.timeout(300_000) });
+    if (!reponse.ok) throw new Error(`Archive des scrutins : HTTP ${reponse.status} ${reponse.statusText}`);
+    fs.writeFileSync(TEMP_ZIP_PATH, Buffer.from(await reponse.arrayBuffer()));
     console.log(`> Archive downloaded to disk successfully.`);
 
     const zip = new AdmZip(TEMP_ZIP_PATH);

@@ -17,7 +17,9 @@ import { adressesDesMembres } from "../../lib/mail.js";
  *   npx tsx src/scripts/agents/relecture-emails-pro.ts [--heures=24] [--sec]
  */
 const SEC = process.argv.includes("--sec");
-const HEURES = Number(process.argv.find(a => a.startsWith("--heures="))?.split("=")[1] ?? 24);
+// Vendredi 17 h 30 (02/01/2027) : passage de plus, sur le seul récap de samedi, pour corriger AVANT l'envoi de 8 h.
+const VENDREDI_SOIR = new Date().getUTCDay() === 5 && new Date().getUTCHours() >= 15;
+const HEURES = Number(process.argv.find(a => a.startsWith("--heures="))?.split("=")[1] ?? (VENDREDI_SOIR ? 3 : 24));
 const RESEND = process.env.RESEND_API_KEY;
 const EDGAR = "claude:redacteur";
 const MAX_MAILS = 25, MAX_CARACTERES = 6000;
@@ -97,7 +99,9 @@ Pour CHAQUE e-mail :
 3. VALEUR AJOUTÉE : qu'apprend-il qu'il n'aurait pas en lisant un titre de presse ou la page du site ? Trop long, trop vague, redondant avec la veille, jargon non expliqué, « so what » absent ? Note /5.
 4. CE QUI MANQUE ou À COUPER, concrètement.
 Puis une SYNTHÈSE : les 3 améliorations qui apporteraient le plus de valeur aux membres Pro (rubrique ou générateur concerné : digest-pro, alertes-textes, alertes-amendements, alertes-decrets, recap-hebdo, enrichissement-pro), et ce qu'il faudrait arrêter d'envoyer.
-Rapport : ~/lpcs/rapports/AAAA-MM-JJ-edgar-emails-pro.md. Erreur factuelle avérée → demande URGENTE à Hippolyte (qg demander, action signaler_erreur_email). Améliorations → UNE demande \`ameliorer_emails_pro\` (✅ d'Hippolyte avant toute modification du code). Neutralité politique stricte.`;
+Rapport : ~/lpcs/rapports/AAAA-MM-JJ-edgar-emails-pro.md. Erreur factuelle avérée → elle se corrige SANS attendre Hippolyte (jamais de demande de validation pour une erreur) :
+ - récap de samedi encore à envoyer (objet « [Relecture] », départ le samedi à 8 h) : corrige-le TOUT DE SUITE, avant d'écrire ton rapport, depuis ~/lpcs/travail/lapolitique-backend : \`npx tsx src/scripts/automation/recap-corriger.ts --remplacer="texte faux exact" --par="texte juste"\` ; si tu n'as pas la bonne valeur de source officielle, \`npx tsx src/scripts/automation/recap-corriger.ts --retirer-edito\` ;
+ - erreur qui vient d'un générateur : \`qg tache --agent codex:leon --par claude:redacteur --consigne "…"\` (le texte faux, le texte juste, la source, le fichier), une seule tâche pour toutes les erreurs du jour. Améliorations → UNE demande \`ameliorer_emails_pro\` (✅ d'Hippolyte avant toute modification du code). Neutralité politique stricte.`;
   const { data: t, error: e2 } = await supabase.from("qg_taches").insert({
     agent: EDGAR, consigne, donnee_par: "relecture-emails-pro",
     parametres: { origine: "relecture-emails-pro", heures: HEURES, profils, dossier },

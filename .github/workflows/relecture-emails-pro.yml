@@ -8,6 +8,7 @@ on:
   # que 23 % des passages planifiés. Le serveur lit les lignes « # lanceur: » ci-dessous (UTC) et lance
   # ce workflow à l'heure (workflow_dispatch). Modifier une ligne ici suffit, après push sur main.
   # lanceur: '45 6 * * *'   # 07 h 45 à Paris, après les récapitulatifs du soir et de la nuit
+  # lanceur: '30 16 * * 5'   # vendredi 17 h 30 : le récap de samedi, relu et corrigé avant son envoi de 8 h
   workflow_dispatch:
 
 concurrency:

@@ -38,11 +38,26 @@ async function gh(url: string, brut = false): Promise<any> {
   return brut ? r.text() : r.json();
 }
 
+/**
+ * L'échec vient-il de la fermeture du site de l'Assemblée ? Lu dans le journal du passage raté (ligne de scripts/reseau.mjs).
+ * 02/01/2027 : une seule maintenance de l'Assemblée affichait huit « pannes » chaque soir, alors que rien n'était à réparer.
+ */
+async function assembleeFermee(depot: string, run: number): Promise<boolean> {
+  const j = await gh(`https://api.github.com/repos/${DEPOTS[depot]}/actions/runs/${run}/jobs?per_page=30`);
+  for (const job of (j?.jobs ?? []).filter((x: any) => x.conclusion === "failure")) {
+    const r = await fetch(`https://api.github.com/repos/${DEPOTS[depot]}/actions/jobs/${job.id}/logs`, { headers: ENTETES }).catch(() => null);
+    if (r?.ok && /assemblee-nationale\.fr est en maintenance/.test(await r.text())) return true;
+  }
+  return false;
+}
+const ATTENTE_AN = "En attente : le site de l'Assemblée est en maintenance, reprise automatique à sa réouverture";
+
 async function etatGithub(depot: string, fichier: string) {
   const j = await gh(`https://api.github.com/repos/${DEPOTS[depot]}/actions/workflows/${encodeURIComponent(fichier)}/runs?per_page=6&exclude_pull_requests=true`);
   const runs = ((j?.workflow_runs) || []).filter((x: any) => x.status === "completed").slice(0, 5);
   if (!runs.length) return null;
   const d = runs[0];
+  if (d.conclusion === "failure" && await assembleeFermee(depot, d.id)) return { dernier_passage: d.updated_at as string, dernier_etat: "attention" as Etat, dernier_message: ATTENTE_AN };
   const echecs = runs.filter((x: any) => x.conclusion === "failure").length;
   // 16/12/2026 : une tâche mensuelle réparée restait « à surveiller » des mois à cause d'échecs anciens
   // (Marius, Diane, Mathilde). Après un passage réussi, on ne compte que les échecs des 7 derniers jours,
