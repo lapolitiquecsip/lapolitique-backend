@@ -2,6 +2,7 @@ import { dateLoi, referenceSmic } from "./jo-pro.js";
 import { supabase } from "../config/supabase.js";
 import { disponible } from "./budget-claude.js";
 import { ABONNEMENT } from "./claude-abonnement.js";
+import { chiffresAbsents, retirerPhrasesNonSourcees } from "./verification-source.js";
 import { redigerJSON, verifierJSON } from "./redaction-ia.js";
 
 /**
@@ -195,6 +196,13 @@ async function dossierSources(info: Info): Promise<Source> {
 
 /* ───────────────────────── Rédaction et vérification ───────────────────────── */
 
+/** Sans IA : toute phrase qui avance un nombre absent du dossier est retirée (plafond de la sécurité sociale faux du 01/01/2027). */
+function sansChiffreInvente(e: Enrichissement, source: string): Enrichissement | null {
+  const net = (t: string) => retirerPhrasesNonSourcees(t, source).texte;
+  const r = { ...e, essentiel: net(e.essentiel), points: e.points.filter(p => !chiffresAbsents(p, source).length), concernes: net(e.concernes), rapport_de_force: net(e.rapport_de_force), suite: net(e.suite), enjeu: net(e.enjeu) };
+  return r.essentiel || r.points.length ? r : null;
+}
+
 /** Remet l'enrichissement en forme (longueurs, nombre de points et d'amendements). */
 function normaliser(j: any): Enrichissement | null {
   if (!j) return null;
@@ -260,6 +268,7 @@ ${source.texte}
 Rédige l'enrichissement de cette information pour l'e-mail Pro.`, schema: SCHEMA, detail: i.cle });
         let contenu = normaliser(r.json), cout = r.usd, verifie = false;
         if (contenu) { const v = await verifierJSON("digest", { json: contenu, sources: source.texte, schema: SCHEMA, detail: i.cle }); contenu = normaliser(v.json) ?? contenu; verifie = v.verifie; cout += v.usd; }
+        if (contenu) contenu = sansChiffreInvente(contenu, source.texte);
         total += cout;
         // De quoi ouvrir, depuis l'e-mail, tous les amendements du texte dans l'espace Pro.
         if (contenu && source.amendementsTexte) Object.assign(contenu, { amendements_texte: source.amendementsTexte, amendements_nb: source.amendementsNb });

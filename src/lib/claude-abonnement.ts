@@ -12,11 +12,11 @@ export const REDACTEUR_ABONNEMENT = "claude-sonnet-5-6";
 /** Plus aucun compte disponible : le script sort en code 3 et le serveur demande le secours à GitHub. */
 export class ComptesIndisponibles extends Error {}
 
-export function appelClaude(systeme: string, contenu: string, modele = REDACTEUR_ABONNEMENT): Promise<string> {
+export function appelClaude(systeme: string, contenu: string, modele = REDACTEUR_ABONNEMENT, { web = false } = {}): Promise<string> {
   return new Promise((ok, non) => {
     const env = { ...process.env, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR || `${process.env.HOME}/.claude-c3` };
     for (const k of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "NODE_OPTIONS"]) delete env[k];
-    const p = spawn(`${process.env.HOME}/bin/claude`, ["-p", "--model", modele, "--tools", "", "--system-prompt", systeme], { env, cwd: tmpdir(), timeout: 600_000 });
+    const p = spawn(`${process.env.HOME}/bin/claude`, ["-p", "--model", modele, ...(web ? ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"] : ["--tools", ""]), "--system-prompt", systeme], { env, cwd: tmpdir(), timeout: 600_000 });
     let sortie = "", erreur = "";
     p.stdout.setEncoding("utf8").on("data", t => { sortie += t; });
     p.stderr.setEncoding("utf8").on("data", t => { erreur += t; });

@@ -1,5 +1,6 @@
 import { supabase } from "../config/supabase.js";
 import type { Enrichissement } from "./enrichissement-pro.js";
+import { bloc, decouper, H, T } from "./sas.js";
 
 /**
  * Envoi des e-mails aux membres (Resend) et habillage commun.
@@ -14,8 +15,18 @@ export const simulation = !RESEND_KEY;
 
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
-export async function envoyerMail(to: string, sujet: string, html: string, opts: { desabo?: string; texte?: string } = {}): Promise<boolean> {
+export async function envoyerMail(to: string, sujet: string, html: string, opts: { desabo?: string; texte?: string; interne?: boolean } = {}): Promise<boolean> {
   if (!RESEND_KEY) { console.log(`[SIMULATION] → ${to} : ${sujet}`); return true; }
+  // Tout e-mail de contenu passe par le sas de vérification (lib/sas.ts). Seul un message interne (`interne`) part d'ici.
+  // Dépôt impossible = rien ne part et l'appelant réessaiera : jamais d'envoi non vérifié.
+  if (!opts.interne) {
+    const { html: marque, unites } = decouper(html);
+    if (!unites.length) { console.error(`[MAIL] « ${sujet.slice(0, 60)} » : aucune information repérée pour la vérification, e-mail non envoyé.`); return false; }
+    const { error } = await supabase.from("mails_sas").insert({ destinataire: to, expediteur: FROM, sujet, html: marque, unites, desabo: opts.desabo ?? null });
+    if (error) { console.error(`[MAIL] sas indisponible, e-mail non envoyé : ${error.message}`); return false; }
+    console.log(`[MAIL] déposé au sas de vérification (${unites.length} information(s)).`);
+    return true;
+  }
   const headers: Record<string, string> = {};
   // Désabonnement en un clic reconnu par Gmail et Outlook (RFC 8058).
   if (opts.desabo) { headers["List-Unsubscribe"] = `<${opts.desabo}>`; headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"; }
@@ -74,13 +85,13 @@ export function gabarit({ preheader, surtitre, titre, sousTitre, corps, pied }: 
     <div style="font-size:14px;line-height:1.5;color:#cbd5e1;margin-top:10px">${sousTitre}</div>
   </td></tr>
   <tr><td style="background:${COULEURS.carte};padding:8px 32px 28px;border-radius:0 0 24px 24px">${corps}</td></tr>
-  <tr><td style="padding:22px 20px 8px;text-align:center;font-size:11px;line-height:1.6;color:${COULEURS.pale}">${pied}<br><span style="font-size:10px">Résumés et explications rédigés par intelligence artificielle à partir des textes officiels et contrôlés contre eux ; seul le texte officiel fait foi.</span></td></tr>
+  <tr><td style="padding:22px 20px 8px;text-align:center;font-size:11px;line-height:1.6;color:${COULEURS.pale}">${pied}<br><span style="font-size:10px">Résumés et explications rédigés par intelligence artificielle à partir des textes officiels et vérifiés avant l'envoi ; seul le texte officiel fait foi.</span></td></tr>
 </table></td></tr></table></body></html>`;
 }
 
 /** Titre de rubrique : pastille de couleur, intitulé en capitales, compteur. */
 export function rubrique(emoji: string, intitule: string, couleur: string, contenu: string, note?: string): string {
-  return `<div style="margin-top:30px">
+  return `<!--r--><div style="margin-top:30px">
   <table role="presentation" width="100%"><tr>
     <td style="width:36px;vertical-align:middle"><div style="width:30px;height:30px;line-height:30px;text-align:center;border-radius:10px;background:${couleur}1a;font-size:16px">${emoji}</div></td>
     <td style="vertical-align:middle;font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:${COULEURS.encre}">${esc(intitule)}</td>
@@ -88,7 +99,7 @@ export function rubrique(emoji: string, intitule: string, couleur: string, conte
   <div style="height:3px;width:44px;background:${couleur};border-radius:3px;margin:8px 0 6px"></div>
   ${note ? `<div style="font-size:12px;color:${COULEURS.pale};margin-bottom:4px">${note}</div>` : ""}
   ${contenu}
-</div>`;
+</div><!--/r-->`;
 }
 
 /** Une ligne d'information : étiquette facultative, titre (lien), résumé court. */
@@ -99,12 +110,12 @@ export function ligne({ titre, url, resume, etiquette, couleur = "#6366f1", meta
 }): string {
   if (retour) meta = `${meta ? `${meta} · ` : ""}<a href="${esc(retour)}" style="color:${COULEURS.pale};text-decoration:underline">${esc(libelleRetour)}</a>`;
   const t = url ? `<a href="${esc(url)}" style="color:${COULEURS.encre};text-decoration:none">${esc(titre)}</a>` : esc(titre);
-  return `<div style="padding:13px 0;border-bottom:1px solid ${COULEURS.filet}">
+  return bloc(`<div style="padding:13px 0;border-bottom:1px solid ${COULEURS.filet}">
   ${etiquette ? `<div style="font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:${couleur};margin-bottom:4px">${esc(etiquette)}</div>` : ""}
-  <div style="font-size:15px;line-height:1.4;font-weight:700;color:${COULEURS.encre}">${t}</div>
-  ${resume ? `<div style="font-size:13px;line-height:1.55;color:${COULEURS.doux};margin-top:4px">${esc(resume)}</div>` : ""}
+  <div style="font-size:15px;line-height:1.4;font-weight:700;color:${COULEURS.encre}">${H(t)}</div>
+  ${T(resume ? `<div style="font-size:13px;line-height:1.55;color:${COULEURS.doux};margin-top:4px">${esc(resume)}</div>` : "")}
   ${meta ? `<div style="font-size:11px;color:${COULEURS.pale};margin-top:5px">${meta}</div>` : ""}
-</div>`;
+</div>`);
 }
 
 export function bouton(texte: string, url: string, couleur = COULEURS.nuit): string {
@@ -208,16 +219,16 @@ export function ligneEnrichie(i: { titre: string; url?: string | null; etiquette
   const titre = esc(i.titre.charAt(0).toUpperCase() + i.titre.slice(1));
   const t = i.url ? `<a href="${esc(i.url)}" style="color:${COULEURS.encre};text-decoration:none">${titre}</a>` : titre;
   if (court) e = { ...e, points: [], concernes: "", suite: "", enjeu: "" };
-  const rubriqueCourte = (libelle: string, texte: string) => texte
-    ? `<div style="font-size:13px;line-height:1.55;color:${COULEURS.doux};margin-top:6px"><span style="font-weight:800;color:${couleur}">${libelle}</span> ${esc(texte)}</div>` : "";
-  return `<div style="padding:16px 0;border-bottom:1px solid ${COULEURS.filet}">
+  const rubriqueCourte = (libelle: string, texte: string) => T(texte
+    ? `<div style="font-size:13px;line-height:1.55;color:${COULEURS.doux};margin-top:6px"><span style="font-weight:800;color:${couleur}">${libelle}</span> ${esc(texte)}</div>` : "");
+  return bloc(`<div style="padding:16px 0;border-bottom:1px solid ${COULEURS.filet}">
   ${i.etiquette ? `<div style="font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:${couleur};margin-bottom:4px">${esc(i.etiquette)}</div>` : ""}
-  <div style="font-size:15px;line-height:1.4;font-weight:700;color:${COULEURS.encre}">${t}</div>
-  <div style="font-size:14px;line-height:1.55;color:${COULEURS.encre};margin-top:6px">${esc(e.essentiel)}</div>
-  ${e.points.length ? `<table role="presentation" style="margin-top:6px;border-collapse:collapse">${e.points.map(p => `<tr><td style="vertical-align:top;padding:3px 8px 3px 0;color:${couleur};font-size:13px;line-height:1.5">●</td><td style="padding:3px 0;font-size:13px;line-height:1.5;color:${COULEURS.doux}">${esc(p)}</td></tr>`).join("")}</table>` : ""}
+  <div style="font-size:15px;line-height:1.4;font-weight:700;color:${COULEURS.encre}">${H(t)}</div>
+  ${T(e.essentiel ? `<div style="font-size:14px;line-height:1.55;color:${COULEURS.encre};margin-top:6px">${esc(e.essentiel)}</div>` : "")}
+  ${e.points.length ? `<table role="presentation" style="margin-top:6px;border-collapse:collapse">${e.points.map(p => T(`<tr><td style="vertical-align:top;padding:3px 8px 3px 0;color:${couleur};font-size:13px;line-height:1.5">●</td><td style="padding:3px 0;font-size:13px;line-height:1.5;color:${COULEURS.doux}">${esc(p)}</td></tr>`)).join("")}</table>` : ""}
   ${!court && e.amendements?.length ? `<div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:#faf8f3;border:1px solid ${COULEURS.filet}">
     <div style="font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:${couleur};margin-bottom:4px">Ce que proposaient les amendements</div>
-    ${e.amendements.map(a => `<div style="font-size:13px;line-height:1.5;color:${COULEURS.doux};padding:4px 0"><b style="color:${COULEURS.encre}">${esc(a.numero)}</b> · ${esc(a.auteur)} — ${esc(a.objet)}</div>`).join("")}
+    ${e.amendements.map(a => T(`<div style="font-size:13px;line-height:1.5;color:${COULEURS.doux};padding:4px 0"><b style="color:${COULEURS.encre}">${esc(a.numero)}</b> · ${esc(a.auteur)} — ${esc(a.objet)}</div>`)).join("")}
   </div>` : ""}
   ${e.amendements_texte ? `<div style="margin-top:8px"><a href="${esc(`${SITE_URL}/premium/?amdt-texte=${encodeURIComponent(e.amendements_texte)}#amendements`)}" style="display:inline-block;padding:8px 12px;border-radius:10px;background:${couleur};color:#ffffff;font-size:12px;font-weight:800;text-decoration:none">Lire le texte complet des amendements →</a></div>` : ""}
   ${rubriqueCourte("Qui est concerné ·", e.concernes)}
@@ -225,5 +236,5 @@ export function ligneEnrichie(i: { titre: string; url?: string | null; etiquette
   ${rubriqueCourte("Et ensuite ·", e.suite)}
   ${rubriqueCourte("L'enjeu ·", e.enjeu)}
   ${i.meta ? `<div style="font-size:11px;color:${COULEURS.pale};margin-top:7px">${esc(i.meta)}</div>` : ""}
-</div>`;
+</div>`);
 }

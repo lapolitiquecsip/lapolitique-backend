@@ -1,6 +1,7 @@
 import "dotenv/config";
 import crypto from "crypto";
 import { supabase } from "../../config/supabase.js";
+import { bloc, H, T } from "../../lib/sas.js";
 import { resilientDeepSeek } from "../../lib/deepseek-client.js";
 import { matchDomains, INTEREST_DOMAINS } from "../../lib/interest-domains.js";
 import { fetchAll, resolveLocation, withImplied, importanceOf } from "./generate-interest-notifications.js";
@@ -228,6 +229,9 @@ function ligneR(o: Parameters<typeof ligne>[0], mode: "unique" | "libre" | "repe
   return ligne(o);
 }
 
+/** L'édito, phrase par phrase : une phrase fausse est retirée sans emporter les autres. */
+const phrases = (t: string) => t.split(/(?<=[.!?])\s+(?=[A-ZÀÂÇÉÈÊËÎÏÔÛÙÜŸŒ«"0-9])/).filter(Boolean);
+
 function composer(commun: Awaited<ReturnType<typeof semaine>>, ed: Awaited<ReturnType<typeof edito>>, perso: {
   prenom: string; votes: any[]; suivis: any[]; local: Info[]; sujets: (Info & { domaine: string })[]; lieu: string | null; demo: boolean; jeton: string | null;
   textes: any[]; videos: Info[]; faits: Map<string, string>; formule?: Formule;
@@ -249,20 +253,20 @@ function composer(commun: Awaited<ReturnType<typeof semaine>>, ed: Awaited<Retur
     // Pas d'édito vérifié cette semaine : l'essentiel en titres sourcés, sans rédaction.
     const essentiels = [...commun.lois, ...commun.an.votes, ...commun.senat.votes, ...commun.actualites].slice(0, 5);
     if (essentiels.length) blocs.push(`<div style="margin-top:26px"><div style="font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#7c3aed">L'essentiel</div>
-      <div style="margin-top:10px;padding:16px 18px;border-radius:16px;background:#f5f3ff">${essentiels.map(e => `<div style="font-size:14px;line-height:1.5;color:${COULEURS.encre};padding:4px 0">▸ ${esc(e.titre)}</div>`).join("")}</div></div>`);
+      <div style="margin-top:10px;padding:16px 18px;border-radius:16px;background:#f5f3ff">${essentiels.map(e => bloc(`<div style="font-size:14px;line-height:1.5;color:${COULEURS.encre};padding:4px 0">▸ ${H(e.url ? `<a href="${esc(e.url)}" style="color:${COULEURS.encre};text-decoration:none">${esc(e.titre)}</a>` : esc(e.titre))}</div>`)).join("")}</div></div>`);
   }
   if (ed) {
     lecture += mots(ed.edito);
-    blocs.push(`<div style="margin-top:26px">
+    blocs.push(bloc(`<div style="margin-top:26px">
       <div style="font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:#7c3aed">L'essentiel</div>
-      <div style="font-size:22px;line-height:1.25;font-weight:800;color:${COULEURS.encre};margin-top:8px">${esc(ed.accroche)}</div>
-      <div style="font-size:15px;line-height:1.65;color:#334155;margin-top:10px">${esc(ed.edito)}</div>
+      <div style="font-size:22px;line-height:1.25;font-weight:800;color:${COULEURS.encre};margin-top:8px">${H(esc(ed.accroche))}</div>
+      <div style="font-size:15px;line-height:1.65;color:#334155;margin-top:10px">${phrases(ed.edito).map(p => T(`${esc(p)} `)).join("")}</div>
       ${RELECTURE ? `<div style="margin-top:8px;font-size:12px"><a href="${SITE_URL}/admin/recap/?s=${SAMEDI}&k=__edito__&t=${encodeURIComponent("Édito : " + ed.accroche)}" style="color:#b91c1c">Retirer cet édito (remplacé par la liste des titres sourcés)</a></div>` : ""}
       ${ed.a_retenir?.length ? `<div style="margin-top:16px;padding:16px 18px;border-radius:16px;background:#f5f3ff">
         <div style="font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#6d28d9;margin-bottom:6px">À retenir</div>
-        ${ed.a_retenir.slice(0, 5).map(p => `<div style="font-size:14px;line-height:1.5;color:${COULEURS.encre};padding:4px 0">▸ ${esc(p)}</div>`).join("")}
+        ${ed.a_retenir.slice(0, 5).map(p => T(`<div style="font-size:14px;line-height:1.5;color:${COULEURS.encre};padding:4px 0">▸ ${esc(p)}</div>`)).join("")}
       </div>` : ""}
-    </div>`);
+    </div>`));
   }
 
   // Pour vous

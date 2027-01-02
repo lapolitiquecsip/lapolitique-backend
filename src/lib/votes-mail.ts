@@ -1,4 +1,5 @@
 import { supabase } from "../config/supabase.js";
+import { bloc, H, T } from "./sas.js";
 import { resilientDeepSeek, DEEPSEEK_FLASH } from "./deepseek-client.js";
 import { texteDecode } from "./decodage.js";
 import { esc, COULEURS, SITE_URL } from "./mail.js";
@@ -435,9 +436,9 @@ export async function votesRegroupes(alertes: Alerte[], { maxTextes = 4, maxDeta
       cartes.push(`<div style="margin-top:10px;padding:12px 14px;border-radius:12px;background:#f8fafc;border:1px solid #eef2f7">
         <div style="font-size:14px;line-height:1.4;font-weight:700;color:${COULEURS.encre}">${titreVote}</div>
         ${ou || res ? `<div style="font-size:12px;color:#64748b;margin-top:3px">${[ou ? esc(ou) : "", res].filter(Boolean).join(" · ")}</div>` : ""}
-        ${sens ? `<div style="font-size:13px;line-height:1.55;color:#334155;margin-top:8px">${esc(sens)}</div>` : ""}
+        ${T(sens ? `<div style="font-size:13px;line-height:1.55;color:#334155;margin-top:8px">${esc(sens)}</div>` : "")}
         ${but ? `<div style="font-size:13px;line-height:1.55;color:#334155;margin-top:8px"><span style="font-weight:700;color:#4f46e5">${but.direct ? "Ce que proposait l'amendement" : "Ce qu'en disent ses auteurs"} :</span> « ${esc(but.texte)} »</div>` : ""}
-        ${art ? `<div style="font-size:13px;line-height:1.55;color:#334155;margin-top:8px"><span style="font-weight:700;color:#0f766e">Ce que prévoit l'article ${esc(v.article)} :</span> ${esc(art.texte)} <a href="${esc(art.url)}" style="color:#94a3b8;font-size:11px">texte officiel</a></div>` : ""}
+        ${T(art ? `<div style="font-size:13px;line-height:1.55;color:#334155;margin-top:8px"><span style="font-weight:700;color:#0f766e">Ce que prévoit l'article ${esc(v.article)} :</span> ${esc(art.texte)} <a href="${esc(art.url)}" style="color:#94a3b8;font-size:11px">texte officiel</a></div>` : "")}
         <div style="font-size:13px;line-height:1.6;color:#334155;margin-top:8px">${[...v.elus.entries()].map(([e, p]) =>
           `${esc(noms.get(e))} <strong style="color:${COULEUR_POS[p] || "#64748b"}">${MOT_POS[p] || esc(p.toLowerCase())}</strong>`).join(" · ")}</div>
       </div>`);
@@ -447,14 +448,14 @@ export async function votesRegroupes(alertes: Alerte[], { maxTextes = 4, maxDeta
     const dossierTexte = g.find(v => v.dossier)?.dossier || (v0.chambre !== "PE" ? await dossierParTitre(v0.texte) : null);
     const lienTexte = dossierTexte ? `${SITE_URL}/lois/?dossier=${encodeURIComponent(dossierTexte)}` : null;
     const liens = [...bilan.keys()].filter(e => fiche.has(e)).map(e => `<a href="${esc(fiche.get(e))}" style="color:#4f46e5">${esc(noms.get(e))}</a>`);
-    html += `<div style="padding:16px 0;border-bottom:1px solid ${COULEURS.filet}">
+    html += bloc(`<div style="padding:16px 0;border-bottom:1px solid ${COULEURS.filet}">
       <div style="font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#4f46e5">${esc(CHAMBRE[v0.chambre])}${quand ? ` · ${esc(quand)}` : ""} · ${g.length} vote${g.length > 1 ? "s" : ""}</div>
-      <div style="font-size:16px;line-height:1.35;font-weight:800;color:${COULEURS.encre};margin-top:4px">${lienTexte ? `<a href="${esc(lienTexte)}" style="color:${COULEURS.encre};text-decoration:none">${esc(majuscule(v0.texte))}</a>` : esc(majuscule(v0.texte))}</div>
+      <div style="font-size:16px;line-height:1.35;font-weight:800;color:${COULEURS.encre};margin-top:4px">${H(lienTexte ? `<a href="${esc(lienTexte)}" style="color:${COULEURS.encre};text-decoration:none">${esc(majuscule(v0.texte))}</a>` : esc(majuscule(v0.texte)))}</div>
       ${lienTexte ? `<div style="margin-top:8px"><a href="${esc(lienTexte)}" style="display:inline-block;padding:7px 12px;border-radius:10px;background:#eef2ff;color:#4338ca;font-size:12px;font-weight:800;text-decoration:none">Voir le texte sur La Politique c'est Simple →</a></div>` : ""}
       ${lignesBilan.length ? `<div style="font-size:13px;line-height:1.6;color:#334155;margin-top:6px">${lignesBilan.join("<br>")}</div>` : ""}
       ${cartes.join("")}
       ${reste > 0 ? `<div style="font-size:12px;color:#64748b;margin-top:10px">+ ${reste} autre${reste > 1 ? "s" : ""} vote${reste > 1 ? "s" : ""} sur ce texte${liens.length ? ` — tout voir sur la fiche de ${liens.join(", de ")}` : ""}.</div>` : ""}
-    </div>`;
+    </div>`);
   }
   const masques = ordre.length - affiches.length;
   if (masques > 0) html += `<div style="font-size:12px;color:#64748b;padding:10px 0">Et des votes sur ${masques} autre${masques > 1 ? "s" : ""} texte${masques > 1 ? "s" : ""} : à retrouver dans <a href="${SITE_URL}/dashboard" style="color:#4f46e5">vos alertes</a>.</div>`;

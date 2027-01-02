@@ -122,7 +122,7 @@ ${anomalies.length ? `<h3>Fiches à créer ou à retirer</h3><ul>${anomalies.sli
 ${aRevoir.length ? `<h3>À revoir à la main</h3><ul>${aRevoir.slice(0, 40).map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}`;
   for (const a of admins || []) {
     const { data } = await supabase.auth.admin.getUserById(a.user_id);
-    if (data?.user?.email) await envoyerMail(data.user.email, `Revue des élus : ${journal.length} changement(s)${erreurs.length ? ", source en échec" : ""}`, html);
+    if (data?.user?.email) await envoyerMail(data.user.email, `Revue des élus : ${journal.length} changement(s)${erreurs.length ? ", source en échec" : ""}`, html, { interne: true });
   }
 }
 

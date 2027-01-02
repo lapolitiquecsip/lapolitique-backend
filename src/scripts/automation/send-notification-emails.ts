@@ -1,6 +1,7 @@
 import { bilan, compatible, retard } from "../../lib/fiabilite-textes.js";
 import "dotenv/config";
 import { supabase } from "../../config/supabase.js";
+import { bloc, H, T } from "../../lib/sas.js";
 import { silenceSondages } from "../../lib/sondage-notice.js";
 import { faitsDesAlertes } from "../../lib/faits-suivis.js";
 import { envoyerMail, adressesDesMembres, gabarit, rubrique, ligne, ligneEnrichie, bouton, esc, resumeCourt, sujetCourt, SITE_URL, simulation, antiDoublon } from "../../lib/mail.js";
@@ -108,12 +109,12 @@ function carteTexte(n: any, analyses?: Analyses | null): string {
   const detail = d.source === "scrutin_final" ? null : n.detail;
   const raisons = (d.pourquoi || []).filter((x: string) => !/^il concerne (les salariés|tout le monde)$/i.test(x));
   if (d.source === "analyse") {
-    return `<div style="padding:18px 0;border-bottom:1px solid #e7e2d6">
+    return bloc(`<div style="padding:18px 0;border-bottom:1px solid #e7e2d6">
     <div style="font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#b45309">Analyse détaillée · ${d.chambre === "SENAT" ? "texte voté au Sénat" : "texte voté à l'Assemblée nationale"}</div>
-    <div style="font-size:17px;line-height:1.35;font-weight:800;color:#0f172a;margin-top:5px"><a href="${esc(n.url || SITE_URL)}" style="color:#0f172a;text-decoration:none">${esc(n.title)}</a></div>
+    <div style="font-size:17px;line-height:1.35;font-weight:800;color:#0f172a;margin-top:5px">${H(`<a href="${esc(n.url || SITE_URL)}" style="color:#0f172a;text-decoration:none">${esc(n.title)}</a>`)}</div>
     ${r ? `<div style="margin-top:6px;font-size:13px;color:#475569">${r.adopte ? "Adopté" : "Rejeté"}${r.pour != null ? ` (${r.pour} pour, ${r.contre} contre, ${r.abstention} abstentions)` : ""}.</div>` : ""}
-    ${suite}
-  </div>`;
+    ${T(suite)}
+  </div>`);
   }
   const jour = d.date_vote ? ` · ${new Date(d.date_vote).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" })}` : "";
   const sur = d.source === "scrutin_final" ? `${d.intitule || "Vote final"} · ${d.chambre === "AN" ? "Assemblée nationale" : "Sénat"}${jour}` : d.source === "loi" ? "Loi · Journal officiel" : "Décret · Journal officiel";
@@ -139,14 +140,14 @@ function carteTexte(n: any, analyses?: Analyses | null): string {
     ? `${esc(p.nom)} : pas de groupe ${d.chambre === "AN" ? "à l'Assemblée" : "au Sénat"}`
     : p.position === "absent" ? `${esc(p.groupe)} n'a <strong>pas pris part au vote</strong>`
     : `${esc(p.groupe)} ${p.position === "partage" ? "s'est <strong>divisé</strong>" : aVote(p.position)} (${p.pour} pour, ${p.contre} contre, ${p.abstention} abst.)`).join(" · ")}</div>` : "";
-  return `<div style="padding:18px 0;border-bottom:1px solid #e7e2d6">
+  return bloc(`<div style="padding:18px 0;border-bottom:1px solid #e7e2d6">
     <div style="font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#7c3aed">${retard(d) ? "En retard · " : ""}${esc(sur)}</div>
-    <div style="font-size:17px;line-height:1.35;font-weight:800;color:#0f172a;margin-top:5px"><a href="${esc(n.url || SITE_URL)}" style="color:#0f172a;text-decoration:none">${esc(d.titre_officiel || n.title)}</a></div>
+    <div style="font-size:17px;line-height:1.35;font-weight:800;color:#0f172a;margin-top:5px">${H(`<a href="${esc(n.url || SITE_URL)}" style="color:#0f172a;text-decoration:none">${esc(d.titre_officiel || n.title)}</a>`)}</div>
     ${raisons.length ? `<div style="margin-top:8px;font-size:12px;color:#7c3aed;font-weight:700">Pour vous : ${esc(raisons.join(" ; "))}</div>` : ""}
-    ${detail && !suite ? `<div style="font-size:14px;line-height:1.55;color:#334155;margin-top:8px"><strong>Ce que ça change pour vous</strong> · ${esc(detail)}</div>` : ""}
-    ${d.source !== "scrutin_final" && d.extrait && /[.!?»)]$/.test(String(d.extrait).trim()) ? `<div style="margin-top:8px;padding-left:10px;border-left:3px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;font-style:italic">Extrait de la synthèse : « ${esc(d.extrait)} »</div>` : ""}
-    ${partis}${vote}${elus}${suite}
-  </div>`;
+    ${T(detail && !suite ? `<div style="font-size:14px;line-height:1.55;color:#334155;margin-top:8px"><strong>Ce que ça change pour vous</strong> · ${esc(detail)}</div>` : "")}
+    ${T(d.source !== "scrutin_final" && d.extrait && /[.!?»)]$/.test(String(d.extrait).trim()) ? `<div style="margin-top:8px;padding-left:10px;border-left:3px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;font-style:italic">Extrait de la synthèse : « ${esc(d.extrait)} »</div>` : "")}
+    ${partis}${vote}${elus}${T(suite)}
+  </div>`);
 }
 
 const INTITULES: Record<string, [string, string, string]> = {
